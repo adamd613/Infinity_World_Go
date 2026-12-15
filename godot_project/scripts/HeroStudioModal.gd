@@ -60,21 +60,16 @@ func _ready() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.02, 0.04, 0.68)
+	dim.color = Color(0.015, 0.02, 0.035, 0.76)
 	add_child(dim)
 
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -460
-	card.offset_top = -305
-	card.offset_right = 460
-	card.offset_bottom = 305
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.055, 0.065, 0.095, 0.97)
-	sb.border_color = Color(0.82, 0.66, 0.32, 0.92)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	card.add_theme_stylebox_override("panel", sb)
+	card.offset_left = -480
+	card.offset_top = -315
+	card.offset_right = 480
+	card.offset_bottom = 315
+	UIStyle.style_ornate_panel(card, true, 10)
 	add_child(card)
 
 	var margin := MarginContainer.new()
@@ -94,8 +89,7 @@ func _ready() -> void:
 	var title := Label.new()
 	title.text = "FORGE HERO & ARCHITECT REALM"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", Color(0.96, 0.85, 0.54))
-	title.add_theme_font_size_override("font_size", 20)
+	UIStyle.apply_cinzel_heading(title, 22, UIStyle.GOLD_LIGHT)
 	hdr.add_child(title)
 	var xbtn := Button.new()
 	xbtn.text = "✕"
@@ -115,13 +109,8 @@ func _ready() -> void:
 	cols.add_child(left_v)
 
 	var stage_panel := PanelContainer.new()
-	stage_panel.custom_minimum_size = Vector2(320, 365)
-	var sp_sb := StyleBoxFlat.new()
-	sp_sb.bg_color = Color(0.035, 0.04, 0.06, 1.0)
-	sp_sb.border_color = Color(0.45, 0.38, 0.22, 0.8)
-	sp_sb.set_border_width_all(1)
-	sp_sb.set_corner_radius_all(6)
-	stage_panel.add_theme_stylebox_override("panel", sp_sb)
+	stage_panel.custom_minimum_size = Vector2(325, 370)
+	UIStyle.style_ornate_panel(stage_panel, true, 8)
 	stage_panel.gui_input.connect(_on_stage_input)
 	left_v.add_child(stage_panel)
 
@@ -212,9 +201,9 @@ func _ready() -> void:
 	var attr_hdr := HBoxContainer.new()
 	right_v.add_child(attr_hdr)
 	var a_title := Label.new()
-	a_title.text = "Attributes (27 Point Buy)"
+	a_title.text = "ATTRIBUTES (27 POINT BUY)"
 	a_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	a_title.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42))
+	UIStyle.apply_cinzel_heading(a_title, 13, UIStyle.GOLD_PRIMARY)
 	attr_hdr.add_child(a_title)
 	points_lbl = Label.new()
 	attr_hdr.add_child(points_lbl)
@@ -278,6 +267,7 @@ func _ready() -> void:
 	spark_row.add_child(theme_label)
 	var spark_btn := Button.new()
 	spark_btn.text = "✦ Spark Idea"
+	UIStyle.style_button_gold(spark_btn)
 	spark_btn.pressed.connect(func() -> void:
 		status_lbl.text = "Summoning premise spark from AI DM..."
 		GameBridge.request_generate_premise(premise_edit.text, "standard")
@@ -315,14 +305,8 @@ func _ready() -> void:
 	foot.add_child(spacer)
 	var begin_btn := Button.new()
 	begin_btn.text = "✦ BEGIN ADVENTURE"
-	begin_btn.custom_minimum_size = Vector2(210, 38)
-	var gold_sb := StyleBoxFlat.new()
-	gold_sb.bg_color = Color(0.72, 0.56, 0.24, 1.0)
-	gold_sb.border_color = Color(0.96, 0.85, 0.50, 1.0)
-	gold_sb.set_border_width_all(1)
-	gold_sb.set_corner_radius_all(6)
-	begin_btn.add_theme_stylebox_override("normal", gold_sb)
-	begin_btn.add_theme_color_override("font_color", Color(0.06, 0.06, 0.09))
+	begin_btn.custom_minimum_size = Vector2(220, 40)
+	UIStyle.style_button_primary_crimson(begin_btn)
 	begin_btn.pressed.connect(_on_begin_pressed)
 	foot.add_child(begin_btn)
 

@@ -26,6 +26,8 @@ var orbit_demo_mode: bool = false
 var last_hover_cell: Vector2i = Vector2i(-999, -999)
 var rmb_press_pos: Vector2 = Vector2.ZERO
 var rmb_drag_dist: float = 0.0
+var shake_trauma: float = 0.0
+var shake_time: float = 0.0
 
 
 func _ready() -> void:
@@ -94,7 +96,14 @@ func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false) -> void
 		breadcrumb_root.add_child(dot)
 
 
+func add_trauma(amount: float) -> void:
+	shake_trauma = clampf(shake_trauma + amount, 0.0, 1.0)
+
+
 func _process(delta: float) -> void:
+	if shake_trauma > 0.0:
+		shake_trauma = maxf(0.0, shake_trauma - delta * 2.4)
+		shake_time += delta * 42.0
 	if orbit_demo_mode:
 		yaw_deg += 8.5 * delta
 		hover_ring.visible = false
@@ -238,3 +247,10 @@ func _apply_transform(alpha: float) -> void:
 	)
 	cam.global_position = global_position + offset
 	cam.look_at(global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+	if shake_trauma > 0.001:
+		var mag := shake_trauma * shake_trauma * 0.24
+		cam.h_offset = sin(shake_time * 1.13) * mag
+		cam.v_offset = cos(shake_time * 1.47) * mag
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0

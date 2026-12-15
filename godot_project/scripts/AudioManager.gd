@@ -11,6 +11,9 @@ var current_track_key: String = ""
 
 var music_enabled: bool = true
 var voice_enabled: bool = true
+var music_volume: float = 0.70
+var sfx_volume: float = 0.85
+var voice_volume: float = 1.0
 
 const TRACK_PATHS := {
 	"main": "res://assets/audio/soundtrack/01_main_theme.mp3",
@@ -97,6 +100,19 @@ func set_voice_enabled(enabled: bool) -> void:
 	voice_enabled = enabled
 	if not voice_enabled and narrator_player.playing:
 		narrator_player.stop()
+
+
+func set_volumes(m_vol: float, s_vol: float, v_vol: float) -> void:
+	music_volume = clampf(m_vol, 0.0, 1.0)
+	sfx_volume = clampf(s_vol, 0.0, 1.0)
+	voice_volume = clampf(v_vol, 0.0, 1.0)
+	if music_player:
+		music_player.volume_db = -60.0 if music_volume <= 0.01 else linear_to_db(music_volume * 0.45)
+	if narrator_player:
+		narrator_player.volume_db = -60.0 if voice_volume <= 0.01 else linear_to_db(voice_volume)
+	for p in sfx_players:
+		if is_instance_valid(p):
+			p.volume_db = -60.0 if sfx_volume <= 0.01 else linear_to_db(sfx_volume * 0.65)
 
 
 func play_music_for_context(context_key: String) -> void:

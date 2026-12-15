@@ -9,24 +9,24 @@
 [ext_resource type="Script" path="res://scripts/HeroStudioModal.gd" id="7_studio"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_Panel"]
-bg_color = Color(0.055, 0.065, 0.095, 0.88)
+bg_color = Color(0.051, 0.067, 0.102, 0.93)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.76, 0.62, 0.30, 0.85)
+border_color = Color(0.831, 0.686, 0.216, 0.65)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_GoldBtn"]
-bg_color = Color(0.70, 0.56, 0.24, 1)
+bg_color = Color(0.50, 0.37, 0.11, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.95, 0.83, 0.48, 1)
+border_color = Color(0.953, 0.839, 0.471, 1)
 corner_radius_top_left = 6
 corner_radius_top_right = 6
 corner_radius_bottom_right = 6
@@ -60,19 +60,19 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -280.0
-offset_top = -230.0
+offset_top = -255.0
 offset_right = 280.0
-offset_bottom = 230.0
+offset_bottom = 255.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
 
 [node name="Margin" type="MarginContainer" parent="CanvasLayer/LandingOverlay/CenterCard"]
 layout_mode = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 20
+theme_override_constants/margin_left = 26
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 26
+theme_override_constants/margin_bottom = 22
 
 [node name="VBox" type="VBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin"]
 layout_mode = 2
@@ -88,8 +88,8 @@ stretch_mode = 5
 
 [node name="Title" type="Label" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
-theme_override_font_sizes/font_size = 34
+theme_override_colors/font_color = Color(0.953, 0.839, 0.471, 1)
+theme_override_font_sizes/font_size = 36
 text = "INFINITY WORLD"
 horizontal_alignment = 1
 
@@ -97,59 +97,71 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.78, 0.86, 1)
 theme_override_font_sizes/font_size = 13
-text = "Godot 4 Forward+ · Limitless AI Dungeon Master & Neural Narration"
+text = "A Dark-Fantasy Tactical RPG Driven by an AI Dungeon Master & Neural Voice"
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="ServerBadge" type="Label" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "• Checking AI Server (:8787)..."
 horizontal_alignment = 1
 
-[node name="QuickCryptBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
-custom_minimum_size = Vector2(0, 42)
+[node name="ContinueBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+visible = false
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.08, 0.08, 0.1, 1)
-theme_override_font_sizes/font_size = 16
-theme_override_styles/normal = SubResource("StyleBox_GoldBtn")
-text = "QUICK START: SUNKEN CRYPT"
+text = "▶ CONTINUE LATEST ADVENTURE"
 
 [node name="ForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
-custom_minimum_size = Vector2(0, 38)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-text = "✦ FORGE CUSTOM HERO & AI REALM"
+text = "✦ FORGE ADVENTURE & CUSTOM HERO"
 
-[node name="KeyRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+[node name="QuickCryptBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "◆ QUICK START: SUNKEN CRYPT"
+
+[node name="NavRow1" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
-
-[node name="GeminiKeyInput" type="LineEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-placeholder_text = "Optional free Gemini API key (aistudio.google.com)"
-secret = true
-
-[node name="SaveKeyBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow"]
-layout_mode = 2
-text = "Save Key"
-
-[node name="BottomRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
-layout_mode = 2
-theme_override_constants/separation = 10
 alignment = 1
 
-[node name="HeroVaultBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+[node name="HeroVaultBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1"]
 layout_mode = 2
+size_flags_horizontal = 3
 text = "Hero Vault"
 
-[node name="SavesLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+[node name="SavesLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1"]
 layout_mode = 2
+size_flags_horizontal = 3
 text = "Saved Games"
 
-[node name="TestVoiceBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+[node name="CodexLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1"]
 layout_mode = 2
-text = "Test Narrator Voice"
+size_flags_horizontal = 3
+text = "Rules Codex"
+
+[node name="NavRow2" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="ApiKeyLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow2"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Free API Key Guide"
+
+[node name="SettingsLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow2"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Settings"
+
+[node name="TestVoiceBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow2"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "♪ Test Voice"
 
 [node name="GameHud" type="Control" parent="CanvasLayer"]
 visible = false
@@ -168,15 +180,15 @@ anchor_right = 1.0
 offset_left = 12.0
 offset_top = 10.0
 offset_right = -12.0
-offset_bottom = 58.0
+offset_bottom = 56.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
 
 [node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/TopBar"]
 layout_mode = 2
-theme_override_constants/margin_left = 12
+theme_override_constants/margin_left = 14
 theme_override_constants/margin_top = 6
-theme_override_constants/margin_right = 12
+theme_override_constants/margin_right = 14
 theme_override_constants/margin_bottom = 6
 
 [node name="HBox" type="HBoxContainer" parent="CanvasLayer/GameHud/TopBar/Margin"]
@@ -186,7 +198,7 @@ theme_override_constants/separation = 6
 [node name="LocationLbl" type="Label" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
+theme_override_colors/font_color = Color(0.953, 0.839, 0.471, 1)
 theme_override_font_sizes/font_size = 14
 text = "SUNKEN CRYPT · CRYPT"
 
@@ -210,25 +222,21 @@ text = "Map [M]"
 layout_mode = 2
 text = "Roster"
 
-[node name="SavesBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
-layout_mode = 2
-text = "Saves"
-
 [node name="CampBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
 layout_mode = 2
 text = "Camp"
+
+[node name="SavesBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Saves"
 
 [node name="TurnsBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
 layout_mode = 2
 text = "Turns"
 
-[node name="MusicBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+[node name="SettingsBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
 layout_mode = 2
-text = "Music: ON"
-
-[node name="VoiceBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
-layout_mode = 2
-text = "Voice: ON"
+text = "Settings"
 
 [node name="MenuBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
 layout_mode = 2
@@ -240,59 +248,293 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -310.0
-offset_top = 66.0
-offset_right = 310.0
-offset_bottom = 108.0
+offset_left = -320.0
+offset_top = 64.0
+offset_right = 200.0
+offset_bottom = 128.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
 
 [node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/InitiativeBar"]
 layout_mode = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 4
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 4
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 6
 
 [node name="HBox" type="HBoxContainer" parent="CanvasLayer/GameHud/InitiativeBar/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="LeftRoster" type="PanelContainer" parent="CanvasLayer/GameHud"]
 layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
 offset_left = 12.0
-offset_top = 68.0
-offset_right = 276.0
-offset_bottom = 460.0
+offset_top = 66.0
+offset_right = 270.0
+offset_bottom = -12.0
+grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
 
 [node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/LeftRoster"]
 layout_mode = 2
-theme_override_constants/margin_left = 8
-theme_override_constants/margin_top = 8
-theme_override_constants/margin_right = 8
-theme_override_constants/margin_bottom = 8
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
 
-[node name="Scroll" type="ScrollContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin"]
+[node name="RosterVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HeaderRow" type="HBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox"]
 layout_mode = 2
 
-[node name="PartyVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/Scroll"]
+[node name="RosterTitle" type="Label" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/HeaderRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.839, 0.471, 1)
+theme_override_font_sizes/font_size = 13
+text = "PARTY ROSTER"
+
+[node name="RosterCollapseBtn" type="Button" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/HeaderRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(28, 24)
+text = "◀"
+
+[node name="Scroll" type="ScrollContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="PartyVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="FooterRow" type="HBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox"]
+layout_mode = 2
 theme_override_constants/separation = 6
+
+[node name="RosterRestBtn" type="Button" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Short Rest"
+
+[node name="RosterCampBtn" type="Button" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Go to Camp"
+
+[node name="DmPanel" type="PanelContainer" parent="CanvasLayer/GameHud"]
+layout_mode = 1
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -392.0
+offset_top = 66.0
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/DmPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="DmVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/DmPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FilterRow" type="HBoxContainer" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="DmHdr" type="Label" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.953, 0.839, 0.471, 1)
+theme_override_font_sizes/font_size = 13
+text = "CHRONICLE"
+
+[node name="AllTab" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+text = "All"
+
+[node name="StoryTab" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+text = "Story"
+
+[node name="CombatTab" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+text = "Combat"
+
+[node name="VoiceIconBtn" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+text = "♪"
+
+[node name="DmCollapseBtn" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(28, 24)
+text = "▶"
+
+[node name="LogScroll" type="ScrollContainer" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="LogCardsVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/LogScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="QuickChipsRow" type="VBoxContainer" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="PromptRow" type="HBoxContainer" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DmInput" type="LineEdit" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/PromptRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Describe any action for the AI DM..."
+
+[node name="SendDmBtn" type="Button" parent="CanvasLayer/GameHud/DmPanel/Margin/DmVBox/PromptRow"]
+layout_mode = 2
+text = "ACT ✦"
+
+[node name="BottomActionBar" type="PanelContainer" parent="CanvasLayer/GameHud"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 282.0
+offset_top = -194.0
+offset_right = -404.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/BottomActionBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="MainHBox" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="PortraitCol" type="VBoxContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox"]
+custom_minimum_size = Vector2(142, 0)
+layout_mode = 2
+theme_override_constants/separation = 4
+alignment = 1
+
+[node name="PortraitHolder" type="CenterContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/PortraitCol"]
+custom_minimum_size = Vector2(64, 64)
+layout_mode = 2
+
+[node name="HeroNameLbl" type="Label" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/PortraitCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.953, 0.839, 0.471, 1)
+theme_override_font_sizes/font_size = 12
+text = "BRANNOC"
+horizontal_alignment = 1
+
+[node name="HeroMetaLbl" type="Label" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/PortraitCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.78, 0.86, 1)
+theme_override_font_sizes/font_size = 11
+text = "Lv 1 · HP 16/16 · AC 16"
+horizontal_alignment = 1
+clip_text = true
+
+[node name="LevelUpBtn" type="Button" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/PortraitCol"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.08, 0.08, 0.1, 1)
+theme_override_styles/normal = SubResource("StyleBox_GoldBtn")
+text = "★ LEVEL UP"
+
+[node name="DrawerCol" type="VBoxContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="TopStrip" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="TabCombatBtn" type="Button" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+text = "✦ Combat"
+
+[node name="TabSpellsBtn" type="Button" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+text = "❖ Spells"
+
+[node name="TabCommonBtn" type="Button" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+text = "◆ Common"
+
+[node name="TabSkillsBtn" type="Button" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+text = "★ Skills"
+
+[node name="Spacer" type="Control" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ActionBadge" type="Label" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.45, 0.90, 0.62, 1)
+theme_override_font_sizes/font_size = 11
+text = "▲ ACT"
+
+[node name="BonusBadge" type="Label" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.72, 0.34, 1)
+theme_override_font_sizes/font_size = 11
+text = "◆ BON"
+
+[node name="MoveBadge" type="Label" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TopStrip"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.54, 0.82, 0.98, 1)
+theme_override_font_sizes/font_size = 11
+text = "→ 30 FT"
+
+[node name="TilesScroll" type="ScrollContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="TilesFlow" type="HFlowContainer" parent="CanvasLayer/GameHud/BottomActionBar/Margin/MainHBox/DrawerCol/TilesScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
 
 [node name="HoverHudPanel" type="PanelContainer" parent="CanvasLayer/GameHud"]
 visible = false
 layout_mode = 1
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -302.0
-offset_top = 68.0
-offset_right = -12.0
-offset_bottom = 160.0
-grow_horizontal = 0
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 282.0
+offset_top = -278.0
+offset_right = 562.0
+offset_bottom = -202.0
+grow_vertical = 0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
 
@@ -309,169 +551,6 @@ layout_mode = 2
 mouse_filter = 2
 bbcode_enabled = true
 fit_content = true
-
-[node name="BottomDock" type="PanelContainer" parent="CanvasLayer/GameHud"]
-layout_mode = 1
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = -226.0
-offset_right = -12.0
-offset_bottom = -12.0
-grow_horizontal = 2
-grow_vertical = 0
-theme_override_styles/panel = SubResource("StyleBox_Panel")
-
-[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/BottomDock"]
-layout_mode = 2
-theme_override_constants/margin_left = 12
-theme_override_constants/margin_top = 8
-theme_override_constants/margin_right = 12
-theme_override_constants/margin_bottom = 8
-
-[node name="SplitHBox" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin"]
-layout_mode = 2
-theme_override_constants/separation = 14
-
-[node name="DmColumn" type="VBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_stretch_ratio = 1.15
-theme_override_constants/separation = 5
-
-[node name="FilterRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="DmHdr" type="Label" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
-theme_override_font_sizes/font_size = 13
-text = "DM CHRONICLE"
-
-[node name="AllTab" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow"]
-layout_mode = 2
-text = "All"
-
-[node name="StoryTab" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow"]
-layout_mode = 2
-text = "Story"
-
-[node name="CombatTab" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow"]
-layout_mode = 2
-text = "Combat"
-
-[node name="LogText" type="RichTextLabel" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
-layout_mode = 2
-size_flags_vertical = 3
-bbcode_enabled = true
-scroll_following = true
-
-[node name="QuickChipsRow" type="HFlowContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
-layout_mode = 2
-theme_override_constants/h_separation = 6
-theme_override_constants/v_separation = 4
-
-[node name="PromptRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="DmInput" type="LineEdit" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/PromptRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-placeholder_text = "Describe any limitless action for the AI Dungeon Master..."
-
-[node name="SendDmBtn" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/PromptRow"]
-layout_mode = 2
-text = "ACT ✦"
-
-[node name="HeroColumn" type="VBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 6
-
-[node name="HeroSummaryRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="HeroPortrait" type="TextureRect" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/HeroSummaryRow"]
-custom_minimum_size = Vector2(40, 40)
-layout_mode = 2
-expand_mode = 1
-stretch_mode = 5
-
-[node name="HeroNameLbl" type="Label" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/HeroSummaryRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
-theme_override_font_sizes/font_size = 14
-text = "HERO · Lv 1 · HP 16/16 · AC 16"
-
-[node name="LevelUpBtn" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/HeroSummaryRow"]
-visible = false
-layout_mode = 2
-theme_override_colors/font_color = Color(0.08, 0.08, 0.1, 1)
-theme_override_styles/normal = SubResource("StyleBox_GoldBtn")
-text = "★ LEVEL UP"
-
-[node name="ResourceRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="ActionBadge" type="Label" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ResourceRow"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.45, 0.90, 0.62, 1)
-theme_override_font_sizes/font_size = 12
-text = "● ACTION READY"
-
-[node name="BonusBadge" type="Label" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ResourceRow"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.72, 0.34, 1)
-theme_override_font_sizes/font_size = 12
-text = "▲ BONUS READY"
-
-[node name="MoveBadge" type="Label" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ResourceRow"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.54, 0.82, 0.98, 1)
-theme_override_font_sizes/font_size = 12
-text = "→ FREE MOVE"
-
-[node name="ActionRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="ActionAttack" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Attack"
-
-[node name="ActionSpell" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Cast Spell"
-
-[node name="ActionInspect" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Inspect"
-
-[node name="ActionInteract" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Interact"
-
-[node name="ActionParley" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Parley"
-
-[node name="ActionRest" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn/ActionRow"]
-layout_mode = 2
-text = "Short Rest"
-
-[node name="AbilitiesFlow" type="HFlowContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/h_separation = 6
-theme_override_constants/v_separation = 4
 
 [node name="QuickContextMenu" type="PopupMenu" parent="CanvasLayer"]
 

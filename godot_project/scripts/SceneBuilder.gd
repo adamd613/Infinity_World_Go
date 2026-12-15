@@ -2,6 +2,7 @@ extends Node3D
 class_name SceneBuilder
 
 signal scene_rebuilt(focus_pos: Vector3)
+signal camera_shake_requested(amount: float)
 
 @export var tile_size: float = 2.0
 
@@ -559,13 +560,19 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			units_by_id[eid] = nu
 
 
+func apply_graphics_settings(bloom: bool, fog: bool, shadows: bool) -> void:
+	if env_node and env_node.environment:
+		env_node.environment.glow_enabled = bloom
+		env_node.environment.fog_enabled = fog
+		env_node.environment.volumetric_fog_enabled = fog
+	if sun_light:
+		sun_light.shadow_enabled = shadows
+
+
 func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
-	for ft in floating_texts:
-		if typeof(ft) != TYPE_DICTIONARY:
-			continue
-		var wx := (float(ft.get("x", 0)) + 0.5) * tile_size
-		var wz := (float(ft.get("z", 0)) + 0.5) * tile_size
-		vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), str(ft.get("text", "")), str(ft.get("color", "#facc15")))
+	var delayed_impact := not action_anims.is_empty()
+	var hit_source := Vector3.ZERO
+	var has_crit := false
 
 	for aa in action_anims:
 		if typeof(aa) != TYPE_DICTIONARY:
@@ -574,12 +581,55 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		var atype := str(aa.get("actionType", "attack"))
 		var to_pos := Vector3((float(aa.get("targetX", 0)) + 0.5) * tile_size, 0.0, (float(aa.get("targetZ", 0)) + 0.5) * tile_size)
 		var from_pos := to_pos
+		var target_eid := str(aa.get("targetId", ""))
 		if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
 			var u: UnitController = units_by_id[eid]
 			from_pos = u.global_position
-			var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else "attack"))
+			hit_source = from_pos
+			var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else ("dodge" if atype in ["dodge", "flee"] else "attack")))
 			u.play_one_shot(clip, to_pos)
-		vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+
+		if atype in ["cast", "spell"]:
+			vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+		else:
+			var delay_sec := 0.22 if atype in ["attack", "melee"] else 0.08
+			get_tree().create_timer(delay_sec).timeout.connect(func() -> void:
+				if is_instance_valid(vfx_manager):
+					vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+				if not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
+					var tu: UnitController = units_by_id[target_eid]
+					tu.play_one_shot("hit", from_pos)
+					tu.trigger_hit_impact(from_pos, has_crit)
+			)
+
+	var ft_delay := 0.22 if delayed_impact else 0.0
+	for ft in floating_texts:
+		if typeof(ft) != TYPE_DICTIONARY:
+			continue
+		var ft_txt := str(ft.get("text", ""))
+		if "CRIT" in ft_txt.to_upper() or "!" in ft_txt:
+			has_crit = true
+		var wx := (float(ft.get("x", 0)) + 0.5) * tile_size
+		var wz := (float(ft.get("z", 0)) + 0.5) * tile_size
+		var col_s := str(ft.get("color", "#facc15"))
+		if ft_delay > 0.01:
+			get_tree().create_timer(ft_delay).timeout.connect(func() -> void:
+				if is_instance_valid(vfx_manager):
+					vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
+			)
+		else:
+			vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
+
+	if delayed_impact:
+		get_tree().create_timer(0.22).timeout.connect(func() -> void:
+			camera_shake_requested.emit(0.62 if has_crit else 0.34)
+			if has_crit:
+				Engine.time_scale = 0.24
+				get_tree().create_timer(0.055, true, false, true).timeout.connect(func() -> void:
+					Engine.time_scale = 1.0
+				)
+		)
+	var _unused_hs := hit_source
 
 
 func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:

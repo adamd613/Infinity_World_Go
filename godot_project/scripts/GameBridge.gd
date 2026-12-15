@@ -23,6 +23,10 @@ var active_entity_id: String = ""
 var pending_action: String = "move"
 var pending_ability_id: String = ""
 var gemini_api_key: String = ""
+var selected_tts_voice: String = "onyx"
+var graphics_bloom: bool = true
+var graphics_fog: bool = true
+var graphics_shadows: bool = true
 var server_online: bool = false
 var is_busy: bool = false
 var last_narration_spoken: String = ""
@@ -42,23 +46,41 @@ func _load_config() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) == OK:
 		gemini_api_key = str(cfg.get_value("settings", "gemini_api_key", ""))
+		selected_tts_voice = str(cfg.get_value("settings", "tts_voice", "onyx"))
+		graphics_bloom = bool(cfg.get_value("settings", "graphics_bloom", true))
+		graphics_fog = bool(cfg.get_value("settings", "graphics_fog", true))
+		graphics_shadows = bool(cfg.get_value("settings", "graphics_shadows", true))
 		AudioManager.set_voice_enabled(bool(cfg.get_value("settings", "voice_enabled", true)))
 		AudioManager.set_music_enabled(bool(cfg.get_value("settings", "music_enabled", true)))
+		AudioManager.set_volumes(
+			float(cfg.get_value("settings", "music_volume", 0.70)),
+			float(cfg.get_value("settings", "sfx_volume", 0.85)),
+			float(cfg.get_value("settings", "voice_volume", 1.0))
+		)
 
 
 func save_config() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("settings", "gemini_api_key", gemini_api_key)
+	cfg.set_value("settings", "tts_voice", selected_tts_voice)
+	cfg.set_value("settings", "graphics_bloom", graphics_bloom)
+	cfg.set_value("settings", "graphics_fog", graphics_fog)
+	cfg.set_value("settings", "graphics_shadows", graphics_shadows)
 	cfg.set_value("settings", "voice_enabled", AudioManager.voice_enabled)
 	cfg.set_value("settings", "music_enabled", AudioManager.music_enabled)
+	cfg.set_value("settings", "music_volume", AudioManager.music_volume)
+	cfg.set_value("settings", "sfx_volume", AudioManager.sfx_volume)
+	cfg.set_value("settings", "voice_volume", AudioManager.voice_volume)
 	cfg.save(CONFIG_PATH)
 
 
-func save_gemini_api_key(key_str: String) -> void:
+func save_gemini_api_key(key_str: String, callback: Callable = Callable()) -> void:
 	gemini_api_key = key_str.strip_edges()
 	save_config()
-	_post_json("/api/settings", {"geminiApiKey": gemini_api_key}, func(_ok: bool, _code: int, _data: Dictionary) -> void:
+	_post_json("/api/settings", {"geminiApiKey": gemini_api_key}, func(ok: bool, _code: int, data: Dictionary) -> void:
 		check_health()
+		if callback.is_valid():
+			callback.call(ok, data)
 	)
 	status_changed.emit("Saved personal Gemini API key." if not gemini_api_key.is_empty() else "Cleared personal Gemini API key.")
 
@@ -215,7 +237,7 @@ func request_tts(text: String) -> void:
 			AudioManager.play_narrator_wav(body)
 	)
 	var headers := _build_headers()
-	var body_str := JSON.stringify({"text": clean, "voice": "onyx"})
+	var body_str := JSON.stringify({"text": clean, "voice": selected_tts_voice})
 	req.request(SERVER_URL + "/api/tts", headers, HTTPClient.METHOD_POST, body_str)
 
 

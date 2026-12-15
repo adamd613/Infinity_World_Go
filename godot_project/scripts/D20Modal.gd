@@ -33,44 +33,38 @@ func _ready() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.02, 0.04, 0.58)
+	dim.color = Color(0.015, 0.02, 0.035, 0.72)
 	add_child(dim)
 
 	panel = PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(390, 410)
-	panel.offset_left = -195
-	panel.offset_top = -205
-	panel.offset_right = 195
-	panel.offset_bottom = 205
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.07, 0.10, 0.96)
-	sb.border_color = Color(0.84, 0.68, 0.32, 0.92)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(420, 440)
+	panel.offset_left = -210
+	panel.offset_top = -220
+	panel.offset_right = 210
+	panel.offset_bottom = 220
+	UIStyle.style_ornate_panel(panel, true, 10)
 	add_child(panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
 	title_lbl = Label.new()
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_color_override("font_color", Color(0.95, 0.84, 0.52))
-	title_lbl.add_theme_font_size_override("font_size", 16)
+	UIStyle.apply_cinzel_heading(title_lbl, 17, UIStyle.GOLD_LIGHT)
 	vbox.add_child(title_lbl)
 
 	# 3D Icosahedron SubViewport Container + Overlaid Crisp Rolled Face Number
 	var stage_holder := Control.new()
-	stage_holder.custom_minimum_size = Vector2(210, 210)
+	stage_holder.custom_minimum_size = Vector2(215, 215)
 	stage_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(stage_holder)
 
@@ -82,7 +76,7 @@ func _ready() -> void:
 	vp = SubViewport.new()
 	vp.own_world_3d = true
 	vp.transparent_bg = true
-	vp.size = Vector2i(210, 210)
+	vp.size = Vector2i(215, 215)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(vp)
 	_build_3d_icosahedron_scene()
@@ -91,25 +85,34 @@ func _ready() -> void:
 	face_num_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	face_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	face_num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	face_num_lbl.add_theme_font_size_override("font_size", 48)
-	face_num_lbl.add_theme_color_override("font_color", Color(0.98, 0.96, 0.90))
+	UIStyle.apply_cinzel_heading(face_num_lbl, 46, Color(0.99, 0.97, 0.90))
 	face_num_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.03, 0.05))
-	face_num_lbl.add_theme_constant_override("outline_size", 7)
+	face_num_lbl.add_theme_constant_override("outline_size", 8)
 	stage_holder.add_child(face_num_lbl)
 
+	var break_card := PanelContainer.new()
+	break_card.add_theme_stylebox_override("panel", UIStyle.make_panel_box(UIStyle.OBSIDIAN_DEEP, UIStyle.GOLD_DIM, 6, 1, 0))
+	var bm := MarginContainer.new()
+	bm.add_theme_constant_override("margin_left", 10)
+	bm.add_theme_constant_override("margin_right", 10)
+	bm.add_theme_constant_override("margin_top", 6)
+	bm.add_theme_constant_override("margin_bottom", 6)
+	break_card.add_child(bm)
 	breakdown_lbl = Label.new()
 	breakdown_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	breakdown_lbl.add_theme_color_override("font_color", Color(0.84, 0.87, 0.94))
-	breakdown_lbl.add_theme_font_size_override("font_size", 15)
-	vbox.add_child(breakdown_lbl)
+	breakdown_lbl.add_theme_color_override("font_color", UIStyle.TEXT_PARCHMENT)
+	breakdown_lbl.add_theme_font_size_override("font_size", 14)
+	bm.add_child(breakdown_lbl)
+	vbox.add_child(break_card)
 
 	outcome_lbl = Label.new()
 	outcome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	outcome_lbl.add_theme_font_size_override("font_size", 18)
+	UIStyle.apply_cinzel_heading(outcome_lbl, 18, UIStyle.GOLD_LIGHT)
 	vbox.add_child(outcome_lbl)
 
 	reroll_btn = Button.new()
 	reroll_btn.text = "★ Spend Inspiration to Reroll"
+	UIStyle.style_button_gold(reroll_btn)
 	reroll_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		GameBridge.send_action("reroll_inspiration")
@@ -118,7 +121,8 @@ func _ready() -> void:
 
 	continue_btn = Button.new()
 	continue_btn.text = "Continue →"
-	continue_btn.custom_minimum_size = Vector2(0, 36)
+	continue_btn.custom_minimum_size = Vector2(0, 38)
+	UIStyle.style_button_primary_crimson(continue_btn)
 	continue_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		visible = false
@@ -155,7 +159,6 @@ func _build_3d_icosahedron_scene() -> void:
 	die_pivot = Node3D.new()
 	vp.add_child(die_pivot)
 
-	# Build canonical 20-faced icosahedron
 	var phi := (1.0 + sqrt(5.0)) * 0.5
 	var raw_v := [
 		Vector3(-1,  phi, 0), Vector3( 1,  phi, 0), Vector3(-1, -phi, 0), Vector3( 1, -phi, 0),
@@ -190,8 +193,8 @@ func _build_3d_icosahedron_scene() -> void:
 
 	die_mat = StandardMaterial3D.new()
 	die_mat.albedo_color = Color(0.14, 0.24, 0.36)
-	die_mat.metallic = 0.35
-	die_mat.roughness = 0.28
+	die_mat.metallic = 0.38
+	die_mat.roughness = 0.26
 	die_mat.emission_enabled = true
 	die_mat.emission = Color(0.10, 0.26, 0.42)
 	die_mat.emission_energy_multiplier = 0.55
@@ -201,7 +204,6 @@ func _build_3d_icosahedron_scene() -> void:
 	die_mesh_inst.material_override = die_mat
 	die_pivot.add_child(die_mesh_inst)
 
-	# Glowing gold edge wireframe
 	var st_edges := SurfaceTool.new()
 	st_edges.begin(Mesh.PRIMITIVE_LINES)
 	var seen_edges := {}
@@ -234,9 +236,9 @@ func show_roll(roll: Dictionary, instant: bool = false) -> void:
 
 	title_lbl.text = "%s · %s" % [who, skill]
 	var mod_sign := "+" if modifier >= 0 else ""
-	breakdown_lbl.text = "Die: %d %s%d = %d  (DC %d)" % [final_die, mod_sign, modifier, final_total, final_dc]
-	outcome_lbl.text = "Rolling..."
-	outcome_lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.90))
+	breakdown_lbl.text = "Natural %d  %s%d Mod  =  Total %d   |   Target DC %d" % [final_die, mod_sign, modifier, final_total, final_dc]
+	outcome_lbl.text = "FATE CASTING..."
+	outcome_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 	var insp := int(GameBridge.game_state.get("heroicInspiration", 0))
 	reroll_btn.visible = (insp > 0)
@@ -297,10 +299,10 @@ func _finish_landing() -> void:
 	elif final_die == 1 or not final_success:
 		die_mat.albedo_color = Color(0.55, 0.12, 0.14)
 		die_mat.emission = Color(0.75, 0.16, 0.18)
-		outcome_lbl.text = "✖ CRITICAL FAILURE" if final_die == 1 else "✖ FAILED"
+		outcome_lbl.text = "✖ CRITICAL FAILURE" if final_die == 1 else "✖ CHECK FAILED"
 		outcome_lbl.add_theme_color_override("font_color", Color(0.96, 0.42, 0.42))
 	else:
 		die_mat.albedo_color = Color(0.10, 0.45, 0.32)
 		die_mat.emission = Color(0.18, 0.72, 0.48)
-		outcome_lbl.text = "✔ SUCCESS"
+		outcome_lbl.text = "✔ CHECK SUCCEEDED"
 		outcome_lbl.add_theme_color_override("font_color", Color(0.42, 0.95, 0.65))

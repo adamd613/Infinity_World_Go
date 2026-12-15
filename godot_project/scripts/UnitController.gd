@@ -4,12 +4,15 @@ class_name UnitController
 var entity_id: String = ""
 var entity_name: String = ""
 var faction: String = "party"
+var archetype_key: String = ""
 var grid_x: int = 0
 var grid_z: int = 0
 var tile_size: float = 2.0
 
 var model_root: Node3D
 var anim_player: AnimationPlayer
+var anim_tree: AnimationTree
+var blend_tree: AnimationNodeBlendTree
 var clip_map: Dictionary = {}
 var current_clip: String = ""
 var one_shot_timer: float = 0.0
@@ -20,11 +23,18 @@ var selection_ring: MeshInstance3D
 var path_queue: Array[Vector3] = []
 var walk_speed: float = 4.2
 var current_speed: float = 0.0
+var speed_blend: float = 0.0
+var combat_blend: float = 0.0
 var peak_speed: float = 0.0
 var max_frame_jump: float = 0.0
 var footstep_accum: float = 0.0
+var idle_fidget_timer: float = 5.5
 var is_downed: bool = false
+var was_downed: bool = false
 var is_in_combat: bool = false
+var base_model_pos: Vector3 = Vector3.ZERO
+var hit_alt: bool = false
+var punch_alt: bool = false
 
 
 func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
@@ -32,6 +42,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	entity_id = str(ent.get("id", ""))
 	entity_name = str(ent.get("name", "Unit"))
 	faction = str(ent.get("faction", "party"))
+	archetype_key = str(ent.get("archetype", "")).to_lower()
 	grid_x = int(ent.get("x", 0))
 	grid_z = int(ent.get("z", 0))
 	global_position = Vector3((grid_x + 0.5) * tile_size, 0.0, (grid_z + 0.5) * tile_size)
@@ -92,6 +103,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			if "/assets/characters/" in asset_path:
 				_apply_legacy_tunic_tint(ent)
 			_normalize_model(ent)
+			base_model_pos = model_root.position
 			_bind_animations()
 
 	if model_root == null:
@@ -103,6 +115,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 		fallback.position = Vector3(0.0, 0.85, 0.0)
 		add_child(fallback)
 
+	idle_fidget_timer = randf_range(4.5, 9.0)
 	update_from_state(ent, [], false)
 
 
@@ -247,33 +260,165 @@ func _bind_animations() -> void:
 			clip_map["idle_shift"] = raw_name
 		elif "idle_combat" in low:
 			clip_map["idle_combat"] = raw_name
+		elif "idle_torch" in low:
+			clip_map["idle_torch"] = raw_name
+		elif "idle_sit" in low:
+			clip_map["idle_sit"] = raw_name
+		elif "crouch_idle" in low:
+			clip_map["crouch_idle"] = raw_name
+		elif "crouch_walk" in low:
+			clip_map["crouch_walk"] = raw_name
+		elif "walk_formal" in low:
+			clip_map["walk_formal"] = raw_name
+		elif "attack_punch" in low:
+			clip_map["attack_punch"] = raw_name
+		elif "attack_jab" in low:
+			clip_map["attack_jab"] = raw_name
+		elif "shoot_bow" in low:
+			clip_map["shoot_bow"] = raw_name
+		elif "cast_channel" in low:
+			clip_map["cast_channel"] = raw_name
+		elif "roll_dodge" in low or low.ends_with("_roll"):
+			clip_map["roll_dodge"] = raw_name
+		elif "hit_head" in low:
+			clip_map["hit_head"] = raw_name
+		elif "pickup" in low:
+			clip_map["pickup"] = raw_name
+		elif "sprint" in low:
+			clip_map["sprint"] = raw_name
 		elif "idle" in low and not clip_map.has("idle"):
 			clip_map["idle"] = raw_name
-		elif "walk" in low:
+		elif "walk" in low and not clip_map.has("walk"):
 			clip_map["walk"] = raw_name
-		elif "run" in low or "jog" in low:
+		elif ("run" in low or "jog" in low) and not clip_map.has("run"):
 			clip_map["run"] = raw_name
-		elif "attack" in low:
+		elif "attack" in low and not clip_map.has("attack"):
 			clip_map["attack"] = raw_name
-		elif "cast" in low or "spell" in low:
+		elif ("cast" in low or "spell" in low) and not clip_map.has("cast"):
 			clip_map["cast"] = raw_name
-		elif "interact" in low:
+		elif "interact" in low and not clip_map.has("interact"):
 			clip_map["interact"] = raw_name
-		elif "hit" in low or "flinch" in low:
+		elif ("hit" in low or "flinch" in low) and not clip_map.has("hit"):
 			clip_map["hit"] = raw_name
-		elif "downed" in low or "death" in low:
+		elif "death" in low:
+			clip_map["downed"] = raw_name
+		elif "downed" in low and not clip_map.has("downed"):
 			clip_map["downed"] = raw_name
 
-	for loop_key in ["idle", "idle_combat", "walk", "run"]:
+	for loop_key: String in ["idle", "idle_combat", "idle_glance", "idle_torch", "idle_sit", "walk", "walk_formal", "run", "sprint", "crouch_idle", "crouch_walk", "cast_channel"]:
 		if clip_map.has(loop_key):
 			var anim := anim_player.get_animation(clip_map[loop_key])
 			if anim:
 				anim.loop_mode = Animation.LOOP_LINEAR
 
+	for once_key: String in ["idle_shift", "attack", "attack_punch", "attack_jab", "shoot_bow", "cast", "roll_dodge", "interact", "pickup", "hit", "hit_head", "downed"]:
+		if clip_map.has(once_key):
+			var anim := anim_player.get_animation(clip_map[once_key])
+			if anim:
+				anim.loop_mode = Animation.LOOP_NONE
+
+	if _build_animation_tree():
+		return
 	_play_canonical("idle")
 
 
+func _build_animation_tree() -> bool:
+	if anim_player == null or model_root == null:
+		return false
+	if not clip_map.has("idle") or not clip_map.has("walk"):
+		return false
+
+	blend_tree = AnimationNodeBlendTree.new()
+
+	var bs := AnimationNodeBlendSpace1D.new()
+	bs.min_space = 0.0
+	bs.max_space = 1.0
+	bs.blend_mode = AnimationNodeBlendSpace1D.BLEND_MODE_INTERPOLATED
+
+	var pt_idle := AnimationNodeAnimation.new()
+	pt_idle.animation = clip_map["idle"]
+	bs.add_blend_point(pt_idle, 0.0, -1, &"idle")
+
+	var pt_walk := AnimationNodeAnimation.new()
+	pt_walk.animation = clip_map["walk"]
+	bs.add_blend_point(pt_walk, 0.48, -1, &"walk")
+
+	var pt_run := AnimationNodeAnimation.new()
+	pt_run.animation = clip_map.get("run", clip_map["walk"])
+	bs.add_blend_point(pt_run, 0.80, -1, &"run")
+
+	var pt_sprint := AnimationNodeAnimation.new()
+	pt_sprint.animation = clip_map.get("sprint", clip_map.get("run", clip_map["walk"]))
+	bs.add_blend_point(pt_sprint, 1.0, -1, &"sprint")
+
+	var combat_anim := AnimationNodeAnimation.new()
+	combat_anim.animation = clip_map.get("idle_combat", clip_map["idle"])
+
+	var combat_blend_node := AnimationNodeBlend2.new()
+	var loco_scale := AnimationNodeTimeScale.new()
+
+	var action_clip := AnimationNodeAnimation.new()
+	action_clip.animation = clip_map.get("attack", clip_map["idle"])
+
+	var action_oneshot := AnimationNodeOneShot.new()
+	action_oneshot.fadein_time = 0.08
+	action_oneshot.fadeout_time = 0.16
+
+	var death_anim := AnimationNodeAnimation.new()
+	death_anim.animation = clip_map.get("downed", clip_map["idle"])
+
+	var alive_trans := AnimationNodeTransition.new()
+	alive_trans.xfade_time = 0.20
+	alive_trans.input_count = 2
+	alive_trans.set_input_name(0, "alive")
+	alive_trans.set_input_name(1, "downed")
+
+	blend_tree.add_node("LocomotionBlend", bs)
+	blend_tree.add_node("CombatIdleAnim", combat_anim)
+	blend_tree.add_node("CombatIdleBlend", combat_blend_node)
+	blend_tree.add_node("LocomotionScale", loco_scale)
+	blend_tree.add_node("ActionClip", action_clip)
+	blend_tree.add_node("ActionOneShot", action_oneshot)
+	blend_tree.add_node("DeathAnim", death_anim)
+	blend_tree.add_node("AliveTransition", alive_trans)
+
+	blend_tree.connect_node("CombatIdleBlend", 0, "LocomotionBlend")
+	blend_tree.connect_node("CombatIdleBlend", 1, "CombatIdleAnim")
+	blend_tree.connect_node("LocomotionScale", 0, "CombatIdleBlend")
+	blend_tree.connect_node("ActionOneShot", 0, "LocomotionScale")
+	blend_tree.connect_node("ActionOneShot", 1, "ActionClip")
+	blend_tree.connect_node("AliveTransition", 0, "ActionOneShot")
+	blend_tree.connect_node("AliveTransition", 1, "DeathAnim")
+	blend_tree.connect_node("output", 0, "AliveTransition")
+
+	anim_tree = AnimationTree.new()
+	anim_tree.name = "UnitAnimTree"
+	model_root.add_child(anim_tree)
+	anim_tree.tree_root = blend_tree
+	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
+	anim_tree.active = true
+	anim_tree.set("parameters/LocomotionBlend/blend_position", 0.0)
+	anim_tree.set("parameters/CombatIdleBlend/blend_amount", 0.0)
+	anim_tree.set("parameters/LocomotionScale/scale", 1.0)
+	anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+	current_clip = "anim_tree:idle"
+	return true
+
+
 func _play_canonical(key: String) -> void:
+	if anim_tree != null and anim_tree.active:
+		if key == "downed":
+			if not was_downed:
+				was_downed = true
+				anim_tree.set("parameters/AliveTransition/transition_request", "downed")
+			current_clip = "anim_tree:downed"
+		else:
+			if was_downed:
+				was_downed = false
+				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+			current_clip = "anim_tree:" + key
+		return
+
 	if anim_player == null:
 		return
 	var chosen_key := key
@@ -300,15 +445,79 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 		var dz := face_world.z - global_position.z
 		if absf(dx) + absf(dz) > 0.05:
 			rotation.y = atan2(-dx, -dz)
-	if anim_player == null or not clip_map.has(canonical_key):
-		return
-	var raw: StringName = clip_map[canonical_key]
+
+	var chosen_key := canonical_key
+	if chosen_key == "attack":
+		if archetype_key == "monk" and clip_map.has("attack_punch"):
+			punch_alt = not punch_alt
+			chosen_key = "attack_punch" if (punch_alt or not clip_map.has("attack_jab")) else "attack_jab"
+		elif archetype_key == "ranger" and face_world != Vector3.INF and global_position.distance_to(face_world) > 3.2 and clip_map.has("shoot_bow"):
+			chosen_key = "shoot_bow"
+	elif chosen_key == "hit":
+		hit_alt = not hit_alt
+		if hit_alt and clip_map.has("hit_head"):
+			chosen_key = "hit_head"
+	elif chosen_key == "dodge" or chosen_key == "flee":
+		chosen_key = "roll_dodge" if clip_map.has("roll_dodge") else "hit"
+	elif chosen_key == "interact" and not clip_map.has("interact") and clip_map.has("pickup"):
+		chosen_key = "pickup"
+
+	if anim_player == null or not clip_map.has(chosen_key):
+		if canonical_key == "idle_glance" or canonical_key == "idle_shift":
+			return
+		chosen_key = canonical_key
+		if anim_player == null or not clip_map.has(chosen_key):
+			return
+
+	var raw: StringName = clip_map[chosen_key]
 	var anim := anim_player.get_animation(raw)
+	var dur := 0.55
 	if anim:
 		anim.loop_mode = Animation.LOOP_NONE
-		one_shot_timer = maxf(0.45, anim.length - 0.05)
+		dur = maxf(0.42, anim.length - 0.04)
+
+	if anim_tree != null and anim_tree.active and blend_tree != null:
+		var ac := blend_tree.get_node("ActionClip") as AnimationNodeAnimation
+		if ac:
+			ac.animation = raw
+			anim_tree.set("parameters/ActionOneShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+			one_shot_timer = dur if not (chosen_key in ["idle_glance", "idle_shift"]) else 0.0
+			current_clip = "oneshot:" + chosen_key
+			return
+
+	one_shot_timer = dur
 	current_clip = String(raw)
 	anim_player.play(raw, 0.10)
+
+
+func trigger_hit_impact(from_world: Vector3, is_crit: bool = false) -> void:
+	if model_root == null:
+		return
+	var away := Vector3(global_position.x - from_world.x, 0.0, global_position.z - from_world.z)
+	if away.length() < 0.05:
+		away = Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+	else:
+		away = away.normalized()
+
+	var knock_dist := 0.22 if is_crit else 0.12
+	var tw := create_tween()
+	tw.tween_property(model_root, "position", base_model_pos + away * knock_dist, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(model_root, "position", base_model_pos, 0.22).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+	var flash_mat := StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.albedo_color = Color(1.0, 0.85, 0.35, 0.55) if is_crit else Color(1.0, 0.25, 0.22, 0.45)
+
+	var meshes := model_root.find_children("*", "MeshInstance3D", true, false)
+	for m in meshes:
+		if m is MeshInstance3D:
+			(m as MeshInstance3D).material_overlay = flash_mat
+	get_tree().create_timer(0.14).timeout.connect(func() -> void:
+		for m in meshes:
+			if is_instance_valid(m) and m is MeshInstance3D:
+				(m as MeshInstance3D).material_overlay = null
+	)
 
 
 func snap_to_grid(gx: int, gz: int) -> void:
@@ -316,8 +525,11 @@ func snap_to_grid(gx: int, gz: int) -> void:
 	grid_z = gz
 	path_queue.clear()
 	current_speed = 0.0
+	speed_blend = 0.0
 	one_shot_timer = 0.0
 	global_position = Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
+	if anim_tree != null and anim_tree.active:
+		anim_tree.set("parameters/LocomotionBlend/blend_position", 0.0)
 	_play_canonical("idle_combat" if is_in_combat else "idle")
 
 
@@ -356,11 +568,24 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 
 	if is_downed:
 		_play_canonical("downed")
+	elif was_downed:
+		_play_canonical("idle_combat" if is_in_combat else "idle")
 
 
 func set_selected(selected: bool) -> void:
 	if selection_ring:
 		selection_ring.visible = selected
+
+
+func get_anim_debug_state() -> Dictionary:
+	return {
+		"name": entity_name,
+		"anim_tree": (anim_tree != null and anim_tree.active),
+		"clip_count": clip_map.size(),
+		"speed_blend": speed_blend,
+		"combat_blend": combat_blend,
+		"current_clip": current_clip,
+	}
 
 
 func get_visual_bounds_summary() -> Dictionary:
@@ -386,9 +611,21 @@ func get_visual_bounds_summary() -> Dictionary:
 	}
 
 
+func _remaining_path_distance() -> float:
+	if path_queue.is_empty():
+		return 0.0
+	var total := global_position.distance_to(path_queue[0])
+	for i in range(path_queue.size() - 1):
+		total += path_queue[i].distance_to(path_queue[i + 1])
+	return total
+
+
 func _physics_process(delta: float) -> void:
 	if is_downed:
 		current_speed = 0.0
+		speed_blend = move_toward(speed_blend, 0.0, delta * 8.0)
+		if model_root:
+			model_root.rotation.z = lerpf(model_root.rotation.z, 0.0, minf(1.0, delta * 10.0))
 		_play_canonical("downed")
 		return
 
@@ -398,6 +635,7 @@ func _physics_process(delta: float) -> void:
 			_play_canonical("idle_combat" if is_in_combat else "idle")
 		return
 
+	var target_bank := 0.0
 	if not path_queue.is_empty():
 		var target := path_queue[0]
 		var to_target := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
@@ -407,26 +645,69 @@ func _physics_process(delta: float) -> void:
 			path_queue.remove_at(0)
 			if path_queue.is_empty():
 				current_speed = 0.0
+				speed_blend = 0.0
 				_play_canonical("idle_combat" if is_in_combat else "idle")
 			return
 
+		var rem_dist := _remaining_path_distance()
+		var desired_speed := 3.25
+		if rem_dist > 8.5:
+			desired_speed = 6.2
+		elif rem_dist > 3.6:
+			desired_speed = 4.9
+		if rem_dist < 0.75:
+			desired_speed = maxf(2.4, rem_dist * 3.8)
+
+		current_speed = move_toward(current_speed, desired_speed, delta * 14.0)
 		var dir := to_target / dist
-		var step_dist := minf(dist, walk_speed * delta)
+		var step_dist := minf(dist, current_speed * delta)
 		var prev_pos := global_position
 		global_position += dir * step_dist
 		max_frame_jump = maxf(max_frame_jump, prev_pos.distance_to(global_position))
-		current_speed = step_dist / maxf(delta, 0.0001)
-		peak_speed = maxf(peak_speed, current_speed)
+		var actual_v := step_dist / maxf(delta, 0.0001)
+		peak_speed = maxf(peak_speed, actual_v)
 
 		var target_yaw := atan2(-dir.x, -dir.z)
+		var yaw_diff := angle_difference(rotation.y, target_yaw)
 		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 12.0))
-		_play_canonical("walk")
+		target_bank = clampf(-yaw_diff * 0.14, -0.085, 0.085)
 
-		footstep_accum += delta
+		speed_blend = clampf(actual_v / 6.0, 0.0, 1.0)
+		if anim_tree != null and anim_tree.active:
+			anim_tree.set("parameters/LocomotionBlend/blend_position", speed_blend)
+			anim_tree.set("parameters/LocomotionScale/scale", clampf(actual_v / 3.1, 0.85, 1.48))
+			combat_blend = move_toward(combat_blend, 0.0, delta * 9.0)
+			anim_tree.set("parameters/CombatIdleBlend/blend_amount", combat_blend)
+		else:
+			_play_canonical("run" if actual_v > 4.4 else "walk")
+
+		footstep_accum += delta * clampf(actual_v / 3.6, 0.85, 1.5)
 		if footstep_accum >= 0.38:
 			footstep_accum = 0.0
 			AudioManager.play_sfx("SFX_Footstep")
 	else:
-		current_speed = 0.0
-		if current_clip in ["walk", "run", ""]:
+		current_speed = move_toward(current_speed, 0.0, delta * 16.0)
+		speed_blend = move_toward(speed_blend, 0.0, delta * 10.0)
+		var target_combat := 1.0 if is_in_combat else 0.0
+		combat_blend = move_toward(combat_blend, target_combat, delta * 6.0)
+		if anim_tree != null and anim_tree.active:
+			anim_tree.set("parameters/LocomotionBlend/blend_position", speed_blend)
+			anim_tree.set("parameters/LocomotionScale/scale", 1.0)
+			anim_tree.set("parameters/CombatIdleBlend/blend_amount", combat_blend)
+			if was_downed:
+				was_downed = false
+				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+		elif current_clip in ["walk", "run", ""]:
 			_play_canonical("idle_combat" if is_in_combat else "idle")
+
+		if not is_in_combat and speed_blend < 0.05:
+			idle_fidget_timer -= delta
+			if idle_fidget_timer <= 0.0:
+				idle_fidget_timer = randf_range(6.0, 11.0)
+				if randf() < 0.55 and clip_map.has("idle_glance"):
+					play_one_shot("idle_glance")
+				elif clip_map.has("idle_shift"):
+					play_one_shot("idle_shift")
+
+	if model_root:
+		model_root.rotation.z = lerpf(model_root.rotation.z, target_bank, minf(1.0, delta * 10.0))
