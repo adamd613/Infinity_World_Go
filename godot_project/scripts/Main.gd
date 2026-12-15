@@ -2,23 +2,21 @@ extends Node3D
 
 @onready var scene_builder: SceneBuilder = $SceneBuilder
 @onready var tactical_cam: TacticalCamera = $TacticalCamera
+@onready var hero_studio: HeroStudioModal = $CanvasLayer/HeroStudioOverlay
 @onready var modals_overlay: ModalsPanel = $CanvasLayer/ModalsOverlay
 @onready var d20_overlay: D20Modal = $CanvasLayer/D20Overlay
+@onready var quick_context_menu: PopupMenu = $CanvasLayer/QuickContextMenu
 
 # Landing UI
 @onready var landing_panel: Control = $CanvasLayer/LandingOverlay
 @onready var server_badge: Label = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ServerBadge
 @onready var quick_crypt_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/QuickCryptBtn
 @onready var forge_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeBtn
+@onready var hero_vault_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow/HeroVaultBtn
+@onready var saves_landing_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow/SavesLandingBtn
 @onready var voice_test_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow/TestVoiceBtn
 @onready var gemini_key_input: LineEdit = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow/GeminiKeyInput
 @onready var save_key_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow/SaveKeyBtn
-@onready var forge_drawer: VBoxContainer = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer
-@onready var hero_name_edit: LineEdit = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/HeroNameEdit
-@onready var class_opt: OptionButton = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow/ClassOpt
-@onready var race_opt: OptionButton = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow/RaceOpt
-@onready var premise_edit: TextEdit = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/PremiseEdit
-@onready var begin_forge_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/BeginForgeBtn
 
 # In-Game HUD
 @onready var game_hud: Control = $CanvasLayer/GameHud
@@ -38,11 +36,14 @@ extends Node3D
 @onready var initiative_bar: PanelContainer = $CanvasLayer/GameHud/InitiativeBar
 @onready var init_hbox: HBoxContainer = $CanvasLayer/GameHud/InitiativeBar/Margin/HBox
 @onready var party_list: VBoxContainer = $CanvasLayer/GameHud/LeftRoster/Margin/Scroll/PartyVBox
+@onready var hover_hud_panel: PanelContainer = $CanvasLayer/GameHud/HoverHudPanel
+@onready var hover_hud_lbl: RichTextLabel = $CanvasLayer/GameHud/HoverHudPanel/Margin/HoverLbl
 
 @onready var all_tab_btn: Button = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow/AllTab
 @onready var story_tab_btn: Button = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow/StoryTab
 @onready var combat_tab_btn: Button = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/FilterRow/CombatTab
 @onready var log_text: RichTextLabel = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/LogText
+@onready var quick_chips_row: HFlowContainer = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/QuickChipsRow
 @onready var dm_input: LineEdit = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/PromptRow/DmInput
 @onready var send_dm_btn: Button = $CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn/PromptRow/SendDmBtn
 
@@ -58,15 +59,27 @@ extends Node3D
 var is_autotest: bool = false
 var log_filter: String = "all"
 var log_entries: Array[Dictionary] = []
+var context_target_eid: String = ""
+var context_target_it: String = ""
+var flee_dialog: ConfirmationDialog
 
 
 func _ready() -> void:
 	is_autotest = "--iw-autotest" in OS.get_cmdline_user_args()
 
-	_populate_forge_options()
 	gemini_key_input.text = GameBridge.gemini_api_key
-	forge_drawer.visible = false
 	game_hud.visible = false
+	hover_hud_panel.visible = false
+
+	# Flee confirmation dialog
+	flee_dialog = ConfirmationDialog.new()
+	flee_dialog.title = "Attempt Combat Escape?"
+	flee_dialog.ok_button_text = "Flee Combat"
+	flee_dialog.confirmed.connect(func() -> void: GameBridge.send_action("flee", {}, true))
+	$CanvasLayer.add_child(flee_dialog)
+
+	# Quick Context Menu
+	quick_context_menu.id_pressed.connect(_on_context_menu_selected)
 
 	# Live 3D crypt diorama behind landing screen
 	var diorama_focus := scene_builder.build_landing_diorama()
@@ -81,9 +94,15 @@ func _ready() -> void:
 	)
 	forge_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		forge_drawer.visible = not forge_drawer.visible
+		hero_studio.open_studio()
 	)
-	begin_forge_btn.pressed.connect(_on_begin_forge_pressed)
+	hero_vault_btn.pressed.connect(func() -> void:
+		AudioManager.play_sfx("SFX_UiClick")
+		hero_studio.open_studio()
+	)
+	saves_landing_btn.pressed.connect(func() -> void:
+		modals_overlay.open_mode("saves")
+	)
 	save_key_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		GameBridge.save_gemini_api_key(gemini_key_input.text)
@@ -128,7 +147,9 @@ func _ready() -> void:
 	)
 	menu_btn.pressed.connect(func() -> void:
 		game_hud.visible = false
+		hover_hud_panel.visible = false
 		landing_panel.visible = true
+		tactical_cam.render_path_breadcrumbs([], false)
 		var focus_p := scene_builder.build_landing_diorama()
 		tactical_cam.snap_world_point(focus_p)
 		tactical_cam.distance = 8.8
@@ -136,7 +157,6 @@ func _ready() -> void:
 		AudioManager.play_music_for_context("main")
 	)
 
-	# Chronicle filter tabs
 	all_tab_btn.pressed.connect(func() -> void: _set_log_filter("all"))
 	story_tab_btn.pressed.connect(func() -> void: _set_log_filter("story"))
 	combat_tab_btn.pressed.connect(func() -> void: _set_log_filter("combat"))
@@ -165,6 +185,7 @@ func _ready() -> void:
 		tactical_cam.orbit_demo_mode = false
 		tactical_cam.distance = 14.5
 		tactical_cam.snap_world_point(focus_pos)
+		tactical_cam.render_path_breadcrumbs([], false)
 	)
 	tactical_cam.ground_clicked.connect(_on_ground_clicked)
 	tactical_cam.entity_clicked.connect(_on_entity_clicked)
@@ -172,6 +193,8 @@ func _ready() -> void:
 	tactical_cam.exit_clicked.connect(func(ex_id: String) -> void:
 		GameBridge.send_action("travel_exit", {"exitId": ex_id}, true)
 	)
+	tactical_cam.cell_hovered.connect(_on_cell_hovered)
+	tactical_cam.context_menu_requested.connect(_on_context_menu_requested)
 
 	# Bridge signals
 	GameBridge.health_checked.connect(_on_health_checked)
@@ -181,6 +204,7 @@ func _ready() -> void:
 	)
 	GameBridge.narration_received.connect(func(txt: String) -> void:
 		_append_log("story", "[color=#e5c878][Dungeon Master][/color] %s" % txt)
+		_refresh_quick_chips(txt)
 	)
 	GameBridge.combat_line_received.connect(func(txt: String) -> void:
 		_append_log("combat", "[color=#f87171][Combat][/color] %s" % txt)
@@ -190,6 +214,12 @@ func _ready() -> void:
 	)
 	GameBridge.dice_roll_received.connect(func(r: Dictionary) -> void:
 		d20_overlay.show_roll(r)
+	)
+	GameBridge.flee_assessed.connect(func(info: Dictionary) -> void:
+		var dc := int(info.get("dc", 12))
+		var msg := str(info.get("summary", "Attempt to disengage and flee the current encounter? (DC %d)" % dc))
+		flee_dialog.dialog_text = msg
+		flee_dialog.popup_centered()
 	)
 
 	AudioManager.play_music_for_context("main")
@@ -215,28 +245,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if d20_overlay.visible:
 					d20_overlay.visible = false
+				elif hero_studio.visible:
+					hero_studio.close_studio()
 				elif modals_overlay.visible:
 					modals_overlay.visible = false
-
-
-func _populate_forge_options() -> void:
-	for cls in ["Vanguard", "Shadowblade", "Arcanist", "Warden", "Ranger", "Bard", "Warlock", "Monk"]:
-		class_opt.add_item(cls)
-	for rc in ["Human", "Elf", "Dwarf", "Halfling", "Tiefling", "Dragonborn", "Orc", "Gnome"]:
-		race_opt.add_item(rc)
-	hero_name_edit.text = "Brannoc Ironvow"
-	premise_edit.text = "You stand before the breached seal of an ancient catacomb. Cold air carries ancient dust and restless shadows."
-
-
-func _on_begin_forge_pressed() -> void:
-	AudioManager.play_sfx("SFX_UiClick")
-	GameBridge.start_custom_campaign({
-		"name": hero_name_edit.text,
-		"archetype": class_opt.get_item_text(class_opt.selected),
-		"race": race_opt.get_item_text(race_opt.selected),
-		"premise": premise_edit.text,
-		"theme": "crypt",
-	})
 
 
 func _on_health_checked(ok: bool, _info: Dictionary) -> void:
@@ -250,6 +262,7 @@ func _on_health_checked(ok: bool, _info: Dictionary) -> void:
 
 func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	landing_panel.visible = false
+	hero_studio.visible = false
 	tactical_cam.orbit_demo_mode = false
 	game_hud.visible = true
 
@@ -272,6 +285,16 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	_rebuild_initiative_bar(state, in_combat)
 	_rebuild_roster(state, is_camp)
 	_rebuild_hero_dock(state)
+
+	# Sync latest DM log if chip bar is currently empty
+	if quick_chips_row.get_child_count() == 0:
+		var logs: Variant = state.get("logs", [])
+		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
+			for i in range(logs.size() - 1, -1, -1):
+				var item: Variant = logs[i]
+				if typeof(item) == TYPE_DICTIONARY and str(item.get("kind", "")) == "dm":
+					_refresh_quick_chips(str(item.get("text", "")))
+					break
 
 
 func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
@@ -297,13 +320,20 @@ func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
 				pill.modulate = Color(0.95, 0.45, 0.45)
 			init_hbox.add_child(pill)
 
+	var flee_btn := Button.new()
+	flee_btn.text = "Flee"
+	flee_btn.modulate = Color(0.96, 0.62, 0.42)
+	flee_btn.pressed.connect(func() -> void: GameBridge.send_action("assess_flee", {}, false))
+	init_hbox.add_child(flee_btn)
+
 
 func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 	for c in party_list.get_children():
 		c.queue_free()
 
 	var entities: Dictionary = state.get("entities", {})
-	for eid in entities.keys():
+	for eid_v: Variant in entities.keys():
+		var eid := str(eid_v)
 		var ent: Dictionary = entities[eid]
 		var faction := str(ent.get("faction", ""))
 		if is_camp and faction != "party":
@@ -328,8 +358,7 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 				btn.icon = tex
 				btn.expand_icon = true
 
-		var captured_id := str(eid)
-		btn.pressed.connect(func() -> void: _on_entity_clicked(captured_id))
+		btn.pressed.connect(func() -> void: _on_entity_clicked(eid))
 		party_list.add_child(btn)
 
 
@@ -355,17 +384,21 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	level_up_btn.visible = GameBridge.active_entity_id in GameBridge.level_up_ready_ids
 
 	var combat: Dictionary = state.get("combat", {})
+	var in_combat := bool(combat.get("active", false))
 	var res_map: Dictionary = combat.get("combatantResources", {})
 	var cur_res: Dictionary = res_map.get(GameBridge.active_entity_id, combat)
-	var action_used := bool(cur_res.get("actionUsed", false))
-	var bonus_used := bool(cur_res.get("bonusUsed", false))
+	var action_used := in_combat and bool(cur_res.get("actionUsed", false))
+	var bonus_used := in_combat and bool(cur_res.get("bonusUsed", false))
 	var move_cells := int(cur_res.get("movementLeft", ent.get("speed", 6)))
 
 	action_badge.text = "○ ACTION USED" if action_used else "● ACTION READY"
 	action_badge.modulate = Color(0.55, 0.58, 0.64) if action_used else Color(0.45, 0.90, 0.62)
 	bonus_badge.text = "△ BONUS USED" if bonus_used else "▲ BONUS READY"
 	bonus_badge.modulate = Color(0.55, 0.58, 0.64) if bonus_used else Color(0.96, 0.72, 0.34)
-	move_badge.text = "→ %d FT" % (move_cells * 5)
+	if in_combat:
+		move_badge.text = "→ %d FT" % (move_cells * 5)
+	else:
+		move_badge.text = "→ FREE MOVE (%d FT)" % (int(ent.get("speed", 6)) * 5)
 
 	for c in abilities_flow.get_children():
 		c.queue_free()
@@ -387,6 +420,110 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 					_append_log("system", "[color=#d4af37][Ability][/color] Click a target for [b]%s[/b]." % btn.text)
 			)
 			abilities_flow.add_child(btn)
+
+
+func _on_cell_hovered(cx: int, cz: int) -> void:
+	if not game_hud.visible or GameBridge.game_state.is_empty():
+		return
+	var scene: Dictionary = GameBridge.game_state.get("scene", {})
+	var w := int(scene.get("width", 18))
+	var d := int(scene.get("depth", 18))
+	if cx < 0 or cz < 0 or cx >= w or cz >= d:
+		hover_hud_panel.visible = false
+		tactical_cam.render_path_breadcrumbs([], false)
+		return
+	GameBridge.query_tactical(cx, cz, func(data: Dictionary) -> void:
+		if not game_hud.visible:
+			return
+		var path_arr: Variant = data.get("path", [])
+		var surf_warn := str(data.get("surfaceWarning", ""))
+		if typeof(path_arr) == TYPE_ARRAY:
+			tactical_cam.render_path_breadcrumbs(path_arr, not surf_warn.is_empty())
+		var lines: Array[String] = []
+		var prev: Variant = data.get("hoverPreview", null)
+		if typeof(prev) == TYPE_DICTIONARY and not prev.is_empty():
+			var hpct := int(prev.get("hitChancePct", 0))
+			var dmg := str(prev.get("estimatedDamage", ""))
+			lines.append("[b][color=#f3d678]%s[/color][/b]" % str(prev.get("targetName", "Target")))
+			lines.append("%s · [color=#4ade80]%d%% HIT[/color] (%s DMG)" % [str(prev.get("abilityName", "Attack")), hpct, dmg])
+			if bool(prev.get("blocked", false)):
+				lines.append("[color=#f87171]%s[/color]" % str(prev.get("blockedReason", "Out of range")))
+		else:
+			var dist_ft := int(data.get("distFt", 0))
+			lines.append("[color=#94a3b8]Tile (%d, %d) · %d ft[/color]" % [cx, cz, dist_ft])
+		if not surf_warn.is_empty():
+			lines.append("[color=#fb923c]⚠ %s[/color]" % surf_warn)
+		hover_hud_lbl.text = "\n".join(lines)
+		hover_hud_panel.visible = not lines.is_empty()
+	)
+
+
+func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String) -> void:
+	context_target_eid = eid
+	context_target_it = it_id
+	quick_context_menu.clear()
+	if not eid.is_empty():
+		var ents: Dictionary = GameBridge.game_state.get("entities", {})
+		var e: Dictionary = ents.get(eid, {})
+		var ename := str(e.get("name", "Unit"))
+		quick_context_menu.add_item("Attack %s" % ename, 1)
+		quick_context_menu.add_item("Parley with %s" % ename, 2)
+		quick_context_menu.add_item("Inspect %s" % ename, 3)
+	elif not it_id.is_empty():
+		quick_context_menu.add_item("Interact / Examine", 4)
+		quick_context_menu.add_item("Inspect Closely (AI DM)", 5)
+	if quick_context_menu.item_count > 0:
+		quick_context_menu.position = Vector2i(screen_pos)
+		quick_context_menu.popup()
+
+
+func _on_context_menu_selected(id: int) -> void:
+	var ents: Dictionary = GameBridge.game_state.get("entities", {})
+	var ename := str(ents.get(context_target_eid, {}).get("name", context_target_eid))
+	match id:
+		1:
+			GameBridge.send_action("attack", {"targetId": context_target_eid}, true)
+		2:
+			GameBridge.send_dm_chat("Parley with %s." % ename, "action")
+		3:
+			GameBridge.send_dm_chat("Inspect %s closely for weaknesses or clues." % ename, "action")
+		4:
+			GameBridge.send_action("interact", {"interactableId": context_target_it}, true)
+		5:
+			GameBridge.send_dm_chat("Inspect the object %s closely." % context_target_it, "action")
+
+
+func _refresh_quick_chips(text: String) -> void:
+	for c in quick_chips_row.get_children():
+		c.queue_free()
+	var rx := RegEx.new()
+	rx.compile("\\[([A-Za-z ]+)\\]\\*?\\*?\\s*([^\\n]+)")
+	var matches := rx.search_all(text)
+	var added := 0
+	for m in matches:
+		if added >= 3:
+			break
+		var tag := m.get_string(1).strip_edges()
+		var desc := m.get_string(2).strip_edges().trim_prefix("*").trim_suffix("*")
+		if tag.is_empty() or desc.is_empty():
+			continue
+		var chip := Button.new()
+		var short_desc := desc.substr(0, 22) + ("..." if desc.length() > 22 else "")
+		chip.text = "%s: %s" % [tag, short_desc]
+		chip.pressed.connect(func() -> void:
+			AudioManager.play_sfx("SFX_UiClick")
+			GameBridge.send_dm_chat("[%s] %s" % [tag, desc], "action")
+		)
+		quick_chips_row.add_child(chip)
+		added += 1
+
+	if added == 0:
+		for fallback_act: String in ["Search the area carefully", "Ready weapons & scout ahead"]:
+			var b := Button.new()
+			b.text = fallback_act
+			var act_str := fallback_act
+			b.pressed.connect(func() -> void: GameBridge.send_dm_chat(act_str, "action"))
+			quick_chips_row.add_child(b)
 
 
 func _guess_portrait_key(ent: Dictionary) -> String:
@@ -435,6 +572,9 @@ func _on_entity_clicked(eid: String) -> void:
 	if GameBridge.pending_action == "parley":
 		GameBridge.pending_action = "move"
 		GameBridge.send_dm_chat("Parley with %s." % str(ent.get("name", eid)), "action")
+	elif GameBridge.pending_action == "inspect":
+		GameBridge.pending_action = "move"
+		GameBridge.send_dm_chat("Inspect %s closely." % str(ent.get("name", eid)), "action")
 	elif GameBridge.pending_action == "ability" and not GameBridge.pending_ability_id.is_empty():
 		var ab := GameBridge.pending_ability_id
 		GameBridge.pending_ability_id = ""
@@ -469,16 +609,19 @@ func _set_log_filter(f: String) -> void:
 
 
 func _append_log(cat: String, bbcode_line: String) -> void:
-	var rx := RegEx.new()
-	rx.compile("\\*\\*([^*]+)\\*\\*")
-	var formatted := rx.sub(bbcode_line, "[b]$1[/b]", true)
+	var rx_h := RegEx.new()
+	rx_h.compile("(?m)^#{1,4}\\s+(.+)$")
+	var formatted := rx_h.sub(bbcode_line, "[color=#f3d678][b]$1[/b][/color]", true)
+	var rx_b := RegEx.new()
+	rx_b.compile("\\*\\*([^*]+)\\*\\*")
+	formatted = rx_b.sub(formatted, "[b]$1[/b]", true)
 	formatted = formatted.replace("* ", "• ").replace("*", "")
 	log_entries.append({"cat": cat, "text": formatted})
 	if log_filter == "all" or cat == log_filter:
 		log_text.append_text(formatted + "\n")
 
 
-# ─── Automated Visual & Functional Self-Test (6 Shots) ──────────────────────
+# ─── Automated Visual & Functional Self-Test (7 Shots) ──────────────────────
 func _capture_shot(filename: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
@@ -499,7 +642,8 @@ func _run_autotest_sequence() -> void:
 
 	var upright_count := 0
 	var total_units := scene_builder.units_by_id.size()
-	for uid in scene_builder.units_by_id.keys():
+	for uid_v: Variant in scene_builder.units_by_id.keys():
+		var uid := str(uid_v)
 		var u: UnitController = scene_builder.units_by_id[uid]
 		var info := u.get_visual_bounds_summary()
 		if info.get("upright", false):
@@ -508,7 +652,6 @@ func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] AUDIT Units=%d Upright=%d" % [total_units, upright_count])
 	await _capture_shot("autotest_02_playing.png")
 
-	# Move active hero 3 tiles and capture mid-stride
 	var entities: Dictionary = GameBridge.game_state.get("entities", {})
 	if entities.has(GameBridge.active_entity_id):
 		var hero: Dictionary = entities[GameBridge.active_entity_id]
@@ -522,16 +665,14 @@ func _run_autotest_sequence() -> void:
 			var loc := u.get_visual_bounds_summary()
 			print("[IWAutoTest] LOCOMOTION PeakSpeed=%.2f MaxJump=%.2f" % [loc.get("peak_speed", 0.0), loc.get("max_jump", 0.0)])
 
-	# Camp test
 	await get_tree().create_timer(0.8).timeout
 	GameBridge.send_action("enter_camp", {}, false)
 	await get_tree().create_timer(1.3).timeout
 	var is_camp := bool(GameBridge.game_state.get("scene", {}).get("isCamp", false))
 	var camp_units := scene_builder.units_by_id.size()
-	print("[IWAutoTest] CAMP_AUDIT IsCamp=%s VisibleUnits=%d" % [str(is_camp), camp_units])
+	print("[IWAutoTest] CAMP_AUDIT IsCamp=%s VisibleUnits=%d CHOICE_CHIPS=%d" % [str(is_camp), camp_units, quick_chips_row.get_child_count()])
 	await _capture_shot("autotest_04_camp.png")
 
-	# Leave camp -> Sheet modal -> 3D D20 modal
 	GameBridge.send_action("leave_camp", {}, false)
 	await get_tree().create_timer(1.0).timeout
 	modals_overlay.open_mode("sheet")
@@ -542,6 +683,12 @@ func _run_autotest_sequence() -> void:
 	d20_overlay.show_roll({"roller": "Brannoc Ironvow", "skill": "Perception", "die": 17, "modifier": 3, "total": 20, "dc": 14, "success": true}, true)
 	await get_tree().create_timer(0.45).timeout
 	await _capture_shot("autotest_06_d20_roll.png")
+
+	d20_overlay.visible = false
+	hero_studio.open_studio()
+	hero_studio.select_class_by_name("Shadowblade")
+	await get_tree().create_timer(0.55).timeout
+	await _capture_shot("autotest_07_hero_studio.png")
 
 	print("[IWAutoTest] COMPLETE")
 	get_tree().quit(0)

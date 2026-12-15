@@ -4,5 +4,7 @@ node_modules/
 godot_project/.godot/
 tools/raw_fbx_backup
 autotest_screenshots/
+godot_project/export/
+dist/
 *.tmp
 *.log

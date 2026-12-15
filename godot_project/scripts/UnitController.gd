@@ -89,6 +89,8 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			inst.rotation.y = PI
 			model_root.add_child(inst)
 			add_child(model_root)
+			if "/assets/characters/" in asset_path:
+				_apply_legacy_tunic_tint(ent)
 			_normalize_model(ent)
 			_bind_animations()
 
@@ -102,6 +104,20 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 		add_child(fallback)
 
 	update_from_state(ent, [], false)
+
+
+func _apply_legacy_tunic_tint(ent: Dictionary) -> void:
+	if model_root == null:
+		return
+	var mat := StandardMaterial3D.new()
+	var col_hex := str(ent.get("color", "#4a5d6e"))
+	mat.albedo_color = Color.from_string(col_hex, Color(0.32, 0.38, 0.44)).darkened(0.25)
+	mat.roughness = 0.78
+	mat.metallic = 0.08
+	var meshes := model_root.find_children("*", "MeshInstance3D", true, false)
+	for m in meshes:
+		if m is MeshInstance3D:
+			(m as MeshInstance3D).material_override = mat
 
 
 func _resolve_model_path(ent: Dictionary) -> String:

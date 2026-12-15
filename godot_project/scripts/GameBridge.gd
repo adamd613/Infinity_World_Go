@@ -8,12 +8,15 @@ signal combat_line_received(text: String)
 signal dice_roll_received(roll: Dictionary)
 signal vfx_events_received(floating_texts: Array, action_anims: Array)
 signal level_up_options_received(options: Dictionary)
+signal premise_generated(data: Dictionary)
+signal flee_assessed(data: Dictionary)
 signal busy_changed(is_busy: bool)
 signal status_changed(text: String)
 
 const SERVER_URL := "http://localhost:8787"
 const CONFIG_PATH := "user://iw_settings.cfg"
 const SAVES_DIR := "user://saves"
+const HERO_VAULT_PATH := "user://hero_vault.json"
 
 var game_state: Dictionary = {}
 var active_entity_id: String = ""
@@ -88,16 +91,20 @@ func quick_start_crypt() -> void:
 
 
 func start_custom_campaign(spec: Dictionary) -> void:
+	var default_attrs := {
+		"might": 14, "agility": 12, "resilience": 13,
+		"intellect": 10, "awareness": 12, "presence": 12,
+	}
+	var raw_attrs: Variant = spec.get("attributes", default_attrs)
+	var attrs: Dictionary = raw_attrs if typeof(raw_attrs) == TYPE_DICTIONARY else default_attrs
 	var character := {
-		"name": spec.get("name", "Brannoc Ironvow"),
+		"name": str(spec.get("name", "Brannoc Ironvow")),
 		"pronouns": "they/them",
 		"archetype": str(spec.get("archetype", "vanguard")).to_lower(),
 		"race": str(spec.get("race", "human")).to_lower(),
 		"origin": str(spec.get("origin", "exiled_noble")).to_lower(),
-		"attributes": {
-			"might": 14, "agility": 12, "resilience": 13,
-			"intellect": 10, "awareness": 12, "presence": 12,
-		},
+		"bio": str(spec.get("bio", "")),
+		"attributes": attrs,
 		"appearance": {
 			"armorTheme": "medieval",
 			"bodyType": "average",
@@ -280,6 +287,60 @@ func list_save_slots() -> Array:
 	return out
 
 
+func request_generate_premise(current_prompt: String, style: String = "standard") -> void:
+	_set_busy(true)
+	var payload := {
+		"theme": "premise_driven",
+		"tone": "Absurd Comedy & Satire" if style == "silly" else "Premise Driven",
+		"prompt": current_prompt,
+		"style": style,
+	}
+	_post_json("/api/generate-premise", payload, func(ok: bool, _code: int, data: Dictionary) -> void:
+		_set_busy(false)
+		if ok and not data.is_empty():
+			premise_generated.emit(data)
+		else:
+			status_changed.emit("Could not generate premise spark.")
+	)
+
+
+func load_hero_vault() -> Array:
+	if not FileAccess.file_exists(HERO_VAULT_PATH):
+		return []
+	var f := FileAccess.open(HERO_VAULT_PATH, FileAccess.READ)
+	if f == null:
+		return []
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	return parsed if typeof(parsed) == TYPE_ARRAY else []
+
+
+func save_hero_to_vault(hero_spec: Dictionary) -> Array:
+	var vault := load_hero_vault()
+	var updated: Array = []
+	var new_name := str(hero_spec.get("name", "")).to_lower()
+	updated.append(hero_spec.duplicate(true))
+	for item in vault:
+		if typeof(item) == TYPE_DICTIONARY and str(item.get("name", "")).to_lower() != new_name:
+			updated.append(item)
+	var f := FileAccess.open(HERO_VAULT_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(updated))
+		f.close()
+	return updated
+
+
+func delete_hero_from_vault(idx: int) -> Array:
+	var vault := load_hero_vault()
+	if idx >= 0 and idx < vault.size():
+		vault.remove_at(idx)
+	var f := FileAccess.open(HERO_VAULT_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(vault))
+		f.close()
+	return vault
+
+
 func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("state") and typeof(data["state"]) == TYPE_DICTIONARY:
 		game_state = data["state"]
@@ -290,6 +351,8 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("levelUpOptions") and typeof(data["levelUpOptions"]) == TYPE_DICTIONARY:
 		last_level_up_options = data["levelUpOptions"]
 		level_up_options_received.emit(last_level_up_options)
+	if data.has("fleeAssessment") and typeof(data["fleeAssessment"]) == TYPE_DICTIONARY:
+		flee_assessed.emit(data["fleeAssessment"])
 
 	var walked_paths: Dictionary = {}
 	if data.has("walkedPaths") and typeof(data["walkedPaths"]) == TYPE_ARRAY == false and typeof(data["walkedPaths"]) == TYPE_DICTIONARY:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/SceneBuilder.gd" id="2_scene"]
@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://assets/ui/infinity_world_crest.png" id="4_crest"]
 [ext_resource type="Script" path="res://scripts/ModalsPanel.gd" id="5_modals"]
 [ext_resource type="Script" path="res://scripts/D20Modal.gd" id="6_d20"]
+[ext_resource type="Script" path="res://scripts/HeroStudioModal.gd" id="7_studio"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_Panel"]
 bg_color = Color(0.055, 0.065, 0.095, 0.88)
@@ -59,9 +60,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -280.0
-offset_top = -255.0
+offset_top = -230.0
 offset_right = 280.0
-offset_bottom = 255.0
+offset_bottom = 230.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
@@ -75,7 +76,7 @@ theme_override_constants/margin_bottom = 20
 
 [node name="VBox" type="VBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 11
 
 [node name="Crest" type="TextureRect" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 custom_minimum_size = Vector2(92, 92)
@@ -115,39 +116,9 @@ theme_override_styles/normal = SubResource("StyleBox_GoldBtn")
 text = "QUICK START: SUNKEN CRYPT"
 
 [node name="ForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
-text = "Forge Custom Hero & AI Realm ▾"
-
-[node name="ForgeDrawer" type="VBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="HeroNameEdit" type="LineEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
-layout_mode = 2
-placeholder_text = "Hero Name"
-
-[node name="ClassRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="ClassOpt" type="OptionButton" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="RaceOpt" type="OptionButton" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="PremiseEdit" type="TextEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
-custom_minimum_size = Vector2(0, 62)
-layout_mode = 2
-wrap_mode = 1
-
-[node name="BeginForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
-layout_mode = 2
-text = "Begin AI Adventure"
+text = "✦ FORGE CUSTOM HERO & AI REALM"
 
 [node name="KeyRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
@@ -165,7 +136,16 @@ text = "Save Key"
 
 [node name="BottomRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
+theme_override_constants/separation = 10
 alignment = 1
+
+[node name="HeroVaultBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+layout_mode = 2
+text = "Hero Vault"
+
+[node name="SavesLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+layout_mode = 2
+text = "Saved Games"
 
 [node name="TestVoiceBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
 layout_mode = 2
@@ -260,9 +240,9 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -280.0
+offset_left = -310.0
 offset_top = 66.0
-offset_right = 280.0
+offset_right = 310.0
 offset_bottom = 108.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBox_Panel")
@@ -302,6 +282,34 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 6
 
+[node name="HoverHudPanel" type="PanelContainer" parent="CanvasLayer/GameHud"]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -302.0
+offset_top = 68.0
+offset_right = -12.0
+offset_bottom = 160.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/HoverHudPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="HoverLbl" type="RichTextLabel" parent="CanvasLayer/GameHud/HoverHudPanel/Margin"]
+layout_mode = 2
+mouse_filter = 2
+bbcode_enabled = true
+fit_content = true
+
 [node name="BottomDock" type="PanelContainer" parent="CanvasLayer/GameHud"]
 layout_mode = 1
 anchors_preset = 12
@@ -309,7 +317,7 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 12.0
-offset_top = -212.0
+offset_top = -226.0
 offset_right = -12.0
 offset_bottom = -12.0
 grow_horizontal = 2
@@ -361,6 +369,11 @@ layout_mode = 2
 size_flags_vertical = 3
 bbcode_enabled = true
 scroll_following = true
+
+[node name="QuickChipsRow" type="HFlowContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
+layout_mode = 2
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 4
 
 [node name="PromptRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/DmColumn"]
 layout_mode = 2
@@ -424,7 +437,7 @@ text = "▲ BONUS READY"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.54, 0.82, 0.98, 1)
 theme_override_font_sizes/font_size = 12
-text = "→ 30 FT"
+text = "→ FREE MOVE"
 
 [node name="ActionRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/SplitHBox/HeroColumn"]
 layout_mode = 2
@@ -459,6 +472,18 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/h_separation = 6
 theme_override_constants/v_separation = 4
+
+[node name="QuickContextMenu" type="PopupMenu" parent="CanvasLayer"]
+
+[node name="HeroStudioOverlay" type="Control" parent="CanvasLayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("7_studio")
 
 [node name="ModalsOverlay" type="Control" parent="CanvasLayer"]
 visible = false
