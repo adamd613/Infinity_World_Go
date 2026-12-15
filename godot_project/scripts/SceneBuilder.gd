@@ -1,16 +1,23 @@
 extends Node3D
 class_name SceneBuilder
 
+signal scene_rebuilt(focus_pos: Vector3)
+
 @export var tile_size: float = 2.0
 
 var unit_scene_container: Node3D
 var static_scene_container: Node3D
 var light_container: Node3D
+var surface_container: Node3D
 var env_node: WorldEnvironment
 var sun_light: DirectionalLight3D
+var vfx_manager: VfxManager
 
 var units_by_id: Dictionary = {}
 var prop_mesh_cache: Dictionary = {}
+var biome_mat_cache: Dictionary = {}
+var weathered_stone_mat: StandardMaterial3D
+var weathered_wood_mat: StandardMaterial3D
 var kits_loaded: bool = false
 var current_scene_id: String = ""
 
@@ -88,6 +95,10 @@ func _ready() -> void:
 	static_scene_container.name = "StaticScene"
 	add_child(static_scene_container)
 
+	surface_container = Node3D.new()
+	surface_container.name = "Surfaces"
+	add_child(surface_container)
+
 	unit_scene_container = Node3D.new()
 	unit_scene_container.name = "Units"
 	add_child(unit_scene_container)
@@ -96,34 +107,80 @@ func _ready() -> void:
 	light_container.name = "MoodLights"
 	add_child(light_container)
 
+	vfx_manager = VfxManager.new()
+	vfx_manager.name = "VfxManager"
+	add_child(vfx_manager)
+
 	_setup_environment()
 	_cache_prop_kits()
+	_init_pbr_materials()
 
 
 func _setup_environment() -> void:
 	env_node = WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.035, 0.035, 0.055)
+	env.background_color = Color(0.03, 0.03, 0.05)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.18, 0.21, 0.30)
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 0.68
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_bloom = 0.20
+	env.glow_intensity = 0.62
+	env.glow_bloom = 0.22
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.08, 0.09, 0.14)
-	env.fog_density = 0.014
+	env.fog_density = 0.011
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.012
+	env.volumetric_fog_albedo = Color(0.16, 0.19, 0.28)
 	env_node.environment = env
 	add_child(env_node)
 
 	sun_light = DirectionalLight3D.new()
-	sun_light.light_color = Color(0.66, 0.76, 0.98)
-	sun_light.light_energy = 1.05
+	sun_light.light_color = Color(0.68, 0.78, 0.98)
+	sun_light.light_energy = 1.15
 	sun_light.shadow_enabled = true
+	sun_light.shadow_blur = 1.6
 	sun_light.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
 	add_child(sun_light)
+
+
+func _load_pbr_biome_mat(folder: String, prefix: String, tint: Color, uv_scale: float = 0.42) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	var base := "res://assets/textures/biomes/%s/T_%s" % [folder, prefix]
+	var diff_p := base + "_diff.png"
+	var nor_p := base + "_nor.png"
+	var rough_p := base + "_rough.png"
+	if ResourceLoader.exists(diff_p):
+		mat.albedo_texture = load(diff_p)
+	if ResourceLoader.exists(nor_p):
+		mat.normal_enabled = true
+		mat.normal_texture = load(nor_p)
+		mat.normal_scale = 0.85
+	if ResourceLoader.exists(rough_p):
+		mat.roughness_texture = load(rough_p)
+		mat.roughness = 0.92
+	else:
+		mat.roughness = 0.85
+	return mat
+
+
+func _init_pbr_materials() -> void:
+	biome_mat_cache["crypt_floor"] = _load_pbr_biome_mat("crypt_floor", "crypt_floor", Color(0.82, 0.85, 0.94))
+	biome_mat_cache["crypt_wall"] = _load_pbr_biome_mat("crypt_wall", "crypt_wall", Color(0.76, 0.78, 0.86), 0.36)
+	biome_mat_cache["wood_floor"] = _load_pbr_biome_mat("wood_floor", "wood_floor", Color(0.88, 0.78, 0.68))
+	biome_mat_cache["forest_ground"] = _load_pbr_biome_mat("forest_ground", "forest_ground", Color(0.76, 0.84, 0.74))
+	biome_mat_cache["abyss_floor"] = _load_pbr_biome_mat("abyss_floor", "abyss_floor", Color(0.80, 0.72, 0.84))
+
+	weathered_stone_mat = biome_mat_cache["crypt_wall"].duplicate()
+	weathered_stone_mat.albedo_color = Color(0.68, 0.70, 0.76)
+
+	weathered_wood_mat = biome_mat_cache["wood_floor"].duplicate()
+	weathered_wood_mat.albedo_color = Color(0.78, 0.66, 0.54)
 
 
 func _cache_prop_kits() -> void:
@@ -147,7 +204,7 @@ func _cache_prop_kits() -> void:
 		inst.queue_free()
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	for item in dynamic_torch_lights:
 		var l: OmniLight3D = item.get("light")
@@ -157,17 +214,68 @@ func _process(delta: float) -> void:
 			l.light_energy = base_e * (0.90 + 0.16 * sin(t * 7.2 + phase) + 0.08 * cos(t * 13.7 + phase * 1.7))
 
 
+func build_landing_diorama() -> Vector3:
+	current_scene_id = "__landing_diorama__"
+	_clear_children(static_scene_container)
+	_clear_children(surface_container)
+	_clear_children(light_container)
+	_clear_children(unit_scene_container)
+	units_by_id.clear()
+	dynamic_torch_lights.clear()
+
+	# Stylized PBR crypt platform centered at origin
+	var floor_mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(11.0, 0.4, 11.0)
+	bm.material = biome_mat_cache.get("crypt_floor")
+	floor_mi.mesh = bm
+	floor_mi.position = Vector3(0.0, -0.2, 0.0)
+	static_scene_container.add_child(floor_mi)
+
+	# 4 Gothic corner pillars + central glowing brazier
+	for offset in [Vector3(-3.8, 0, -3.8), Vector3(3.8, 0, -3.8), Vector3(-3.8, 0, 3.8), Vector3(3.8, 0, 3.8)]:
+		_place_cached_prop("prop_pillar_gothic", offset, 0.0, 3.1, weathered_stone_mat)
+	_place_cached_prop("it_brazier", Vector3(0.0, 0.0, -1.6), 0.0, 1.25, null)
+	_add_torch_light(Vector3(0.0, 1.5, -1.6), Color(1.0, 0.60, 0.24), 5.6, 14.0, true)
+
+	# Heroic guards (Brannoc Ironvow & Sable Wren)
+	for guard in [
+		{"id": "diorama_brannoc", "name": "Brannoc Ironvow", "faction": "party", "archetype": "vanguard", "x": 0, "z": 0, "hp": 16, "maxHp": 16, "world": Vector3(-1.35, 0.0, 0.65), "rot": -0.32},
+		{"id": "diorama_sable", "name": "Sable Wren", "faction": "party", "archetype": "shadowblade", "x": 1, "z": 0, "hp": 13, "maxHp": 13, "world": Vector3(1.45, 0.0, 0.45), "rot": 0.35},
+	]:
+		var u := UnitController.new()
+		unit_scene_container.add_child(u)
+		u.setup(guard, tile_size)
+		u.global_position = guard["world"]
+		u.rotation.y = guard["rot"]
+		u.nameplate.visible = false
+		u.set_selected(false)
+		units_by_id[guard["id"]] = u
+
+	return Vector3(0.0, 0.0, 0.0)
+
+
 func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: String) -> void:
 	var scene: Dictionary = state.get("scene", {})
 	if scene.is_empty():
 		return
 
 	var sid := str(scene.get("id", ""))
-	if sid != current_scene_id or static_scene_container.get_child_count() == 0:
+	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
+	if changed_scene:
 		current_scene_id = sid
+		_clear_children(unit_scene_container)
+		units_by_id.clear()
 		_rebuild_static_world(scene)
 
-	_sync_entities(state, walked_paths, active_id)
+	_rebuild_surfaces(scene)
+	_sync_entities(state, walked_paths if not changed_scene else {}, active_id)
+
+	if changed_scene:
+		var focus := Vector3(int(scene.get("width", 14)) * 0.5 * tile_size, 0.0, int(scene.get("depth", 14)) * 0.5 * tile_size)
+		if units_by_id.has(active_id) and is_instance_valid(units_by_id[active_id]):
+			focus = (units_by_id[active_id] as UnitController).global_position
+		scene_rebuilt.emit(focus)
 
 
 func _clear_children(node: Node) -> void:
@@ -190,20 +298,19 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	env_node.environment.background_color = pal["sky"]
 	env_node.environment.ambient_light_color = pal["ambient"]
 	env_node.environment.fog_light_color = pal["fog"]
+	env_node.environment.volumetric_fog_albedo = pal["fog"].lightened(0.25)
 	sun_light.light_color = pal["sun"]
-	sun_light.light_energy = 1.25 if is_camp else 1.05
+	sun_light.light_energy = 1.35 if is_camp else 1.15
 
-	# Tiled stone/earth floor via MultiMeshInstance3D for high FPS
+	# Pick Poly Haven PBR material for floor & wall
+	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"])
+	var wall_pbr: StandardMaterial3D = biome_mat_cache.get(pal["wall_mat"], biome_mat_cache["crypt_wall"])
+
 	var tile_mm := MultiMesh.new()
 	tile_mm.transform_format = MultiMesh.TRANSFORM_3D
-	tile_mm.use_colors = true
 	var box := BoxMesh.new()
-	box.size = Vector3(tile_size * 0.985, 0.22, tile_size * 0.985)
-	var floor_mat := StandardMaterial3D.new()
-	floor_mat.vertex_color_use_as_albedo = true
-	floor_mat.roughness = 0.86
-	floor_mat.metallic = 0.05
-	box.material = floor_mat
+	box.size = Vector3(tile_size * 0.99, 0.22, tile_size * 0.99)
+	box.material = floor_pbr
 	tile_mm.mesh = box
 	tile_mm.instance_count = w * d
 
@@ -217,13 +324,6 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			var y_top := elev * 0.45 - 0.11
 			var xf := Transform3D(Basis(), Vector3((x + 0.5) * tile_size, y_top, (z + 0.5) * tile_size))
 			tile_mm.set_instance_transform(idx_counter, xf)
-			var checker: bool = ((x + z) % 2) == 0
-			var c: Color = pal["floor_a"] if checker else pal["floor_b"]
-			if elev > 0:
-				c = c.lightened(0.14)
-			elif elev < 0:
-				c = c.darkened(0.24)
-			tile_mm.set_instance_color(idx_counter, c)
 			idx_counter += 1
 
 	var mm_inst := MultiMeshInstance3D.new()
@@ -231,37 +331,56 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	static_scene_container.add_child(mm_inst)
 
 	# Obstacles
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = pal["wall"]
-	wall_mat.roughness = 0.88
-
 	var obstacles: Variant = scene.get("obstacles", [])
 	if typeof(obstacles) == TYPE_ARRAY:
 		for obs in obstacles:
 			if typeof(obs) != TYPE_DICTIONARY:
 				continue
-			_spawn_obstacle(obs, wall_mat)
+			_spawn_obstacle(obs, wall_pbr)
 
 	# Interactables
 	var interactables: Variant = scene.get("interactables", [])
 	if typeof(interactables) == TYPE_ARRAY:
 		for it in interactables:
-			if typeof(it) != TYPE_DICTIONARY:
-				continue
-			if bool(it.get("hidden", false)):
+			if typeof(it) != TYPE_DICTIONARY or bool(it.get("hidden", false)):
 				continue
 			_spawn_interactable(it)
 
-	# Camp perimeter warm lantern glow + Crypt ambient sconces
+	# Exit Portals
+	var exits: Variant = scene.get("exits", [])
+	if typeof(exits) == TYPE_ARRAY:
+		for ex in exits:
+			if typeof(ex) == TYPE_DICTIONARY:
+				_spawn_exit(ex, w, d)
+
+	# Camp hearth light or atmospheric dungeon sconces
 	if is_camp:
-		_add_torch_light(Vector3(w * 0.5 * tile_size, 2.8, d * 0.5 * tile_size), Color(1.0, 0.68, 0.32), 6.5, 22.0)
-		_add_torch_light(Vector3(w * 0.45 * tile_size, 2.6, d * 0.65 * tile_size), Color(1.0, 0.62, 0.28), 5.0, 18.0)
+		var camp_mid := Vector3(w * 0.5 * tile_size, 2.8, d * 0.5 * tile_size)
+		_add_torch_light(camp_mid, Color(1.0, 0.68, 0.30), 7.0, 26.0, false)
 	else:
-		_add_torch_light(Vector3(w * 0.25 * tile_size, 3.0, d * 0.75 * tile_size), pal["torch"], 4.2, 16.0)
-		_add_torch_light(Vector3(w * 0.75 * tile_size, 3.0, d * 0.25 * tile_size), pal["torch"], 4.2, 16.0)
+		_add_torch_light(Vector3(w * 0.28 * tile_size, 3.0, d * 0.72 * tile_size), pal["torch"], 4.6, 18.0, false)
+		_add_torch_light(Vector3(w * 0.72 * tile_size, 3.0, d * 0.28 * tile_size), pal["torch"], 4.6, 18.0, false)
 
 
-func _spawn_obstacle(obs: Dictionary, fallback_wall_mat: StandardMaterial3D) -> void:
+func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h: float, override_mat: Material) -> bool:
+	if not prop_mesh_cache.has(mesh_key):
+		return false
+	var mi := MeshInstance3D.new()
+	mi.mesh = prop_mesh_cache[mesh_key]
+	if override_mat != null:
+		mi.material_override = override_mat
+	mi.position = pos
+	mi.rotation_degrees.y = rot_deg
+	var aabb := mi.mesh.get_aabb()
+	if aabb.size.y > 0.05:
+		var s := clampf(target_h / aabb.size.y, 0.5, 2.6)
+		mi.scale = Vector3.ONE * s
+		mi.position.y = -aabb.position.y * s
+	static_scene_container.add_child(mi)
+	return true
+
+
+func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D) -> void:
 	var kind := str(obs.get("type", "wall")).to_lower()
 	var ox := float(obs.get("x", 0))
 	var oz := float(obs.get("z", 0))
@@ -272,27 +391,17 @@ func _spawn_obstacle(obs: Dictionary, fallback_wall_mat: StandardMaterial3D) -> 
 
 	var pos := Vector3((ox + ow * 0.5) * tile_size, 0.0, (oz + od * 0.5) * tile_size)
 	var mesh_key: String = OBSTACLE_MESH_MAP.get(kind, "")
+	if not mesh_key.is_empty() and ow <= 2.0 and od <= 2.0:
+		var tgt_h := oh if oh > 0.2 else (2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35)
+		var mat: Material = weathered_wood_mat if kind in ["table", "crate", "barrel", "bookshelf", "tent", "barricade"] else weathered_stone_mat
+		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, mat):
+			return
 
-	if not mesh_key.is_empty() and prop_mesh_cache.has(mesh_key) and ow <= 2.0 and od <= 2.0:
-		var mi := MeshInstance3D.new()
-		mi.mesh = prop_mesh_cache[mesh_key]
-		mi.position = pos
-		mi.rotation_degrees.y = rot_deg
-		var aabb := mi.mesh.get_aabb()
-		if aabb.size.y > 0.05:
-			var target_prop_h := oh if oh > 0.2 else (2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35)
-			var s := clampf(target_prop_h / aabb.size.y, 0.5, 2.5)
-			mi.scale = Vector3.ONE * s
-			mi.position.y = -aabb.position.y * s
-		static_scene_container.add_child(mi)
-		return
-
-	# Architectural wall / multi-tile stone block fallback
 	var wall := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	var h := oh if oh > 0.2 else (2.5 if kind == "wall" else 1.2)
-	bm.size = Vector3(ow * tile_size * 0.96, h, od * tile_size * 0.96)
-	bm.material = fallback_wall_mat
+	bm.size = Vector3(ow * tile_size * 0.98, h, od * tile_size * 0.98)
+	bm.material = wall_mat
 	wall.mesh = bm
 	wall.position = Vector3(pos.x, h * 0.5, pos.z)
 	static_scene_container.add_child(wall)
@@ -314,6 +423,10 @@ func _spawn_interactable(it: Dictionary) -> void:
 	if prop_mesh_cache.has(mesh_key):
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_mesh_cache[mesh_key]
+		if kind in ["chest", "bookstand", "sign", "lever", "campfire"]:
+			mi.material_override = weathered_wood_mat
+		else:
+			mi.material_override = weathered_stone_mat
 		var aabb := mi.mesh.get_aabb()
 		if aabb.size.y > 0.05:
 			var target_h := 2.3 if kind in ["portal", "door", "rune_pillar"] else 1.25
@@ -321,15 +434,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 			mi.scale = Vector3.ONE * s
 			mi.position.y = -aabb.position.y * s
 		holder.add_child(mi)
-	else:
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.9, 0.9, 0.9)
-		var mi := MeshInstance3D.new()
-		mi.mesh = bm
-		mi.position.y = 0.45
-		holder.add_child(mi)
 
-	# Clickable collider + label
 	var body := StaticBody3D.new()
 	body.set_meta("interactable_id", it_id)
 	var cs := CollisionShape3D.new()
@@ -342,7 +447,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.position = Vector3(0.0, 1.85, 0.0)
+	lbl.position = Vector3(0.0, 1.95, 0.0)
 	lbl.text = str(it.get("name", kind.capitalize()))
 	lbl.font_size = 28
 	lbl.pixel_size = 0.0046
@@ -353,10 +458,56 @@ func _spawn_interactable(it: Dictionary) -> void:
 
 	if kind in ["brazier", "campfire", "portal", "crystal_beacon"]:
 		var col := Color(0.35, 0.85, 1.0) if kind in ["portal", "crystal_beacon"] else Color(1.0, 0.58, 0.20)
-		_add_torch_light(pos + Vector3(0.0, 1.5, 0.0), col, 4.5, 12.0)
+		_add_torch_light(pos + Vector3(0.0, 1.2, 0.0), col, 5.4, 15.0, true)
 
 
-func _add_torch_light(pos: Vector3, col: Color, energy: float, rng: float) -> void:
+func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
+	var ex_id := str(ex.get("id", ex.get("label", "exit")))
+	var side := str(ex.get("side", "north")).to_lower()
+	var gx := int(ex.get("x", w / 2 if side in ["north", "south"] else (w - 2 if side == "east" else 1)))
+	var gz := int(ex.get("z", 1 if side == "north" else (d - 2 if side == "south" else d / 2)))
+	var pos := Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
+
+	_place_cached_prop("it_portal_arch", pos, 0.0, 2.4, weathered_stone_mat)
+	_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
+
+	var body := StaticBody3D.new()
+	body.set_meta("exit_id", ex_id)
+	body.position = pos
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.5, 2.2, 1.5)
+	cs.shape = shape
+	cs.position.y = 1.1
+	body.add_child(cs)
+
+	var lbl := Label3D.new()
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = Vector3(0.0, 2.65, 0.0)
+	lbl.text = "[EXIT] %s" % str(ex.get("label", "Travel"))
+	lbl.font_size = 30
+	lbl.pixel_size = 0.0046
+	lbl.modulate = Color(0.45, 0.95, 1.0)
+	body.add_child(lbl)
+	static_scene_container.add_child(body)
+
+
+func _rebuild_surfaces(scene: Dictionary) -> void:
+	_clear_children(surface_container)
+	var surfaces: Variant = scene.get("surfaces", [])
+	if typeof(surfaces) != TYPE_ARRAY:
+		return
+	for s in surfaces:
+		if typeof(s) != TYPE_DICTIONARY:
+			continue
+		var sx := float(s.get("x", 0))
+		var sz := float(s.get("z", 0))
+		var kind := str(s.get("type", "fire"))
+		var pos := Vector3((sx + 0.5) * tile_size, 0.0, (sz + 0.5) * tile_size)
+		surface_container.add_child(vfx_manager.create_surface_patch(pos, kind, tile_size))
+
+
+func _add_torch_light(pos: Vector3, col: Color, energy: float, rng: float, with_embers: bool) -> void:
 	var l := OmniLight3D.new()
 	l.position = pos
 	l.light_color = col
@@ -365,6 +516,10 @@ func _add_torch_light(pos: Vector3, col: Color, energy: float, rng: float) -> vo
 	l.shadow_enabled = false
 	light_container.add_child(l)
 	dynamic_torch_lights.append({"light": l, "energy": energy, "phase": randf() * TAU})
+	if with_embers and vfx_manager:
+		var embers := vfx_manager.create_fire_particles(col, 0.30)
+		embers.position = pos - Vector3(0, 0.35, 0)
+		light_container.add_child(embers)
 
 
 func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: String) -> void:
@@ -380,7 +535,6 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			continue
 		keep_ids[eid] = true
 
-	# Remove units no longer in scene
 	for existing_id in units_by_id.keys().duplicate():
 		if not keep_ids.has(existing_id):
 			var old_u: UnitController = units_by_id[existing_id]
@@ -388,7 +542,6 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 				old_u.queue_free()
 			units_by_id.erase(existing_id)
 
-	# Spawn or update units
 	for eid in keep_ids.keys():
 		var ent: Dictionary = entities[eid]
 		var path_cells: Array = []
@@ -406,36 +559,66 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			units_by_id[eid] = nu
 
 
+func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
+	for ft in floating_texts:
+		if typeof(ft) != TYPE_DICTIONARY:
+			continue
+		var wx := (float(ft.get("x", 0)) + 0.5) * tile_size
+		var wz := (float(ft.get("z", 0)) + 0.5) * tile_size
+		vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), str(ft.get("text", "")), str(ft.get("color", "#facc15")))
+
+	for aa in action_anims:
+		if typeof(aa) != TYPE_DICTIONARY:
+			continue
+		var eid := str(aa.get("entityId", ""))
+		var atype := str(aa.get("actionType", "attack"))
+		var to_pos := Vector3((float(aa.get("targetX", 0)) + 0.5) * tile_size, 0.0, (float(aa.get("targetZ", 0)) + 0.5) * tile_size)
+		var from_pos := to_pos
+		if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
+			var u: UnitController = units_by_id[eid]
+			from_pos = u.global_position
+			var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else "attack"))
+			u.play_one_shot(clip, to_pos)
+		vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+
+
 func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:
 	if is_camp or "tavern" in theme:
 		return {
-			"sky": Color(0.06, 0.05, 0.05),
+			"sky": Color(0.05, 0.04, 0.04),
 			"ambient": Color(0.36, 0.29, 0.23),
 			"fog": Color(0.11, 0.08, 0.06),
 			"sun": Color(0.95, 0.80, 0.62),
-			"floor_a": Color(0.22, 0.17, 0.13),
-			"floor_b": Color(0.18, 0.14, 0.11),
-			"wall": Color(0.15, 0.12, 0.10),
+			"floor_mat": "wood_floor",
+			"wall_mat": "crypt_wall",
 			"torch": Color(1.0, 0.65, 0.28),
 		}
 	if "forest" in theme or "plains" in theme or "swamp" in theme:
 		return {
 			"sky": Color(0.04, 0.06, 0.07),
-			"ambient": Color(0.20, 0.26, 0.22),
+			"ambient": Color(0.22, 0.28, 0.24),
 			"fog": Color(0.08, 0.12, 0.10),
 			"sun": Color(0.84, 0.90, 0.78),
-			"floor_a": Color(0.15, 0.20, 0.14),
-			"floor_b": Color(0.12, 0.17, 0.11),
-			"wall": Color(0.18, 0.17, 0.15),
+			"floor_mat": "forest_ground",
+			"wall_mat": "crypt_wall",
 			"torch": Color(0.96, 0.70, 0.34),
+		}
+	if "volcano" in theme or "abyss" in theme or "castle" in theme:
+		return {
+			"sky": Color(0.04, 0.02, 0.04),
+			"ambient": Color(0.22, 0.18, 0.26),
+			"fog": Color(0.09, 0.06, 0.11),
+			"sun": Color(0.88, 0.68, 0.76),
+			"floor_mat": "abyss_floor",
+			"wall_mat": "crypt_wall",
+			"torch": Color(1.0, 0.52, 0.30),
 		}
 	return {
 		"sky": Color(0.03, 0.03, 0.05),
-		"ambient": Color(0.17, 0.20, 0.30),
+		"ambient": Color(0.19, 0.22, 0.32),
 		"fog": Color(0.07, 0.08, 0.13),
-		"sun": Color(0.68, 0.78, 0.98),
-		"floor_a": Color(0.16, 0.17, 0.21),
-		"floor_b": Color(0.12, 0.13, 0.17),
-		"wall": Color(0.11, 0.12, 0.15),
+		"sun": Color(0.72, 0.80, 0.98),
+		"floor_mat": "crypt_floor",
+		"wall_mat": "crypt_wall",
 		"torch": Color(0.98, 0.62, 0.24),
 	}

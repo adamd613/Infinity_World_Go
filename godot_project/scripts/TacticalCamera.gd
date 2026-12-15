@@ -4,6 +4,7 @@ class_name TacticalCamera
 signal ground_clicked(cell_x: int, cell_z: int)
 signal entity_clicked(entity_id: String)
 signal interactable_clicked(interactable_id: String)
+signal exit_clicked(exit_id: String)
 
 @export var tile_size: float = 2.0
 @export var pan_speed: float = 16.0
@@ -11,11 +12,13 @@ signal interactable_clicked(interactable_id: String)
 @export var zoom_max: float = 34.0
 
 var cam: Camera3D
+var hover_ring: MeshInstance3D
 var yaw_deg: float = -35.0
-var pitch_deg: float = -46.0
-var distance: float = 15.5
-var target_position: Vector3 = Vector3(16.0, 0.0, 26.0)
+var pitch_deg: float = -44.0
+var distance: float = 14.5
+var target_position: Vector3 = Vector3(0.0, 0.0, 0.0)
 var dragging_orbit: bool = false
+var orbit_demo_mode: bool = false
 
 
 func _ready() -> void:
@@ -24,6 +27,22 @@ func _ready() -> void:
 	cam.near = 0.2
 	cam.far = 220.0
 	add_child(cam)
+
+	# Golden tactical tile hover cursor
+	hover_ring = MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(tile_size * 0.92, tile_size * 0.92)
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.albedo_color = Color(0.95, 0.80, 0.35, 0.24)
+	plane.material = hmat
+	hover_ring.mesh = plane
+	hover_ring.position.y = 0.03
+	hover_ring.visible = false
+	add_child(hover_ring)
+	hover_ring.top_level = true
+
 	_apply_transform(1.0)
 
 
@@ -31,7 +50,19 @@ func focus_world_point(world_pos: Vector3) -> void:
 	target_position = Vector3(world_pos.x, 0.0, world_pos.z)
 
 
+func snap_world_point(world_pos: Vector3) -> void:
+	target_position = Vector3(world_pos.x, 0.0, world_pos.z)
+	global_position = target_position
+	_apply_transform(1.0)
+
+
 func _process(delta: float) -> void:
+	if orbit_demo_mode:
+		yaw_deg += 8.5 * delta
+		hover_ring.visible = false
+		_apply_transform(minf(1.0, delta * 8.0))
+		return
+
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 		move.y -= 1.0
@@ -54,10 +85,31 @@ func _process(delta: float) -> void:
 		var dir := (right * move.x + forward * (-move.y)).normalized()
 		target_position += dir * pan_speed * delta
 
+	_update_hover_ring()
 	_apply_transform(minf(1.0, delta * 12.0))
 
 
+func _update_hover_ring() -> void:
+	var mp := get_viewport().get_mouse_position()
+	var from := cam.project_ray_origin(mp)
+	var dir := cam.project_ray_normal(mp)
+	if absf(dir.y) <= 0.001:
+		hover_ring.visible = false
+		return
+	var t := -from.y / dir.y
+	if t <= 0.0:
+		hover_ring.visible = false
+		return
+	var world_hit := from + dir * t
+	var cx := floorf(world_hit.x / tile_size)
+	var cz := floorf(world_hit.z / tile_size)
+	hover_ring.global_position = Vector3((cx + 0.5) * tile_size, 0.035, (cz + 0.5) * tile_size)
+	hover_ring.visible = true
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if orbit_demo_mode:
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -91,8 +143,10 @@ func _pick_screen_point(screen_pos: Vector2) -> void:
 			if n.has_meta("interactable_id"):
 				interactable_clicked.emit(str(n.get_meta("interactable_id")))
 				return
+			if n.has_meta("exit_id"):
+				exit_clicked.emit(str(n.get_meta("exit_id")))
+				return
 
-	# Fallback mathematical ground plane (Y = 0)
 	if absf(dir.y) > 0.001:
 		var t := -from.y / dir.y
 		if t > 0.0:

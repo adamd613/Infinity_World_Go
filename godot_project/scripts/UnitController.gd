@@ -12,10 +12,10 @@ var model_root: Node3D
 var anim_player: AnimationPlayer
 var clip_map: Dictionary = {}
 var current_clip: String = ""
+var one_shot_timer: float = 0.0
 
 var nameplate: Label3D
 var selection_ring: MeshInstance3D
-var hit_collider: CollisionShape3D
 
 var path_queue: Array[Vector3] = []
 var walk_speed: float = 4.2
@@ -86,7 +86,6 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			var inst := (packed as PackedScene).instantiate()
 			model_root = Node3D.new()
 			model_root.name = "ModelPivot"
-			# Blender Y-up glTF export faces +Z; Godot forward is -Z -> rotate PI so character faces forward
 			inst.rotation.y = PI
 			model_root.add_child(inst)
 			add_child(model_root)
@@ -94,7 +93,6 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			_bind_animations()
 
 	if model_root == null:
-		# Fallback stylized pawn if a legacy GLB failed
 		var fallback := MeshInstance3D.new()
 		var cm := CapsuleMesh.new()
 		cm.radius = 0.35
@@ -268,12 +266,43 @@ func _play_canonical(key: String) -> void:
 			chosen_key = "idle"
 		elif chosen_key == "run" and clip_map.has("walk"):
 			chosen_key = "walk"
+		elif chosen_key in ["attack", "cast", "interact", "hit"]:
+			return
 		else:
 			return
 	var raw: StringName = clip_map[chosen_key]
 	if current_clip != String(raw) or not anim_player.is_playing():
 		current_clip = String(raw)
-		anim_player.play(raw, 0.18)
+		anim_player.play(raw, 0.16)
+
+
+func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> void:
+	if is_downed:
+		return
+	if face_world != Vector3.INF:
+		var dx := face_world.x - global_position.x
+		var dz := face_world.z - global_position.z
+		if absf(dx) + absf(dz) > 0.05:
+			rotation.y = atan2(-dx, -dz)
+	if anim_player == null or not clip_map.has(canonical_key):
+		return
+	var raw: StringName = clip_map[canonical_key]
+	var anim := anim_player.get_animation(raw)
+	if anim:
+		anim.loop_mode = Animation.LOOP_NONE
+		one_shot_timer = maxf(0.45, anim.length - 0.05)
+	current_clip = String(raw)
+	anim_player.play(raw, 0.10)
+
+
+func snap_to_grid(gx: int, gz: int) -> void:
+	grid_x = gx
+	grid_z = gz
+	path_queue.clear()
+	current_speed = 0.0
+	one_shot_timer = 0.0
+	global_position = Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
+	_play_canonical("idle_combat" if is_in_combat else "idle")
 
 
 func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> void:
@@ -345,6 +374,12 @@ func _physics_process(delta: float) -> void:
 	if is_downed:
 		current_speed = 0.0
 		_play_canonical("downed")
+		return
+
+	if one_shot_timer > 0.0:
+		one_shot_timer -= delta
+		if one_shot_timer <= 0.0:
+			_play_canonical("idle_combat" if is_in_combat else "idle")
 		return
 
 	if not path_queue.is_empty():

@@ -1,0 +1,168 @@
+extends Node3D
+class_name VfxManager
+
+
+func spawn_floating_text(world_pos: Vector3, text: String, color_hex: String = "#facc15") -> void:
+	if text.is_empty():
+		return
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.font_size = 42
+	lbl.outline_size = 8
+	lbl.pixel_size = 0.0055
+	lbl.modulate = Color.from_string(color_hex, Color(0.98, 0.80, 0.22))
+	lbl.position = world_pos + Vector3(randf_range(-0.25, 0.25), 2.15, randf_range(-0.25, 0.25))
+	add_child(lbl)
+
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(lbl, "position:y", lbl.position.y + 1.15, 1.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 1.15).set_delay(0.25)
+	tw.chain().tween_callback(lbl.queue_free)
+
+
+func spawn_action_vfx(from_pos: Vector3, to_pos: Vector3, action_type: String) -> void:
+	var low := action_type.to_lower()
+	if low == "cast" or low == "spell":
+		_spawn_projectile_bolt(from_pos + Vector3(0, 1.25, 0), to_pos + Vector3(0, 1.15, 0), Color(0.45, 0.85, 1.0))
+	elif low == "heal":
+		_spawn_burst_particles(to_pos + Vector3(0, 1.0, 0), Color(0.32, 0.96, 0.58), 18)
+	elif low == "attack" or low == "hit":
+		_spawn_burst_particles(to_pos + Vector3(0, 1.15, 0), Color(1.0, 0.52, 0.22), 14)
+
+
+func _spawn_projectile_bolt(start_p: Vector3, end_p: Vector3, col: Color) -> void:
+	var orb := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.18
+	sm.height = 0.36
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 4.2
+	sm.material = mat
+	orb.mesh = sm
+	orb.position = start_p
+	add_child(orb)
+
+	var tw := create_tween()
+	tw.tween_property(orb, "position", end_p, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		_spawn_burst_particles(end_p, col, 20)
+		orb.queue_free()
+	)
+
+
+func _spawn_burst_particles(world_pos: Vector3, col: Color, amount: int) -> void:
+	var gp := GPUParticles3D.new()
+	gp.position = world_pos
+	gp.one_shot = true
+	gp.explosiveness = 0.95
+	gp.amount = amount
+	gp.lifetime = 0.55
+
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 180.0
+	pm.initial_velocity_min = 1.6
+	pm.initial_velocity_max = 3.8
+	pm.gravity = Vector3(0, -3.5, 0)
+	pm.scale_min = 0.45
+	pm.scale_max = 1.0
+	pm.color = col
+	gp.process_material = pm
+
+	var qm := BoxMesh.new()
+	qm.size = Vector3(0.11, 0.11, 0.11)
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = col
+	bmat.emission_enabled = true
+	bmat.emission = col
+	bmat.emission_energy_multiplier = 3.5
+	qm.material = bmat
+	gp.draw_pass_1 = qm
+
+	add_child(gp)
+	gp.emitting = true
+	get_tree().create_timer(0.9).timeout.connect(func() -> void:
+		if is_instance_valid(gp):
+			gp.queue_free()
+	)
+
+
+func create_fire_particles(col: Color, radius: float = 0.35) -> GPUParticles3D:
+	var gp := GPUParticles3D.new()
+	gp.amount = 18
+	gp.lifetime = 1.15
+	gp.preprocess = 0.5
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = radius
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 22.0
+	pm.initial_velocity_min = 0.75
+	pm.initial_velocity_max = 1.65
+	pm.gravity = Vector3(0, 0.6, 0)
+	pm.scale_min = 0.4
+	pm.scale_max = 1.05
+	pm.color = col
+	gp.process_material = pm
+
+	var m := BoxMesh.new()
+	m.size = Vector3(0.08, 0.08, 0.08)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 3.8
+	m.material = mat
+	gp.draw_pass_1 = m
+	return gp
+
+
+func create_surface_patch(world_pos: Vector3, surface_type: String, tile_size: float) -> Node3D:
+	var root := Node3D.new()
+	root.position = world_pos
+	var low := surface_type.to_lower()
+
+	var color_map := {
+		"fire": Color(1.0, 0.40, 0.12, 0.65),
+		"poison": Color(0.28, 0.88, 0.24, 0.60),
+		"ice": Color(0.62, 0.90, 1.0, 0.62),
+		"water": Color(0.18, 0.48, 0.86, 0.52),
+		"electrified_water": Color(0.32, 0.78, 1.0, 0.68),
+		"blessed": Color(1.0, 0.88, 0.40, 0.62),
+		"oil": Color(0.14, 0.10, 0.08, 0.78),
+		"mud": Color(0.30, 0.22, 0.14, 0.70),
+		"steam": Color(0.84, 0.90, 0.96, 0.40),
+		"blood": Color(0.55, 0.05, 0.06, 0.72),
+	}
+	var c: Color = color_map.get(low, Color(0.45, 0.55, 0.70, 0.5))
+
+	var decal_mesh := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(tile_size * 0.92, tile_size * 0.92)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = c
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.18 if low in ["water", "ice", "oil", "blood", "electrified_water"] else 0.75
+	if low in ["fire", "poison", "blessed", "electrified_water", "ice"]:
+		mat.emission_enabled = true
+		mat.emission = Color(c.r, c.g, c.b)
+		mat.emission_energy_multiplier = 1.65 if low == "fire" or low == "blessed" else 1.1
+	pm.material = mat
+	decal_mesh.mesh = pm
+	decal_mesh.position.y = 0.025
+	root.add_child(decal_mesh)
+
+	if low in ["fire", "poison", "blessed", "electrified_water", "steam"]:
+		var embers := create_fire_particles(Color(c.r, c.g, c.b, 0.95), tile_size * 0.34)
+		embers.position.y = 0.12
+		embers.amount = 10
+		root.add_child(embers)
+
+	return root

@@ -4,12 +4,16 @@ signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
 signal narration_received(text: String)
 signal system_message_received(text: String)
+signal combat_line_received(text: String)
 signal dice_roll_received(roll: Dictionary)
+signal vfx_events_received(floating_texts: Array, action_anims: Array)
+signal level_up_options_received(options: Dictionary)
 signal busy_changed(is_busy: bool)
 signal status_changed(text: String)
 
 const SERVER_URL := "http://localhost:8787"
 const CONFIG_PATH := "user://iw_settings.cfg"
+const SAVES_DIR := "user://saves"
 
 var game_state: Dictionary = {}
 var active_entity_id: String = ""
@@ -20,8 +24,13 @@ var server_online: bool = false
 var is_busy: bool = false
 var last_narration_spoken: String = ""
 
+var level_up_ready_ids: Array = []
+var last_level_up_options: Dictionary = {}
+var last_roll: Dictionary = {}
+
 
 func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
 	_load_config()
 	check_health()
 
@@ -73,6 +82,8 @@ func quick_start_crypt() -> void:
 	game_state = {}
 	active_entity_id = ""
 	pending_action = "move"
+	pending_ability_id = ""
+	level_up_ready_ids = []
 	send_action("starter", {}, true)
 
 
@@ -201,16 +212,95 @@ func request_tts(text: String) -> void:
 	req.request(SERVER_URL + "/api/tts", headers, HTTPClient.METHOD_POST, body_str)
 
 
+func save_to_slot(slot_idx: int) -> bool:
+	if game_state.is_empty():
+		return false
+	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
+	var scene: Dictionary = game_state.get("scene", {})
+	var entities: Dictionary = game_state.get("entities", {})
+	var leader_name := "Party"
+	if entities.has(active_entity_id):
+		leader_name = str(entities[active_entity_id].get("name", "Hero"))
+	var payload := {
+		"slot": slot_idx,
+		"savedAt": Time.get_datetime_string_from_system(false, true),
+		"zone": str(scene.get("name", "Realm")),
+		"leader": leader_name,
+		"state": game_state,
+	}
+	var f := FileAccess.open("%s/slot_%d.json" % [SAVES_DIR, slot_idx], FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(payload))
+	f.close()
+	AudioManager.play_sfx("SFX_UiClick")
+	system_message_received.emit("Saved adventure to Slot %d (%s)." % [slot_idx, str(scene.get("name", "Realm"))])
+	return true
+
+
+func load_from_slot(slot_idx: int) -> bool:
+	var p := "%s/slot_%d.json" % [SAVES_DIR, slot_idx]
+	if not FileAccess.file_exists(p):
+		return false
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return false
+	var txt := f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(txt)
+	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("state"):
+		return false
+	game_state = parsed["state"]
+	_sync_active_entity({})
+	state_updated.emit(game_state, {})
+	AudioManager.play_sfx("SFX_UiClick")
+	system_message_received.emit("Loaded adventure from Slot %d." % slot_idx)
+	return true
+
+
+func list_save_slots() -> Array:
+	var out: Array = []
+	for i in range(1, 6):
+		var p := "%s/slot_%d.json" % [SAVES_DIR, i]
+		if FileAccess.file_exists(p):
+			var f := FileAccess.open(p, FileAccess.READ)
+			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else null
+			if f:
+				f.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				out.append({
+					"slot": i,
+					"empty": false,
+					"zone": str(parsed.get("zone", "Saved Realm")),
+					"leader": str(parsed.get("leader", "Hero")),
+					"savedAt": str(parsed.get("savedAt", "")),
+				})
+				continue
+		out.append({"slot": i, "empty": true})
+	return out
+
+
 func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("state") and typeof(data["state"]) == TYPE_DICTIONARY:
 		game_state = data["state"]
 	_sync_active_entity(data)
 
+	if data.has("levelUpReadyIds") and typeof(data["levelUpReadyIds"]) == TYPE_ARRAY:
+		level_up_ready_ids = data["levelUpReadyIds"]
+	if data.has("levelUpOptions") and typeof(data["levelUpOptions"]) == TYPE_DICTIONARY:
+		last_level_up_options = data["levelUpOptions"]
+		level_up_options_received.emit(last_level_up_options)
+
 	var walked_paths: Dictionary = {}
-	if data.has("walkedPaths") and typeof(data["walkedPaths"]) == TYPE_DICTIONARY:
+	if data.has("walkedPaths") and typeof(data["walkedPaths"]) == TYPE_ARRAY == false and typeof(data["walkedPaths"]) == TYPE_DICTIONARY:
 		walked_paths = data["walkedPaths"]
 
 	state_updated.emit(game_state, walked_paths)
+
+	var ftexts: Array = data.get("floatingTexts", []) if typeof(data.get("floatingTexts")) == TYPE_ARRAY else []
+	var aanims: Array = data.get("actionAnims", []) if typeof(data.get("actionAnims")) == TYPE_ARRAY else []
+	if not ftexts.is_empty() or not aanims.is_empty():
+		vfx_events_received.emit(ftexts, aanims)
 
 	if data.has("sfxCues") and typeof(data["sfxCues"]) == TYPE_ARRAY:
 		for cue in data["sfxCues"]:
@@ -218,8 +308,12 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	var rolls: Variant = data.get("rolls", [])
 	if typeof(rolls) == TYPE_ARRAY and not rolls.is_empty():
-		var latest_roll: Dictionary = rolls[-1]
-		dice_roll_received.emit(latest_roll)
+		last_roll = rolls[-1]
+		dice_roll_received.emit(last_roll)
+
+	if data.has("combatLines") and typeof(data["combatLines"]) == TYPE_ARRAY:
+		for cline in data["combatLines"]:
+			combat_line_received.emit(str(cline))
 
 	if data.has("systemMessages") and typeof(data["systemMessages"]) == TYPE_ARRAY:
 		for msg in data["systemMessages"]:
