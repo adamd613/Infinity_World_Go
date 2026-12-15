@@ -33,6 +33,8 @@ var idle_fidget_timer: float = 5.5
 var is_downed: bool = false
 var was_downed: bool = false
 var is_in_combat: bool = false
+var is_selected_unit: bool = false
+var is_hovered_unit: bool = false
 var base_model_pos: Vector3 = Vector3.ZERO
 var hit_alt: bool = false
 var punch_alt: bool = false
@@ -582,8 +584,21 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 
 
 func set_selected(selected: bool) -> void:
-	if selection_ring:
-		selection_ring.visible = selected
+	is_selected_unit = selected
+	_refresh_selection_ring()
+
+
+func set_hovered(hovered: bool) -> void:
+	is_hovered_unit = hovered
+	_refresh_selection_ring()
+
+
+func _refresh_selection_ring() -> void:
+	if not selection_ring:
+		return
+	selection_ring.visible = is_selected_unit or is_hovered_unit
+	var s := 1.12 if is_hovered_unit else 1.0
+	selection_ring.scale = Vector3(s, 1.0, s)
 
 
 func get_anim_debug_state() -> Dictionary:

@@ -3,6 +3,7 @@ class_name SceneBuilder
 
 signal scene_rebuilt(focus_pos: Vector3)
 signal camera_shake_requested(amount: float)
+signal focus_requested(world_pos: Vector3)
 
 @export var tile_size: float = 2.0
 
@@ -21,6 +22,11 @@ var weathered_stone_mat: StandardMaterial3D
 var weathered_wood_mat: StandardMaterial3D
 var kits_loaded: bool = false
 var current_scene_id: String = ""
+var scene_width: int = 18
+var scene_depth: int = 18
+var hovered_entity_id: String = ""
+var nav_grid: AStarGrid2D = AStarGrid2D.new()
+var hazard_cells: Dictionary = {}
 
 var dynamic_torch_lights: Array[Dictionary] = []
 
@@ -292,6 +298,12 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 
 	var w := maxi(8, int(scene.get("width", 18)))
 	var d := maxi(8, int(scene.get("depth", 18)))
+	scene_width = w
+	scene_depth = d
+	nav_grid = AStarGrid2D.new()
+	nav_grid.region = Rect2i(0, 0, w, d)
+	nav_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	nav_grid.update()
 	var theme := str(scene.get("theme", "crypt")).to_lower()
 	var is_camp := bool(scene.get("isCamp", false))
 
@@ -337,6 +349,15 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 		for obs in obstacles:
 			if typeof(obs) != TYPE_DICTIONARY:
 				continue
+			var ox := int(obs.get("x", 0))
+			var oz := int(obs.get("z", 0))
+			var ow := maxi(1, int(obs.get("w", 1)))
+			var od := maxi(1, int(obs.get("d", 1)))
+			for dx in range(ow):
+				for dz in range(od):
+					var cell := Vector2i(ox + dx, oz + dz)
+					if nav_grid.is_in_boundsv(cell):
+						nav_grid.set_point_solid(cell, true)
 			_spawn_obstacle(obs, wall_pbr)
 
 	# Interactables
@@ -495,17 +516,47 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 
 func _rebuild_surfaces(scene: Dictionary) -> void:
 	_clear_children(surface_container)
+	hazard_cells.clear()
 	var surfaces: Variant = scene.get("surfaces", [])
 	if typeof(surfaces) != TYPE_ARRAY:
 		return
 	for s in surfaces:
 		if typeof(s) != TYPE_DICTIONARY:
 			continue
-		var sx := float(s.get("x", 0))
-		var sz := float(s.get("z", 0))
+		var sx := int(s.get("x", 0))
+		var sz := int(s.get("z", 0))
 		var kind := str(s.get("type", "fire"))
-		var pos := Vector3((sx + 0.5) * tile_size, 0.0, (sz + 0.5) * tile_size)
+		if kind.to_lower() in ["fire", "poison", "oil", "electrified_water", "acid"]:
+			hazard_cells["%d,%d" % [sx, sz]] = kind.to_lower()
+		var pos := Vector3((float(sx) + 0.5) * tile_size, 0.0, (float(sz) + 0.5) * tile_size)
 		surface_container.add_child(vfx_manager.create_surface_patch(pos, kind, tile_size))
+
+
+func compute_local_path(from_cell: Vector2i, to_cell: Vector2i) -> Dictionary:
+	if not nav_grid.is_in_boundsv(from_cell) or not nav_grid.is_in_boundsv(to_cell):
+		return {"cells": [], "dist_ft": 0, "hazard": ""}
+	var pts: PackedVector2Array = nav_grid.get_id_path(from_cell, to_cell, true)
+	var cells: Array[Dictionary] = []
+	var hazard_hit := ""
+	for p: Vector2 in pts:
+		var ix := int(p.x)
+		var iz := int(p.y)
+		cells.append({"x": ix, "z": iz})
+		var hk := "%d,%d" % [ix, iz]
+		if hazard_hit.is_empty() and hazard_cells.has(hk):
+			hazard_hit = str(hazard_cells[hk])
+	var steps := maxi(0, cells.size() - 1)
+	return {"cells": cells, "dist_ft": steps * 5, "hazard": hazard_hit}
+
+
+func set_hovered_entity(eid: String) -> void:
+	if eid == hovered_entity_id:
+		return
+	if not hovered_entity_id.is_empty() and units_by_id.has(hovered_entity_id) and is_instance_valid(units_by_id[hovered_entity_id]):
+		(units_by_id[hovered_entity_id] as UnitController).set_hovered(false)
+	hovered_entity_id = eid
+	if not eid.is_empty() and units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
+		(units_by_id[eid] as UnitController).set_hovered(true)
 
 
 func _add_torch_light(pos: Vector3, col: Color, energy: float, rng: float, with_embers: bool) -> void:
@@ -570,66 +621,83 @@ func apply_graphics_settings(bloom: bool, fog: bool, shadows: bool) -> void:
 
 
 func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
-	var delayed_impact := not action_anims.is_empty()
-	var hit_source := Vector3.ZERO
-	var has_crit := false
+	var seq_scene_id := current_scene_id
+	var any_crit := false
+	for ft in floating_texts:
+		if typeof(ft) == TYPE_DICTIONARY:
+			var ft_s := str(ft.get("text", "")).to_upper()
+			if "CRIT" in ft_s or "!" in ft_s:
+				any_crit = true
 
+	var step_idx := 0
 	for aa in action_anims:
 		if typeof(aa) != TYPE_DICTIONARY:
 			continue
+		var beat_delay := float(step_idx) * 0.42
+		step_idx += 1
 		var eid := str(aa.get("entityId", ""))
 		var atype := str(aa.get("actionType", "attack"))
 		var to_pos := Vector3((float(aa.get("targetX", 0)) + 0.5) * tile_size, 0.0, (float(aa.get("targetZ", 0)) + 0.5) * tile_size)
-		var from_pos := to_pos
 		var target_eid := str(aa.get("targetId", ""))
-		if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
-			var u: UnitController = units_by_id[eid]
-			from_pos = u.global_position
-			hit_source = from_pos
-			var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else ("dodge" if atype in ["dodge", "flee"] else "attack")))
-			u.play_one_shot(clip, to_pos)
 
-		if atype in ["cast", "spell"]:
-			vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
-		else:
-			var delay_sec := 0.22 if atype in ["attack", "melee"] else 0.08
-			get_tree().create_timer(delay_sec).timeout.connect(func() -> void:
-				if is_instance_valid(vfx_manager):
+		var launch_beat := func() -> void:
+			if current_scene_id != seq_scene_id:
+				return
+			var from_pos := to_pos
+			if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
+				var u: UnitController = units_by_id[eid]
+				from_pos = u.global_position
+				if step_idx > 1:
+					focus_requested.emit(from_pos)
+				var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else ("dodge" if atype in ["dodge", "flee"] else "attack")))
+				u.play_one_shot(clip, to_pos)
+
+			if atype in ["cast", "spell"]:
+				vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+			else:
+				var imp_delay := 0.22 if atype in ["attack", "melee"] else 0.08
+				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
+					if current_scene_id != seq_scene_id or not is_instance_valid(vfx_manager):
+						return
 					vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
-				if not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
-					var tu: UnitController = units_by_id[target_eid]
-					tu.play_one_shot("hit", from_pos)
-					tu.trigger_hit_impact(from_pos, has_crit)
-			)
+					if not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
+						var tu: UnitController = units_by_id[target_eid]
+						tu.play_one_shot("hit", from_pos)
+						tu.trigger_hit_impact(from_pos, any_crit)
+				)
 
-	var ft_delay := 0.22 if delayed_impact else 0.0
+		if beat_delay <= 0.01:
+			launch_beat.call()
+		else:
+			get_tree().create_timer(beat_delay).timeout.connect(launch_beat)
+
+	var ft_delay := 0.22 if not action_anims.is_empty() else 0.0
 	for ft in floating_texts:
 		if typeof(ft) != TYPE_DICTIONARY:
 			continue
 		var ft_txt := str(ft.get("text", ""))
-		if "CRIT" in ft_txt.to_upper() or "!" in ft_txt:
-			has_crit = true
 		var wx := (float(ft.get("x", 0)) + 0.5) * tile_size
 		var wz := (float(ft.get("z", 0)) + 0.5) * tile_size
 		var col_s := str(ft.get("color", "#facc15"))
 		if ft_delay > 0.01:
 			get_tree().create_timer(ft_delay).timeout.connect(func() -> void:
-				if is_instance_valid(vfx_manager):
+				if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
 					vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
 			)
 		else:
 			vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
 
-	if delayed_impact:
+	if not action_anims.is_empty():
 		get_tree().create_timer(0.22).timeout.connect(func() -> void:
-			camera_shake_requested.emit(0.62 if has_crit else 0.34)
-			if has_crit:
+			if current_scene_id != seq_scene_id:
+				return
+			camera_shake_requested.emit(0.62 if any_crit else 0.34)
+			if any_crit:
 				Engine.time_scale = 0.24
 				get_tree().create_timer(0.055, true, false, true).timeout.connect(func() -> void:
 					Engine.time_scale = 1.0
 				)
 		)
-	var _unused_hs := hit_source
 
 
 func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:

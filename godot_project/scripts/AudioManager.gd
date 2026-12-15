@@ -1,6 +1,9 @@
 extends Node
 
 var music_player: AudioStreamPlayer
+var music_player_b: AudioStreamPlayer
+var active_music_slot: int = 0
+var music_tween: Tween = null
 var narrator_player: AudioStreamPlayer
 var sfx_players: Array[AudioStreamPlayer] = []
 var sfx_cursor: int = 0
@@ -50,6 +53,10 @@ func _ready() -> void:
 	music_player.volume_db = -10.0
 	add_child(music_player)
 
+	music_player_b = AudioStreamPlayer.new()
+	music_player_b.volume_db = -60.0
+	add_child(music_player_b)
+
 	narrator_player = AudioStreamPlayer.new()
 	narrator_player.volume_db = 0.0
 	add_child(narrator_player)
@@ -90,7 +97,10 @@ func play_sfx(cue_name: String) -> void:
 func set_music_enabled(enabled: bool) -> void:
 	music_enabled = enabled
 	if not music_enabled:
+		if music_tween and music_tween.is_valid():
+			music_tween.kill()
 		music_player.stop()
+		music_player_b.stop()
 		current_track_key = ""
 	else:
 		play_music_for_context("main")
@@ -102,12 +112,17 @@ func set_voice_enabled(enabled: bool) -> void:
 		narrator_player.stop()
 
 
+func _target_music_db() -> float:
+	return -60.0 if music_volume <= 0.01 else linear_to_db(music_volume * 0.45)
+
+
 func set_volumes(m_vol: float, s_vol: float, v_vol: float) -> void:
 	music_volume = clampf(m_vol, 0.0, 1.0)
 	sfx_volume = clampf(s_vol, 0.0, 1.0)
 	voice_volume = clampf(v_vol, 0.0, 1.0)
-	if music_player:
-		music_player.volume_db = -60.0 if music_volume <= 0.01 else linear_to_db(music_volume * 0.45)
+	var cur_mp := music_player if active_music_slot == 0 else music_player_b
+	if cur_mp and cur_mp.playing:
+		cur_mp.volume_db = _target_music_db()
 	if narrator_player:
 		narrator_player.volume_db = -60.0 if voice_volume <= 0.01 else linear_to_db(voice_volume)
 	for p in sfx_players:
@@ -121,14 +136,38 @@ func play_music_for_context(context_key: String) -> void:
 	var resolved := context_key.to_lower()
 	if not music_tracks.has(resolved):
 		resolved = "crypt" if resolved != "main" else "main"
-	if resolved == current_track_key and music_player.playing:
+	var cur_mp := music_player if active_music_slot == 0 else music_player_b
+	var next_slot := 1 - active_music_slot
+	var next_mp := music_player if next_slot == 0 else music_player_b
+	if resolved == current_track_key and cur_mp.playing:
 		return
 	var stream: AudioStream = music_tracks.get(resolved, null)
 	if stream == null:
 		return
 	current_track_key = resolved
-	music_player.stream = stream
-	music_player.play()
+	var target_db := _target_music_db()
+
+	if not cur_mp.playing:
+		cur_mp.stream = stream
+		cur_mp.volume_db = target_db
+		cur_mp.play()
+		return
+
+	if music_tween and music_tween.is_valid():
+		music_tween.kill()
+	active_music_slot = next_slot
+	next_mp.stream = stream
+	next_mp.volume_db = -42.0
+	next_mp.play()
+
+	music_tween = create_tween()
+	music_tween.set_parallel(true)
+	music_tween.tween_property(cur_mp, "volume_db", -54.0, 0.85)
+	music_tween.tween_property(next_mp, "volume_db", target_db, 0.85)
+	music_tween.chain().tween_callback(func() -> void:
+		if is_instance_valid(cur_mp):
+			cur_mp.stop()
+	)
 
 
 func play_narrator_wav(wav_bytes: PackedByteArray) -> bool:

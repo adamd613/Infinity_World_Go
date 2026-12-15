@@ -89,6 +89,15 @@ var roster_collapsed: bool = false
 var dm_collapsed: bool = false
 var latest_save_slot: int = -1
 var last_party_xp: int = -1
+var last_turn_owner_id: String = ""
+var was_combat_active: bool = false
+var hovered_entity_id: String = ""
+var hovered_cell: Vector2i = Vector2i(-1, -1)
+var last_hover_world: Vector3 = Vector3.INF
+var hover_query_timer: Timer
+var targeting_banner: PanelContainer
+var targeting_lbl: Label
+var dm_weaving_card: PanelContainer
 var xp_banner: PanelContainer
 var xp_banner_lbl: Label
 var context_target_eid: String = ""
@@ -98,9 +107,18 @@ var flee_dialog: ConfirmationDialog
 
 func _ready() -> void:
 	is_autotest = "--iw-autotest" in OS.get_cmdline_user_args()
+	GameBridge.suppress_dm_followup = is_autotest
 	_apply_dark_fantasy_theme()
 	_build_landing_atmosphere()
 	_build_xp_banner()
+	_build_targeting_banner()
+	_build_dm_weaving_card()
+
+	hover_query_timer = Timer.new()
+	hover_query_timer.one_shot = true
+	hover_query_timer.wait_time = 0.065
+	hover_query_timer.timeout.connect(_fire_debounced_tactical_query)
+	add_child(hover_query_timer)
 
 	game_hud.visible = false
 	hover_hud_panel.visible = false
@@ -216,6 +234,9 @@ func _ready() -> void:
 	scene_builder.camera_shake_requested.connect(func(amt: float) -> void:
 		tactical_cam.add_trauma(amt)
 	)
+	scene_builder.focus_requested.connect(func(wp: Vector3) -> void:
+		tactical_cam.focus_world_point(wp)
+	)
 	scene_builder.apply_graphics_settings(GameBridge.graphics_bloom, GameBridge.graphics_fog, GameBridge.graphics_shadows)
 	modals_overlay.graphics_changed.connect(func(b: bool, f: bool, s: bool) -> void:
 		scene_builder.apply_graphics_settings(b, f, s)
@@ -228,11 +249,24 @@ func _ready() -> void:
 		GameBridge.send_action("travel_exit", {"exitId": ex_id}, true)
 	)
 	tactical_cam.cell_hovered.connect(_on_cell_hovered)
+	tactical_cam.entity_hovered.connect(_on_entity_hovered)
 	tactical_cam.context_menu_requested.connect(_on_context_menu_requested)
+	tactical_cam.right_click_pressed.connect(func() -> void:
+		if GameBridge.pending_action != "move":
+			tactical_cam.suppress_next_context_menu = true
+			_cancel_targeting()
+	)
 
 	# Bridge signals
 	GameBridge.health_checked.connect(_on_health_checked)
 	GameBridge.state_updated.connect(_on_state_updated)
+	GameBridge.combat_alert_received.connect(func(msg: String) -> void:
+		_show_xp_banner("✦ %s" % msg.to_upper())
+	)
+	GameBridge.busy_changed.connect(func(b: bool) -> void:
+		if dm_weaving_card:
+			dm_weaving_card.visible = b and game_hud.visible and not GameBridge.game_state.is_empty()
+	)
 	GameBridge.vfx_events_received.connect(func(ft: Array, aa: Array) -> void:
 		scene_builder.trigger_action_vfx(ft, aa)
 	)
@@ -319,6 +353,60 @@ func _build_xp_banner() -> void:
 	UIStyle.apply_cinzel_heading(xp_banner_lbl, 14, UIStyle.GOLD_LIGHT)
 	m.add_child(xp_banner_lbl)
 	game_hud.add_child(xp_banner)
+
+
+func _build_targeting_banner() -> void:
+	targeting_banner = PanelContainer.new()
+	targeting_banner.visible = false
+	targeting_banner.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	targeting_banner.offset_left = 300
+	targeting_banner.offset_right = -400
+	targeting_banner.offset_top = -188
+	targeting_banner.offset_bottom = -152
+	UIStyle.apply_frosted_glass(targeting_banner, 0.84, 14, 0.72)
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 14)
+	m.add_theme_constant_override("margin_right", 10)
+	m.add_theme_constant_override("margin_top", 4)
+	m.add_theme_constant_override("margin_bottom", 4)
+	targeting_banner.add_child(m)
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	m.add_child(h)
+
+	targeting_lbl = Label.new()
+	targeting_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_cinzel_heading(targeting_lbl, 12, UIStyle.GOLD_LIGHT)
+	h.add_child(targeting_lbl)
+
+	var cancel_b := Button.new()
+	cancel_b.text = "Cancel [ESC]"
+	UIStyle.style_button_primary_crimson(cancel_b)
+	cancel_b.pressed.connect(_cancel_targeting)
+	h.add_child(cancel_b)
+	game_hud.add_child(targeting_banner)
+
+
+func _build_dm_weaving_card() -> void:
+	dm_weaving_card = PanelContainer.new()
+	dm_weaving_card.visible = false
+	var sb := UIStyle.make_panel_box(Color(0.08, 0.11, 0.17, 0.85), Color(0.83, 0.69, 0.22, 0.55), 8, 1, 4)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	dm_weaving_card.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = "✦ Dungeon Master is weaving your fate..."
+	lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	lbl.add_theme_font_size_override("font_size", 11)
+	dm_weaving_card.add_child(lbl)
+	var dm_vbox := dm_panel.get_node("Margin/DmVBox") as VBoxContainer
+	if dm_vbox:
+		dm_vbox.add_child(dm_weaving_card)
+		dm_vbox.move_child(dm_weaving_card, dm_vbox.get_child_count() - 2)
 
 
 func _show_xp_banner(msg: String) -> void:
@@ -419,7 +507,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		match (event as InputEventKey).keycode:
+		var kc := (event as InputEventKey).keycode
+		match kc:
 			KEY_C:
 				modals_overlay.open_mode("sheet")
 			KEY_I:
@@ -428,13 +517,51 @@ func _unhandled_input(event: InputEvent) -> void:
 				modals_overlay.open_mode("journal")
 			KEY_M:
 				modals_overlay.open_mode("map")
+			KEY_F:
+				tactical_cam.follow_enabled = not tactical_cam.follow_enabled
+				if tactical_cam.follow_enabled:
+					tactical_cam.follow_paused_by_pan = false
+				_show_xp_banner("Camera Follow: %s" % ("ON" if tactical_cam.follow_enabled else "OFF"))
+			KEY_SPACE:
+				if scene_builder.units_by_id.has(GameBridge.active_entity_id) and is_instance_valid(scene_builder.units_by_id[GameBridge.active_entity_id]):
+					tactical_cam.set_follow_target(scene_builder.units_by_id[GameBridge.active_entity_id] as Node3D, true)
+			KEY_TAB:
+				_cycle_active_party_member()
 			KEY_ESCAPE:
-				if d20_overlay.visible:
+				if GameBridge.pending_action != "move":
+					_cancel_targeting()
+				elif d20_overlay.visible:
 					d20_overlay.visible = false
 				elif hero_studio.visible:
 					hero_studio.close_studio()
 				elif modals_overlay.visible:
 					modals_overlay.visible = false
+			_:
+				if kc >= KEY_1 and kc <= KEY_9:
+					var idx := int(kc - KEY_1)
+					if idx >= 0 and idx < tiles_flow.get_child_count():
+						var child := tiles_flow.get_child(idx)
+						if child is Button and not (child as Button).disabled:
+							(child as Button).pressed.emit()
+
+
+func _cycle_active_party_member() -> void:
+	var entities: Dictionary = GameBridge.game_state.get("entities", {})
+	var pids: Array[String] = []
+	for eid_v: Variant in entities.keys():
+		var eid := str(eid_v)
+		var ent: Dictionary = entities[eid]
+		if str(ent.get("faction", "")) == "party" and int(ent.get("hp", 0)) > 0:
+			pids.append(eid)
+	if pids.size() <= 1:
+		return
+	var cur := pids.find(GameBridge.active_entity_id)
+	var next_id := pids[(cur + 1) % pids.size()]
+	GameBridge.active_entity_id = next_id
+	if scene_builder.units_by_id.has(next_id) and is_instance_valid(scene_builder.units_by_id[next_id]):
+		tactical_cam.set_follow_target(scene_builder.units_by_id[next_id] as Node3D, true)
+	AudioManager.play_sfx("SFX_UiClick")
+	_on_state_updated(GameBridge.game_state, {})
 
 
 func _on_health_checked(ok: bool, _info: Dictionary) -> void:
@@ -471,6 +598,44 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	_rebuild_initiative_bar(state, in_combat)
 	_rebuild_roster(state, is_camp)
 	_rebuild_hero_dock(state)
+
+	# Soft camera follow, turn banners & combat move ring
+	if scene_builder.units_by_id.has(GameBridge.active_entity_id) and is_instance_valid(scene_builder.units_by_id[GameBridge.active_entity_id]):
+		var active_u: UnitController = scene_builder.units_by_id[GameBridge.active_entity_id]
+		tactical_cam.set_follow_target(active_u, false)
+		if in_combat:
+			var combat_d: Dictionary = state.get("combat", {})
+			var res_m: Dictionary = combat_d.get("combatantResources", {}).get(GameBridge.active_entity_id, combat_d)
+			var mv := float(int(res_m.get("movementLeft", 6))) * scene_builder.tile_size
+			tactical_cam.set_combat_move_ring(true, active_u.global_position, mv)
+		else:
+			tactical_cam.set_combat_move_ring(false, Vector3.ZERO, 0.0)
+	else:
+		tactical_cam.set_combat_move_ring(false, Vector3.ZERO, 0.0)
+
+	if in_combat and not was_combat_active:
+		_show_xp_banner("✦ COMBAT BEGINS!")
+	elif not in_combat and was_combat_active:
+		_show_xp_banner("★ VICTORY! ENCOUNTER CLEARED")
+	was_combat_active = in_combat
+
+	if in_combat:
+		var combat_d2: Dictionary = state.get("combat", {})
+		var order_v: Variant = combat_d2.get("order", [])
+		var t_idx := int(combat_d2.get("turnIndex", 0))
+		if typeof(order_v) == TYPE_ARRAY and t_idx >= 0 and t_idx < (order_v as Array).size():
+			var turn_eid := str((order_v as Array)[t_idx])
+			if turn_eid != last_turn_owner_id:
+				last_turn_owner_id = turn_eid
+				var t_ent: Dictionary = state.get("entities", {}).get(turn_eid, {})
+				if str(t_ent.get("faction", "")) == "party":
+					_show_xp_banner("✦ YOUR TURN — %s" % str(t_ent.get("name", "HERO")).to_upper())
+				if scene_builder.units_by_id.has(turn_eid) and is_instance_valid(scene_builder.units_by_id[turn_eid]):
+					tactical_cam.focus_world_point((scene_builder.units_by_id[turn_eid] as UnitController).global_position)
+	else:
+		last_turn_owner_id = ""
+
+	_sync_targeting_ui()
 
 	# Sync initial Chronicle entries cleanly so it is never blank
 	if log_cards_vbox.get_child_count() == 0:
@@ -635,6 +800,21 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 		nl.add_theme_font_size_override("font_size", 12)
 		nl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if is_party else (Color(0.96, 0.54, 0.54) if is_enemy else UIStyle.TEXT_PARCHMENT))
 		top_r.add_child(nl)
+		if is_party:
+			var pgroups: Dictionary = GameBridge.game_state.get("partyGroups", {})
+			var is_solo := str(pgroups.get(eid, "group1")) == "solo"
+			var grp_btn := Button.new()
+			grp_btn.text = "◇" if is_solo else "◆"
+			grp_btn.custom_minimum_size = Vector2(22, 18)
+			grp_btn.tooltip_text = "Solo (unlinked) — Click to link to party" if is_solo else "Linked (follows leader) — Click to unlink Solo"
+			grp_btn.add_theme_font_size_override("font_size", 10)
+			var eid_copy := eid
+			var next_grp := "group1" if is_solo else "solo"
+			grp_btn.pressed.connect(func() -> void:
+				AudioManager.play_sfx("SFX_UiClick")
+				GameBridge.send_action("set_party_group", {"memberId": eid_copy, "group": next_grp}, false)
+			)
+			top_r.add_child(grp_btn)
 		var ac_l := Label.new()
 		ac_l.text = "AC %d" % int(ent.get("defense", 12))
 		ac_l.add_theme_font_size_override("font_size", 10)
@@ -790,7 +970,49 @@ func _is_spell_ability(ab_id: String) -> bool:
 func _set_pending_mode(mode_str: String) -> void:
 	AudioManager.play_sfx("SFX_UiClick")
 	GameBridge.pending_action = mode_str
-	_append_log("system", "Targeting Mode: Click a target in the 3D realm for %s." % mode_str.capitalize())
+	if mode_str != "ability":
+		GameBridge.pending_ability_id = ""
+	_sync_targeting_ui()
+	_rebuild_hero_dock(GameBridge.game_state)
+
+
+func _cancel_targeting() -> void:
+	if GameBridge.pending_action == "move" and GameBridge.pending_ability_id.is_empty():
+		return
+	GameBridge.pending_action = "move"
+	GameBridge.pending_ability_id = ""
+	AudioManager.play_sfx("SFX_UiClick")
+	_sync_targeting_ui()
+	_rebuild_hero_dock(GameBridge.game_state)
+
+
+func _sync_targeting_ui() -> void:
+	var mode := GameBridge.pending_action
+	var is_targeting := (mode != "move")
+	if targeting_banner:
+		targeting_banner.visible = is_targeting
+		if is_targeting:
+			var ab_name := GameBridge.pending_ability_id.replace("_", " ").capitalize() if not GameBridge.pending_ability_id.is_empty() else mode.capitalize()
+			targeting_lbl.text = "✦ TARGETING: %s  —  Click target or [Right-Click / ESC] to cancel" % ab_name.to_upper()
+
+	var hcol := Color(0.95, 0.80, 0.35, 0.24)
+	var range_m := 2.4
+	if mode == "attack":
+		hcol = Color(0.95, 0.28, 0.28, 0.34)
+		range_m = 3.0
+	elif mode == "cast" or mode == "ability":
+		hcol = Color(0.32, 0.72, 1.0, 0.34)
+		range_m = 12.0 if not ("cleav" in GameBridge.pending_ability_id or "shove" in GameBridge.pending_ability_id) else 3.0
+	elif mode in ["interact", "inspect", "parley"]:
+		hcol = Color(0.32, 0.88, 0.62, 0.32)
+		range_m = 4.0
+	tactical_cam.set_hover_ring_color(hcol)
+
+	if is_targeting and scene_builder.units_by_id.has(GameBridge.active_entity_id) and is_instance_valid(scene_builder.units_by_id[GameBridge.active_entity_id]):
+		var origin := (scene_builder.units_by_id[GameBridge.active_entity_id] as UnitController).global_position
+		tactical_cam.set_targeting_visuals(true, origin, range_m, Color(hcol.r, hcol.g, hcol.b, 0.90), last_hover_world)
+	else:
+		tactical_cam.set_targeting_visuals(false, Vector3.ZERO, 0.0, Color.WHITE)
 
 
 func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> Button:
@@ -819,14 +1041,26 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 		else:
 			GameBridge.pending_action = "ability"
 			GameBridge.pending_ability_id = ab_id
-			_append_log("system", "Targeting Ability: Click target for %s." % pretty)
+			_sync_targeting_ui()
+			_rebuild_hero_dock(GameBridge.game_state)
 	)
 	tiles_flow.add_child(btn)
+
+
+func _on_entity_hovered(eid: String, _it_id: String) -> void:
+	hovered_entity_id = eid
+	scene_builder.set_hovered_entity(eid)
+	if eid.is_empty() and GameBridge.pending_action == "move":
+		if hover_hud_panel and not bool(GameBridge.game_state.get("combat", {}).get("active", false)):
+			hover_hud_panel.visible = false
+	elif hovered_cell.x >= 0:
+		hover_query_timer.start()
 
 
 func _on_cell_hovered(cx: int, cz: int) -> void:
 	if not game_hud.visible or GameBridge.game_state.is_empty():
 		return
+	hovered_cell = Vector2i(cx, cz)
 	var scene: Dictionary = GameBridge.game_state.get("scene", {})
 	var w := int(scene.get("width", 18))
 	var d := int(scene.get("depth", 18))
@@ -834,16 +1068,52 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 		hover_hud_panel.visible = false
 		tactical_cam.render_path_breadcrumbs([], false)
 		return
+
+	var ents: Dictionary = GameBridge.game_state.get("entities", {})
+	var hero: Dictionary = ents.get(GameBridge.active_entity_id, {})
+	var hx := int(hero.get("x", cx))
+	var hz := int(hero.get("z", cz))
+	last_hover_world = Vector3((float(cx) + 0.5) * scene_builder.tile_size, 0.0, (float(cz) + 0.5) * scene_builder.tile_size)
+
+	# 0ms Instant local A* breadcrumbs
+	if GameBridge.pending_action == "move":
+		var lpath := scene_builder.compute_local_path(Vector2i(hx, hz), hovered_cell)
+		var lcells: Array = lpath.get("cells", [])
+		var lhaz := str(lpath.get("hazard", ""))
+		tactical_cam.render_path_breadcrumbs(lcells, not lhaz.is_empty())
+		var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+		if not lhaz.is_empty() or in_combat:
+			var lines: Array[String] = []
+			if in_combat:
+				lines.append("[color=#94a3b8]Move: %d ft[/color]" % int(lpath.get("dist_ft", 0)))
+			if not lhaz.is_empty():
+				lines.append("[color=#fb923c]⚠ Hazard: %s[/color]" % lhaz.capitalize())
+			hover_hud_lbl.text = "\n".join(lines)
+			hover_hud_panel.visible = not lines.is_empty()
+			if hover_hud_panel.visible:
+				hover_hud_panel.call_deferred("reset_size")
+		elif hovered_entity_id.is_empty():
+			hover_hud_panel.visible = false
+	else:
+		tactical_cam.render_path_breadcrumbs([], false)
+		_sync_targeting_ui()
+
+	if not hovered_entity_id.is_empty() or GameBridge.pending_action != "move":
+		hover_query_timer.start()
+
+
+func _fire_debounced_tactical_query() -> void:
+	if not game_hud.visible or GameBridge.game_state.is_empty() or hovered_cell.x < 0:
+		return
+	var cx := hovered_cell.x
+	var cz := hovered_cell.y
 	GameBridge.query_tactical(cx, cz, func(data: Dictionary) -> void:
 		if not game_hud.visible:
 			return
-		var path_arr: Variant = data.get("path", [])
-		var surf_warn := str(data.get("surfaceWarning", ""))
-		if typeof(path_arr) == TYPE_ARRAY:
-			tactical_cam.render_path_breadcrumbs(path_arr, not surf_warn.is_empty())
 		var lines: Array[String] = []
 		var prev: Variant = data.get("hoverPreview", null)
 		var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+		var surf_warn := str(data.get("surfaceWarning", ""))
 		var has_preview: bool = (typeof(prev) == TYPE_DICTIONARY and not (prev as Dictionary).is_empty())
 		if has_preview:
 			var hpct := int(prev.get("hitChancePct", 0))
@@ -972,6 +1242,14 @@ func _guess_portrait_key(ent: Dictionary) -> String:
 func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.game_state.is_empty():
 		return
+	if GameBridge.pending_action != "move":
+		_cancel_targeting()
+		return
+	var wp := Vector3((float(cx) + 0.5) * scene_builder.tile_size, 0.0, (float(cz) + 0.5) * scene_builder.tile_size)
+	if scene_builder.vfx_manager:
+		scene_builder.vfx_manager.spawn_click_ring(wp, UIStyle.GOLD_LIGHT)
+	AudioManager.play_sfx("SFX_UiClick")
+	tactical_cam.follow_paused_by_pan = false
 	GameBridge.send_action("move", {"targetX": cx, "targetZ": cz}, false)
 
 
@@ -980,35 +1258,63 @@ func _on_entity_clicked(eid: String) -> void:
 	if not entities.has(eid):
 		return
 	var ent: Dictionary = entities[eid]
-	if str(ent.get("faction", "")) == "party":
+	if str(ent.get("faction", "")) == "party" and GameBridge.pending_action in ["move", "attack"]:
 		GameBridge.active_entity_id = eid
-		if scene_builder.units_by_id.has(eid):
-			var u: UnitController = scene_builder.units_by_id[eid]
-			if is_instance_valid(u):
-				tactical_cam.focus_world_point(u.global_position)
+		if scene_builder.units_by_id.has(eid) and is_instance_valid(scene_builder.units_by_id[eid]):
+			tactical_cam.set_follow_target(scene_builder.units_by_id[eid] as Node3D, true)
+		AudioManager.play_sfx("SFX_UiClick")
 		_on_state_updated(GameBridge.game_state, {})
 		return
 
-	if GameBridge.pending_action == "parley":
-		GameBridge.pending_action = "move"
+	var tw := Vector3((float(ent.get("x", 0)) + 0.5) * scene_builder.tile_size, 0.0, (float(ent.get("z", 0)) + 0.5) * scene_builder.tile_size)
+	if scene_builder.vfx_manager:
+		var rcol := Color(0.95, 0.30, 0.30) if str(ent.get("faction", "")) == "enemy" else Color(0.32, 0.78, 0.96)
+		scene_builder.vfx_manager.spawn_click_ring(tw, rcol)
+
+	var mode := GameBridge.pending_action
+	var hero: Dictionary = entities.get(GameBridge.active_entity_id, {})
+	var cheb := maxi(absi(int(hero.get("x", 0)) - int(ent.get("x", 0))), absi(int(hero.get("z", 0)) - int(ent.get("z", 0))))
+	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+
+	if mode == "parley":
+		_cancel_targeting()
 		GameBridge.send_dm_chat("Parley with %s." % str(ent.get("name", eid)), "action")
-	elif GameBridge.pending_action == "inspect":
-		GameBridge.pending_action = "move"
+	elif mode == "inspect":
+		_cancel_targeting()
 		GameBridge.send_dm_chat("Inspect %s closely." % str(ent.get("name", eid)), "action")
-	elif GameBridge.pending_action == "ability" and not GameBridge.pending_ability_id.is_empty():
+	elif mode == "ability" and not GameBridge.pending_ability_id.is_empty():
 		var ab := GameBridge.pending_ability_id
-		GameBridge.pending_ability_id = ""
-		GameBridge.pending_action = "move"
+		_cancel_targeting()
 		GameBridge.send_action("ability", {"abilityId": ab, "targetId": eid}, true)
-	elif GameBridge.pending_action == "cast":
-		GameBridge.pending_action = "move"
+	elif mode == "cast":
+		_cancel_targeting()
 		GameBridge.send_action("ability", {"abilityId": "arcane_bolt", "targetId": eid}, true)
+	elif not in_combat and cheb > 1:
+		# Auto-approach out-of-range enemy cleanly toward nearest adjacent tile
+		var tx := int(ent.get("x", 0))
+		var tz := int(ent.get("z", 0))
+		var lp := scene_builder.compute_local_path(Vector2i(int(hero.get("x", 0)), int(hero.get("z", 0))), Vector2i(tx, tz))
+		var lcells: Array = lp.get("cells", [])
+		if lcells.size() >= 2:
+			var step_cell: Dictionary = lcells[maxi(0, lcells.size() - 2)]
+			GameBridge.send_action("move", {"targetX": int(step_cell.get("x", tx)), "targetZ": int(step_cell.get("z", tz))}, false)
+		else:
+			GameBridge.send_action("attack", {"targetId": eid}, true)
 	else:
-		GameBridge.pending_action = "move"
+		_cancel_targeting()
 		GameBridge.send_action("attack", {"targetId": eid}, true)
 
 
 func _on_interactable_clicked(it_id: String) -> void:
+	var interacts: Variant = GameBridge.game_state.get("scene", {}).get("interactables", [])
+	if typeof(interacts) == TYPE_ARRAY:
+		for it in interacts:
+			if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) == it_id:
+				var wp := Vector3((float(it.get("x", 0)) + 0.5) * scene_builder.tile_size, 0.0, (float(it.get("z", 0)) + 0.5) * scene_builder.tile_size)
+				if scene_builder.vfx_manager:
+					scene_builder.vfx_manager.spawn_click_ring(wp, Color(0.32, 0.88, 0.62))
+				break
+	_cancel_targeting()
 	GameBridge.send_action("interact", {"interactableId": it_id}, true)
 
 
@@ -1148,6 +1454,9 @@ func _run_autotest_sequence() -> void:
 		var hero: Dictionary = entities[GameBridge.active_entity_id]
 		var hx := int(hero.get("x", 8))
 		var hz := int(hero.get("z", 12))
+		var lpath := scene_builder.compute_local_path(Vector2i(hx, hz), Vector2i(hx, maxi(2, hz - 3)))
+		var lcells: Array = lpath.get("cells", [])
+		print("[IWAutoTest] LOCAL_ASTAR Steps=%d DistFt=%d" % [lcells.size(), int(lpath.get("dist_ft", 0))])
 		GameBridge.send_action("move", {"targetX": hx, "targetZ": maxi(2, hz - 3)}, false)
 		await get_tree().create_timer(0.65).timeout
 		await _capture_shot("autotest_03_midwalk.png")
@@ -1155,14 +1464,17 @@ func _run_autotest_sequence() -> void:
 			var u: UnitController = scene_builder.units_by_id[GameBridge.active_entity_id]
 			var loc := u.get_visual_bounds_summary()
 			var adbg := u.get_anim_debug_state()
-			print("[IWAutoTest] LOCOMOTION PeakSpeed=%.2f MaxJump=%.2f BlendPos=%.2f anim_tree=%s" % [
+			print("[IWAutoTest] LOCOMOTION PeakSpeed=%.2f MaxJump=%.2f Gait=%s anim_tree=%s" % [
 				loc.get("peak_speed", 0.0), loc.get("max_jump", 0.0),
-				adbg.get("speed_blend", 0.0), str(adbg.get("anim_tree", false))
+				str(adbg.get("current_gait", "")), str(adbg.get("anim_tree", false))
 			])
 
 	_set_action_bar_tab("skills")
+	_set_pending_mode("cast")
 	await get_tree().create_timer(0.45).timeout
+	print("[IWAutoTest] TARGETING BannerVisible=%s" % str(targeting_banner.visible))
 	await _capture_shot("autotest_04_skills_tab.png")
+	_cancel_targeting()
 
 	await get_tree().create_timer(0.5).timeout
 	GameBridge.send_action("enter_camp", {}, false)

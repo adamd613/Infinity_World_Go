@@ -12,6 +12,7 @@ signal premise_generated(data: Dictionary)
 signal flee_assessed(data: Dictionary)
 signal busy_changed(is_busy: bool)
 signal status_changed(text: String)
+signal combat_alert_received(text: String)
 
 const SERVER_URL := "http://localhost:8787"
 const CONFIG_PATH := "user://iw_settings.cfg"
@@ -34,6 +35,10 @@ var last_narration_spoken: String = ""
 var level_up_ready_ids: Array = []
 var last_level_up_options: Dictionary = {}
 var last_roll: Dictionary = {}
+var tactical_query_seq: int = 0
+var last_action_sig: String = ""
+var last_action_msec: int = 0
+var suppress_dm_followup: bool = false
 
 
 func _ready() -> void:
@@ -164,6 +169,13 @@ func start_custom_campaign(spec: Dictionary) -> void:
 
 
 func send_action(action_name: String, extra_params: Dictionary = {}, speak_narration: bool = true) -> void:
+	var sig := action_name + "|" + JSON.stringify(extra_params)
+	var now := Time.get_ticks_msec()
+	if sig == last_action_sig and (now - last_action_msec) < 120:
+		return
+	last_action_sig = sig
+	last_action_msec = now
+
 	var payload := extra_params.duplicate(true)
 	payload["action"] = action_name
 	if not active_entity_id.is_empty() and not payload.has("actorId"):
@@ -205,6 +217,8 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
 	if game_state.is_empty():
 		return
+	tactical_query_seq += 1
+	var my_seq := tactical_query_seq
 	var payload := {
 		"state": game_state,
 		"actorId": active_entity_id,
@@ -214,7 +228,7 @@ func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
 	if not pending_ability_id.is_empty():
 		payload["abilityId"] = pending_ability_id
 	_post_json("/api/ue/tactical-query", payload, func(ok: bool, _code: int, data: Dictionary) -> void:
-		if ok and callback.is_valid():
+		if ok and my_seq == tactical_query_seq and callback.is_valid():
 			callback.call(data)
 	)
 
@@ -404,6 +418,10 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 		for msg in data["systemMessages"]:
 			system_message_received.emit(str(msg))
 
+	var calert := str(data.get("combatAlert", "")).strip_edges()
+	if not calert.is_empty():
+		combat_alert_received.emit(calert)
+
 	var nar := str(data.get("narration", "")).strip_edges()
 	if not nar.is_empty():
 		narration_received.emit(nar)
@@ -411,6 +429,13 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 			request_tts(nar)
 	elif speak_narration:
 		_speak_latest_dm_log(game_state)
+
+	var follow_prompt := str(data.get("dmFollowUpPrompt", "")).strip_edges()
+	if bool(data.get("needsDmFollowUp", false)) and not follow_prompt.is_empty() and not suppress_dm_followup:
+		get_tree().create_timer(0.35).timeout.connect(func() -> void:
+			if not is_busy:
+				send_dm_chat(follow_prompt, "system")
+		)
 
 	var scene_dict: Dictionary = game_state.get("scene", {})
 	if bool(scene_dict.get("isCamp", false)):

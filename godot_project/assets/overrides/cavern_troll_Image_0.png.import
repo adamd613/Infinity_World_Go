@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpyr65641ica2"
-path="res://.godot/imported/cavern_troll_Image_0.png-bad1d780f4f2103ff3b34d0ff9c66e34.ctex"
+path.s3tc="res://.godot/imported/cavern_troll_Image_0.png-bad1d780f4f2103ff3b34d0ff9c66e34.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "88d00ff6c4cf768b04e864f40fc8910b"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/overrides/cavern_troll_Image_0.png"
-dest_files=["res://.godot/imported/cavern_troll_Image_0.png-bad1d780f4f2103ff3b34d0ff9c66e34.ctex"]
+dest_files=["res://.godot/imported/cavern_troll_Image_0.png-bad1d780f4f2103ff3b34d0ff9c66e34.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -43,4 +44,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

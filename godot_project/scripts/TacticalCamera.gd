@@ -6,7 +6,9 @@ signal entity_clicked(entity_id: String)
 signal interactable_clicked(interactable_id: String)
 signal exit_clicked(exit_id: String)
 signal cell_hovered(cell_x: int, cell_z: int)
+signal entity_hovered(entity_id: String, interactable_id: String)
 signal context_menu_requested(screen_pos: Vector2, entity_id: String, interactable_id: String)
+signal right_click_pressed()
 
 @export var tile_size: float = 2.0
 @export var pan_speed: float = 16.0
@@ -15,7 +17,11 @@ signal context_menu_requested(screen_pos: Vector2, entity_id: String, interactab
 
 var cam: Camera3D
 var hover_ring: MeshInstance3D
+var hover_mat: StandardMaterial3D
 var breadcrumb_root: Node3D
+var targeting_root: Node3D
+var move_ring_root: Node3D
+
 var yaw_deg: float = -35.0
 var pitch_deg: float = -44.0
 var distance: float = 14.5
@@ -23,7 +29,14 @@ var target_position: Vector3 = Vector3(0.0, 0.0, 0.0)
 var dragging_orbit: bool = false
 var orbit_demo_mode: bool = false
 
+var follow_target: Node3D = null
+var follow_enabled: bool = true
+var follow_paused_by_pan: bool = false
+var suppress_next_context_menu: bool = false
+
 var last_hover_cell: Vector2i = Vector2i(-999, -999)
+var last_hover_eid: String = ""
+var last_hover_it: String = ""
 var rmb_press_pos: Vector2 = Vector2.ZERO
 var rmb_drag_dist: float = 0.0
 var shake_trauma: float = 0.0
@@ -40,11 +53,11 @@ func _ready() -> void:
 	hover_ring = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(tile_size * 0.92, tile_size * 0.92)
-	var hmat := StandardMaterial3D.new()
-	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	hmat.albedo_color = Color(0.95, 0.80, 0.35, 0.24)
-	plane.material = hmat
+	hover_mat = StandardMaterial3D.new()
+	hover_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hover_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hover_mat.albedo_color = Color(0.95, 0.80, 0.35, 0.24)
+	plane.material = hover_mat
 	hover_ring.mesh = plane
 	hover_ring.position.y = 0.03
 	hover_ring.visible = false
@@ -55,7 +68,23 @@ func _ready() -> void:
 	breadcrumb_root.top_level = true
 	add_child(breadcrumb_root)
 
+	targeting_root = Node3D.new()
+	targeting_root.top_level = true
+	add_child(targeting_root)
+
+	move_ring_root = Node3D.new()
+	move_ring_root.top_level = true
+	add_child(move_ring_root)
+
 	_apply_transform(1.0)
+
+
+func set_follow_target(node: Node3D, resume_follow: bool = true) -> void:
+	follow_target = node
+	if resume_follow:
+		follow_paused_by_pan = false
+		if node and is_instance_valid(node):
+			focus_world_point(node.global_position)
 
 
 func focus_world_point(world_pos: Vector3) -> void:
@@ -66,6 +95,78 @@ func snap_world_point(world_pos: Vector3) -> void:
 	target_position = Vector3(world_pos.x, 0.0, world_pos.z)
 	global_position = target_position
 	_apply_transform(1.0)
+
+
+func set_hover_ring_color(col: Color) -> void:
+	if hover_mat:
+		hover_mat.albedo_color = col
+
+
+func set_targeting_visuals(active: bool, origin_world: Vector3, range_m: float, col: Color, hover_world: Vector3 = Vector3.INF) -> void:
+	for c in targeting_root.get_children():
+		c.queue_free()
+	if not active:
+		return
+
+	var line_mat := StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	line_mat.vertex_color_use_as_albedo = true
+	line_mat.albedo_color = Color(col.r, col.g, col.b, 0.85)
+
+	var ring_mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	var segs := 56
+	for i in range(segs + 1):
+		var a := float(i) / float(segs) * TAU
+		st.set_color(col)
+		st.add_vertex(Vector3(cos(a) * range_m, 0.07, sin(a) * range_m))
+	ring_mesh = st.commit()
+	var rm := MeshInstance3D.new()
+	rm.mesh = ring_mesh
+	rm.material_override = line_mat
+	rm.position = Vector3(origin_world.x, 0.0, origin_world.z)
+	targeting_root.add_child(rm)
+
+	if hover_world != Vector3.INF and origin_world.distance_to(hover_world) > 0.6:
+		var st_arc := SurfaceTool.new()
+		st_arc.begin(Mesh.PRIMITIVE_LINE_STRIP)
+		var p0 := origin_world + Vector3(0.0, 1.15, 0.0)
+		var p1 := hover_world + Vector3(0.0, 0.25, 0.0)
+		var apex := clampf(p0.distance_to(p1) * 0.25, 0.7, 3.4)
+		for i in range(19):
+			var t := float(i) / 18.0
+			var pt := p0.lerp(p1, t)
+			pt.y += sin(t * PI) * apex
+			st_arc.set_color(col)
+			st_arc.add_vertex(pt)
+		var am := MeshInstance3D.new()
+		am.mesh = st_arc.commit()
+		am.material_override = line_mat
+		targeting_root.add_child(am)
+
+
+func set_combat_move_ring(active: bool, origin_world: Vector3, radius_m: float) -> void:
+	for c in move_ring_root.get_children():
+		c.queue_free()
+	if not active or radius_m <= 0.5:
+		return
+	var line_mat := StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	line_mat.albedo_color = Color(0.32, 0.85, 0.62, 0.42)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	var segs := 56
+	for i in range(segs + 1):
+		var a := float(i) / float(segs) * TAU
+		st.add_vertex(Vector3(cos(a) * radius_m, 0.05, sin(a) * radius_m))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = line_mat
+	mi.position = Vector3(origin_world.x, 0.0, origin_world.z)
+	move_ring_root.add_child(mi)
 
 
 func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false) -> void:
@@ -87,8 +188,8 @@ func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false) -> void
 		var dot := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		var is_last := (i == path_cells.size() - 1)
-		cm.top_radius = 0.32 if is_last else 0.14
-		cm.bottom_radius = 0.35 if is_last else 0.16
+		cm.top_radius = 0.28 if is_last else 0.12
+		cm.bottom_radius = 0.31 if is_last else 0.14
 		cm.height = 0.03
 		cm.material = mat
 		dot.mesh = cm
@@ -126,11 +227,15 @@ func _process(delta: float) -> void:
 
 	var gui_focused := get_viewport().gui_get_focus_owner() != null
 	if not gui_focused and move != Vector2.ZERO:
+		follow_paused_by_pan = true
 		var yaw_rad := deg_to_rad(yaw_deg)
 		var forward := Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))
 		var right := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad))
 		var dir := (right * move.x + forward * (-move.y)).normalized()
 		target_position += dir * pan_speed * delta
+	elif follow_enabled and not follow_paused_by_pan and follow_target != null and is_instance_valid(follow_target):
+		var fp := follow_target.global_position
+		target_position = target_position.lerp(Vector3(fp.x, 0.0, fp.z), minf(1.0, delta * 5.5))
 
 	_update_hover_ring()
 	_apply_transform(minf(1.0, delta * 12.0))
@@ -143,6 +248,28 @@ func _update_hover_ring() -> void:
 	if absf(dir.y) <= 0.001:
 		hover_ring.visible = false
 		return
+
+	# Check physics hover for entities & interactables
+	if not dragging_orbit:
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 160.0)
+		q.collide_with_areas = false
+		var p_hit := space.intersect_ray(q)
+		var h_eid := ""
+		var h_it := ""
+		if not p_hit.is_empty():
+			var col: Object = p_hit.get("collider")
+			if col is Node:
+				var n := col as Node
+				if n.has_meta("entity_id"):
+					h_eid = str(n.get_meta("entity_id"))
+				elif n.has_meta("interactable_id"):
+					h_it = str(n.get_meta("interactable_id"))
+		if h_eid != last_hover_eid or h_it != last_hover_it:
+			last_hover_eid = h_eid
+			last_hover_it = h_it
+			entity_hovered.emit(h_eid, h_it)
+
 	var t := -from.y / dir.y
 	if t <= 0.0:
 		hover_ring.visible = false
@@ -176,7 +303,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				dragging_orbit = false
 				if rmb_drag_dist < 6.0:
-					_check_context_menu(mb.position)
+					suppress_next_context_menu = false
+					right_click_pressed.emit()
+					if not suppress_next_context_menu:
+						_check_context_menu(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			if mb.shift_pressed:
 				_check_context_menu(mb.position)

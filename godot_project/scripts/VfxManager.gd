@@ -166,3 +166,50 @@ func create_surface_patch(world_pos: Vector3, surface_type: String, tile_size: f
 		root.add_child(embers)
 
 	return root
+
+
+func spawn_click_ring(world_pos: Vector3, col: Color = Color(0.95, 0.82, 0.36)) -> void:
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.42
+	tm.outer_radius = 0.52
+	ring.mesh = tm
+	ring.position = Vector3(world_pos.x, 0.05, world_pos.z)
+	ring.scale = Vector3(0.45, 0.3, 0.45)
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.88)
+	ring.material_override = mat
+	add_child(ring)
+
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(1.25, 0.3, 1.25), 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.36)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+func create_range_ring_mesh(radius: float, col: Color, segments: int = 56) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	for i in range(segments + 1):
+		var a := float(i) / float(segments) * TAU
+		st.set_color(col)
+		st.add_vertex(Vector3(cos(a) * radius, 0.06, sin(a) * radius))
+	return st.commit()
+
+
+func create_arc_curve_mesh(start_p: Vector3, end_p: Vector3, col: Color) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	var steps := 18
+	var mid_h := clampf(start_p.distance_to(end_p) * 0.28, 0.8, 3.6)
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var pt := start_p.lerp(end_p, t)
+		pt.y += sin(t * PI) * mid_h
+		st.set_color(col)
+		st.add_vertex(pt)
+	return st.commit()
