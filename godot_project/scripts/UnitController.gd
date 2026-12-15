@@ -25,6 +25,7 @@ var walk_speed: float = 4.2
 var current_speed: float = 0.0
 var speed_blend: float = 0.0
 var combat_blend: float = 0.0
+var current_gait: String = "idle"
 var peak_speed: float = 0.0
 var max_frame_jump: float = 0.0
 var footstep_accum: float = 0.0
@@ -330,31 +331,26 @@ func _build_animation_tree() -> bool:
 
 	blend_tree = AnimationNodeBlendTree.new()
 
-	var bs := AnimationNodeBlendSpace1D.new()
-	bs.min_space = 0.0
-	bs.max_space = 1.0
-	bs.blend_mode = AnimationNodeBlendSpace1D.BLEND_MODE_INTERPOLATED
-
-	var pt_idle := AnimationNodeAnimation.new()
-	pt_idle.animation = clip_map["idle"]
-	bs.add_blend_point(pt_idle, 0.0, -1, &"idle")
-
-	var pt_walk := AnimationNodeAnimation.new()
-	pt_walk.animation = clip_map["walk"]
-	bs.add_blend_point(pt_walk, 0.48, -1, &"walk")
-
-	var pt_run := AnimationNodeAnimation.new()
-	pt_run.animation = clip_map.get("run", clip_map["walk"])
-	bs.add_blend_point(pt_run, 0.80, -1, &"run")
-
-	var pt_sprint := AnimationNodeAnimation.new()
-	pt_sprint.animation = clip_map.get("sprint", clip_map.get("run", clip_map["walk"]))
-	bs.add_blend_point(pt_sprint, 1.0, -1, &"sprint")
+	var idle_anim := AnimationNodeAnimation.new()
+	idle_anim.animation = clip_map["idle"]
 
 	var combat_anim := AnimationNodeAnimation.new()
 	combat_anim.animation = clip_map.get("idle_combat", clip_map["idle"])
 
-	var combat_blend_node := AnimationNodeBlend2.new()
+	var walk_anim := AnimationNodeAnimation.new()
+	walk_anim.animation = clip_map["walk"]
+
+	var run_anim := AnimationNodeAnimation.new()
+	run_anim.animation = clip_map.get("run", clip_map["walk"])
+
+	var gait_trans := AnimationNodeTransition.new()
+	gait_trans.xfade_time = 0.22
+	gait_trans.input_count = 4
+	gait_trans.set_input_name(0, "idle")
+	gait_trans.set_input_name(1, "idle_combat")
+	gait_trans.set_input_name(2, "walk")
+	gait_trans.set_input_name(3, "run")
+
 	var loco_scale := AnimationNodeTimeScale.new()
 
 	var action_clip := AnimationNodeAnimation.new()
@@ -373,18 +369,22 @@ func _build_animation_tree() -> bool:
 	alive_trans.set_input_name(0, "alive")
 	alive_trans.set_input_name(1, "downed")
 
-	blend_tree.add_node("LocomotionBlend", bs)
+	blend_tree.add_node("IdleAnim", idle_anim)
 	blend_tree.add_node("CombatIdleAnim", combat_anim)
-	blend_tree.add_node("CombatIdleBlend", combat_blend_node)
+	blend_tree.add_node("WalkAnim", walk_anim)
+	blend_tree.add_node("RunAnim", run_anim)
+	blend_tree.add_node("GaitTransition", gait_trans)
 	blend_tree.add_node("LocomotionScale", loco_scale)
 	blend_tree.add_node("ActionClip", action_clip)
 	blend_tree.add_node("ActionOneShot", action_oneshot)
 	blend_tree.add_node("DeathAnim", death_anim)
 	blend_tree.add_node("AliveTransition", alive_trans)
 
-	blend_tree.connect_node("CombatIdleBlend", 0, "LocomotionBlend")
-	blend_tree.connect_node("CombatIdleBlend", 1, "CombatIdleAnim")
-	blend_tree.connect_node("LocomotionScale", 0, "CombatIdleBlend")
+	blend_tree.connect_node("GaitTransition", 0, "IdleAnim")
+	blend_tree.connect_node("GaitTransition", 1, "CombatIdleAnim")
+	blend_tree.connect_node("GaitTransition", 2, "WalkAnim")
+	blend_tree.connect_node("GaitTransition", 3, "RunAnim")
+	blend_tree.connect_node("LocomotionScale", 0, "GaitTransition")
 	blend_tree.connect_node("ActionOneShot", 0, "LocomotionScale")
 	blend_tree.connect_node("ActionOneShot", 1, "ActionClip")
 	blend_tree.connect_node("AliveTransition", 0, "ActionOneShot")
@@ -397,12 +397,20 @@ func _build_animation_tree() -> bool:
 	anim_tree.tree_root = blend_tree
 	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
 	anim_tree.active = true
-	anim_tree.set("parameters/LocomotionBlend/blend_position", 0.0)
-	anim_tree.set("parameters/CombatIdleBlend/blend_amount", 0.0)
+	anim_tree.set("parameters/GaitTransition/transition_request", "idle")
 	anim_tree.set("parameters/LocomotionScale/scale", 1.0)
 	anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+	current_gait = "idle"
 	current_clip = "anim_tree:idle"
 	return true
+
+
+func _set_gait(gait_name: String, cadence: float = 1.0) -> void:
+	if anim_tree != null and anim_tree.active:
+		if current_gait != gait_name:
+			current_gait = gait_name
+			anim_tree.set("parameters/GaitTransition/transition_request", gait_name)
+		anim_tree.set("parameters/LocomotionScale/scale", cadence)
 
 
 func _play_canonical(key: String) -> void:
@@ -416,6 +424,8 @@ func _play_canonical(key: String) -> void:
 			if was_downed:
 				was_downed = false
 				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+			if key in ["idle", "idle_combat", "walk", "run"]:
+				_set_gait(key, 1.0)
 			current_clip = "anim_tree:" + key
 		return
 
@@ -528,8 +538,7 @@ func snap_to_grid(gx: int, gz: int) -> void:
 	speed_blend = 0.0
 	one_shot_timer = 0.0
 	global_position = Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
-	if anim_tree != null and anim_tree.active:
-		anim_tree.set("parameters/LocomotionBlend/blend_position", 0.0)
+	_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
 	_play_canonical("idle_combat" if is_in_combat else "idle")
 
 
@@ -583,7 +592,7 @@ func get_anim_debug_state() -> Dictionary:
 		"anim_tree": (anim_tree != null and anim_tree.active),
 		"clip_count": clip_map.size(),
 		"speed_blend": speed_blend,
-		"combat_blend": combat_blend,
+		"current_gait": current_gait,
 		"current_clip": current_clip,
 	}
 
@@ -650,13 +659,10 @@ func _physics_process(delta: float) -> void:
 			return
 
 		var rem_dist := _remaining_path_distance()
-		var desired_speed := 3.25
-		if rem_dist > 8.5:
-			desired_speed = 6.2
-		elif rem_dist > 3.6:
-			desired_speed = 4.9
-		if rem_dist < 0.75:
-			desired_speed = maxf(2.4, rem_dist * 3.8)
+		var use_run := (rem_dist > 10.5)
+		var desired_speed := 4.55 if use_run else 3.20
+		if rem_dist < 0.70:
+			desired_speed = maxf(2.2, rem_dist * 3.5)
 
 		current_speed = move_toward(current_speed, desired_speed, delta * 14.0)
 		var dir := to_target / dist
@@ -669,36 +675,33 @@ func _physics_process(delta: float) -> void:
 
 		var target_yaw := atan2(-dir.x, -dir.z)
 		var yaw_diff := angle_difference(rotation.y, target_yaw)
-		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 12.0))
-		target_bank = clampf(-yaw_diff * 0.14, -0.085, 0.085)
+		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 11.0))
+		target_bank = clampf(-yaw_diff * 0.08, -0.045, 0.045)
 
-		speed_blend = clampf(actual_v / 6.0, 0.0, 1.0)
+		speed_blend = clampf(actual_v / 4.8, 0.0, 1.0)
+		var target_gait := "run" if use_run else "walk"
+		var stride_cadence := clampf(actual_v / 4.2, 0.88, 1.25) if use_run else clampf(actual_v / 2.65, 0.85, 1.30)
 		if anim_tree != null and anim_tree.active:
-			anim_tree.set("parameters/LocomotionBlend/blend_position", speed_blend)
-			anim_tree.set("parameters/LocomotionScale/scale", clampf(actual_v / 3.1, 0.85, 1.48))
-			combat_blend = move_toward(combat_blend, 0.0, delta * 9.0)
-			anim_tree.set("parameters/CombatIdleBlend/blend_amount", combat_blend)
+			_set_gait(target_gait, stride_cadence)
+			current_clip = "anim_tree:" + target_gait
 		else:
-			_play_canonical("run" if actual_v > 4.4 else "walk")
+			_play_canonical(target_gait)
 
-		footstep_accum += delta * clampf(actual_v / 3.6, 0.85, 1.5)
-		if footstep_accum >= 0.38:
+		footstep_accum += delta * clampf(actual_v / 3.2, 0.85, 1.4)
+		if footstep_accum >= 0.40:
 			footstep_accum = 0.0
 			AudioManager.play_sfx("SFX_Footstep")
 	else:
 		current_speed = move_toward(current_speed, 0.0, delta * 16.0)
 		speed_blend = move_toward(speed_blend, 0.0, delta * 10.0)
-		var target_combat := 1.0 if is_in_combat else 0.0
-		combat_blend = move_toward(combat_blend, target_combat, delta * 6.0)
+		var idle_gait := "idle_combat" if is_in_combat else "idle"
 		if anim_tree != null and anim_tree.active:
-			anim_tree.set("parameters/LocomotionBlend/blend_position", speed_blend)
-			anim_tree.set("parameters/LocomotionScale/scale", 1.0)
-			anim_tree.set("parameters/CombatIdleBlend/blend_amount", combat_blend)
+			_set_gait(idle_gait, 1.0)
 			if was_downed:
 				was_downed = false
 				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
 		elif current_clip in ["walk", "run", ""]:
-			_play_canonical("idle_combat" if is_in_combat else "idle")
+			_play_canonical(idle_gait)
 
 		if not is_in_combat and speed_blend < 0.05:
 			idle_fidget_timer -= delta

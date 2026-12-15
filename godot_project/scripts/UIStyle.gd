@@ -1,14 +1,16 @@
 extends RefCounted
 class_name UIStyle
 
-const OBSIDIAN_BG := Color(0.051, 0.067, 0.102, 0.93)
-const OBSIDIAN_ELEVATED := Color(0.086, 0.110, 0.165, 0.95)
-const OBSIDIAN_DEEP := Color(0.027, 0.031, 0.051, 0.97)
+const OBSIDIAN_BG := Color(0.051, 0.067, 0.102, 0.90)
+const HUD_GLASS_BG := Color(0.042, 0.056, 0.092, 0.68)
+const HUD_ROSTER_BG := Color(0.038, 0.050, 0.082, 0.56)
+const OBSIDIAN_ELEVATED := Color(0.078, 0.102, 0.155, 0.80)
+const OBSIDIAN_DEEP := Color(0.027, 0.031, 0.051, 0.92)
 const GOLD_PRIMARY := Color(0.831, 0.686, 0.216, 1.0)
 const GOLD_LIGHT := Color(0.953, 0.839, 0.471, 1.0)
-const GOLD_DIM := Color(0.831, 0.686, 0.216, 0.34)
-const GOLD_BORDER := Color(0.831, 0.686, 0.216, 0.52)
-const GOLD_BORDER_BRIGHT := Color(0.953, 0.839, 0.471, 0.88)
+const GOLD_DIM := Color(0.831, 0.686, 0.216, 0.30)
+const GOLD_BORDER := Color(0.831, 0.686, 0.216, 0.44)
+const GOLD_BORDER_BRIGHT := Color(0.953, 0.839, 0.471, 0.85)
 const CRIMSON_BG := Color(0.55, 0.14, 0.10, 1.0)
 const CRIMSON_HOVER := Color(0.70, 0.19, 0.13, 1.0)
 const CRIMSON_BORDER := Color(0.91, 0.30, 0.24, 1.0)
@@ -95,14 +97,14 @@ static func build_global_theme() -> Theme:
 	t.default_font_size = 13
 
 	# Panels
-	t.set_stylebox("panel", "PanelContainer", make_panel_box(OBSIDIAN_BG, GOLD_BORDER, 8, 1, 12))
+	t.set_stylebox("panel", "PanelContainer", make_panel_box(HUD_GLASS_BG, GOLD_DIM, 10, 1, 14))
 
-	# Buttons (obsidian & gilded border, hover gold glow)
-	t.set_stylebox("normal", "Button", make_button_box(Color(0.115, 0.145, 0.215, 0.95), Color(0.83, 0.69, 0.22, 0.48)))
-	t.set_stylebox("hover", "Button", make_button_box(Color(0.175, 0.215, 0.305, 0.98), GOLD_LIGHT, Color(0.83, 0.69, 0.22, 0.36)))
-	t.set_stylebox("pressed", "Button", make_button_box(Color(0.075, 0.095, 0.145, 0.98), GOLD_PRIMARY))
-	t.set_stylebox("focus", "Button", make_button_box(Color(0.135, 0.175, 0.255, 0.96), GOLD_LIGHT))
-	t.set_stylebox("disabled", "Button", make_button_box(Color(0.08, 0.10, 0.14, 0.45), Color(0.45, 0.40, 0.28, 0.25)))
+	# Buttons (sleek translucent obsidian & subtle gold hairline)
+	t.set_stylebox("normal", "Button", make_button_box(Color(0.095, 0.125, 0.195, 0.78), Color(0.83, 0.69, 0.22, 0.34), Color(0, 0, 0, 0), 7))
+	t.set_stylebox("hover", "Button", make_button_box(Color(0.165, 0.205, 0.300, 0.92), GOLD_LIGHT, Color(0.83, 0.69, 0.22, 0.34), 7))
+	t.set_stylebox("pressed", "Button", make_button_box(Color(0.065, 0.085, 0.135, 0.95), GOLD_PRIMARY, Color(0, 0, 0, 0), 7))
+	t.set_stylebox("focus", "Button", make_button_box(Color(0.125, 0.165, 0.245, 0.90), GOLD_LIGHT, Color(0, 0, 0, 0), 7))
+	t.set_stylebox("disabled", "Button", make_button_box(Color(0.07, 0.09, 0.13, 0.38), Color(0.45, 0.40, 0.28, 0.20), Color(0, 0, 0, 0), 7))
 	t.set_color("font_color", "Button", Color(0.95, 0.89, 0.72))
 	t.set_color("font_hover_color", "Button", Color(1.0, 0.96, 0.84))
 	t.set_color("font_pressed_color", "Button", GOLD_LIGHT)
@@ -205,10 +207,26 @@ static func style_ornate_panel(panel: PanelContainer, add_filigree: bool = true,
 		holder.add_child(f)
 
 
+static func apply_frosted_glass(panel: PanelContainer, tint_alpha: float = 0.68, radius: int = 12, border_alpha: float = 0.32) -> void:
+	if panel == null:
+		return
+	var sb := make_panel_box(
+		Color(0.042, 0.056, 0.092, tint_alpha),
+		Color(0.831, 0.686, 0.216, border_alpha),
+		radius,
+		1,
+		16
+	)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.46)
+	panel.add_theme_stylebox_override("panel", sb)
+
+
 static func style_pill_panel(panel: PanelContainer) -> void:
 	if panel == null:
 		return
-	panel.add_theme_stylebox_override("panel", make_panel_box(Color(0.06, 0.08, 0.12, 0.94), GOLD_BORDER_BRIGHT, 26, 1, 14))
+	var sb := make_panel_box(Color(0.045, 0.060, 0.098, 0.74), Color(0.831, 0.686, 0.216, 0.42), 20, 1, 14)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	panel.add_theme_stylebox_override("panel", sb)
 
 
 static func style_button_primary_crimson(btn: Button) -> void:
@@ -250,13 +268,13 @@ static func style_button_arcane(btn: Button) -> void:
 static func style_ability_tile(btn: Button, selected: bool = false, spent: bool = false) -> void:
 	if btn == null:
 		return
-	var norm_bg := Color(0.12, 0.16, 0.24, 0.96) if not selected else Color(0.36, 0.28, 0.10, 0.98)
-	var border := GOLD_BORDER if not selected else GOLD_LIGHT
+	var norm_bg := Color(0.088, 0.118, 0.188, 0.78) if not selected else Color(0.36, 0.28, 0.10, 0.90)
+	var border := Color(0.831, 0.686, 0.216, 0.34) if not selected else GOLD_LIGHT
 	if spent:
-		norm_bg = Color(0.08, 0.10, 0.14, 0.55)
-		border = Color(0.45, 0.40, 0.28, 0.30)
-	btn.add_theme_stylebox_override("normal", make_button_box(norm_bg, border, GOLD_BORDER if selected else Color(0, 0, 0, 0), 6))
-	btn.add_theme_stylebox_override("hover", make_button_box(Color(0.18, 0.24, 0.34, 0.98), GOLD_LIGHT, Color(0.83, 0.69, 0.22, 0.42), 6))
+		norm_bg = Color(0.07, 0.09, 0.13, 0.42)
+		border = Color(0.45, 0.40, 0.28, 0.22)
+	btn.add_theme_stylebox_override("normal", make_button_box(norm_bg, border, GOLD_BORDER if selected else Color(0, 0, 0, 0), 7))
+	btn.add_theme_stylebox_override("hover", make_button_box(Color(0.16, 0.21, 0.32, 0.94), GOLD_LIGHT, Color(0.83, 0.69, 0.22, 0.35), 7))
 	btn.add_theme_font_size_override("font_size", 11)
 
 

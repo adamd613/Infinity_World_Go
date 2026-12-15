@@ -24,18 +24,19 @@ extends Node3D
 
 # In-Game HUD
 @onready var game_hud: Control = $CanvasLayer/GameHud
-@onready var top_bar_panel: PanelContainer = $CanvasLayer/GameHud/TopBar
-@onready var location_lbl: Label = $CanvasLayer/GameHud/TopBar/Margin/HBox/LocationLbl
-@onready var sheet_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/SheetBtn
-@onready var bag_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/BagBtn
-@onready var quests_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/QuestsBtn
-@onready var map_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/MapBtn
-@onready var roster_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/RosterBtn
-@onready var camp_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/CampBtn
-@onready var saves_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/SavesBtn
-@onready var turns_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/TurnsBtn
-@onready var settings_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/SettingsBtn
-@onready var menu_btn: Button = $CanvasLayer/GameHud/TopBar/Margin/HBox/MenuBtn
+@onready var location_pill_panel: PanelContainer = $CanvasLayer/GameHud/LocationPill
+@onready var location_lbl: Label = $CanvasLayer/GameHud/LocationPill/Margin/LocationLbl
+@onready var nav_pill_panel: PanelContainer = $CanvasLayer/GameHud/NavPill
+@onready var sheet_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/SheetBtn
+@onready var bag_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/BagBtn
+@onready var quests_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/QuestsBtn
+@onready var map_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/MapBtn
+@onready var roster_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/RosterBtn
+@onready var camp_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/CampBtn
+@onready var saves_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/SavesBtn
+@onready var turns_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/TurnsBtn
+@onready var settings_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/SettingsBtn
+@onready var menu_btn: Button = $CanvasLayer/GameHud/NavPill/Margin/HBox/MenuBtn
 
 @onready var initiative_bar: PanelContainer = $CanvasLayer/GameHud/InitiativeBar
 @onready var init_hbox: HBoxContainer = $CanvasLayer/GameHud/InitiativeBar/Margin/HBox
@@ -265,22 +266,23 @@ func _apply_dark_fantasy_theme() -> void:
 		if root_ctrl:
 			root_ctrl.theme = t
 
-	UIStyle.style_ornate_panel(center_card, true, 10)
+	UIStyle.style_ornate_panel(center_card, true, 12)
 	UIStyle.apply_cinzel_heading(landing_title_lbl, 36, UIStyle.GOLD_LIGHT)
 	UIStyle.style_button_primary_crimson(forge_btn)
 	UIStyle.style_button_gold(quick_crypt_btn)
 	UIStyle.style_button_gold(continue_btn)
 
-	UIStyle.style_ornate_panel(top_bar_panel, false, 8)
+	UIStyle.apply_frosted_glass(location_pill_panel, 0.62, 16, 0.34)
+	UIStyle.apply_frosted_glass(nav_pill_panel, 0.62, 16, 0.34)
 	UIStyle.style_pill_panel(initiative_bar)
-	UIStyle.style_ornate_panel(left_roster, true, 8)
-	UIStyle.style_ornate_panel(dm_panel, true, 8)
-	UIStyle.style_ornate_panel(bottom_action_bar, true, 8)
-	UIStyle.style_ornate_panel(hover_hud_panel, false, 8)
+	UIStyle.apply_frosted_glass(left_roster, 0.54, 12, 0.30)
+	UIStyle.apply_frosted_glass(dm_panel, 0.62, 12, 0.30)
+	UIStyle.apply_frosted_glass(bottom_action_bar, 0.66, 12, 0.32)
+	UIStyle.apply_frosted_glass(hover_hud_panel, 0.72, 10, 0.34)
 
-	UIStyle.apply_cinzel_heading(location_lbl, 14, UIStyle.GOLD_LIGHT)
-	UIStyle.apply_cinzel_heading(roster_title_lbl, 13, UIStyle.GOLD_PRIMARY)
-	UIStyle.apply_cinzel_heading(dm_hdr_lbl, 13, UIStyle.GOLD_PRIMARY)
+	UIStyle.apply_cinzel_heading(location_lbl, 13, UIStyle.GOLD_LIGHT)
+	UIStyle.apply_cinzel_heading(roster_title_lbl, 12, UIStyle.GOLD_PRIMARY)
+	UIStyle.apply_cinzel_heading(dm_hdr_lbl, 12, UIStyle.GOLD_PRIMARY)
 	UIStyle.apply_cinzel_heading(hero_name_lbl, 11, UIStyle.GOLD_LIGHT)
 	UIStyle.style_button_primary_crimson(send_dm_btn)
 	UIStyle.style_button_gold(level_up_btn)
@@ -352,7 +354,7 @@ func _toggle_roster_collapse() -> void:
 	roster_collapse_btn.text = "▶" if roster_collapsed else "◀"
 	roster_title_lbl.visible = not roster_collapsed
 	roster_footer.visible = not roster_collapsed
-	left_roster.offset_right = 80.0 if roster_collapsed else 270.0
+	left_roster.offset_right = 80.0 if roster_collapsed else 248.0
 	_update_bottom_bar_margins()
 	_rebuild_roster(GameBridge.game_state, bool(GameBridge.game_state.get("scene", {}).get("isCamp", false)))
 
@@ -370,21 +372,21 @@ func _toggle_dm_collapse() -> void:
 	if dm_collapsed:
 		dm_panel.offset_left = -168.0
 		dm_panel.anchor_bottom = 0.0
-		dm_panel.offset_bottom = 110.0
+		dm_panel.offset_bottom = 104.0
 	else:
-		dm_panel.offset_left = -392.0
+		dm_panel.offset_left = -352.0
 		dm_panel.anchor_bottom = 1.0
 		dm_panel.offset_bottom = -12.0
 	_update_bottom_bar_margins()
 
 
 func _update_bottom_bar_margins() -> void:
-	var left_edge := 92.0 if roster_collapsed else 282.0
-	var right_edge := -24.0 if dm_collapsed else -404.0
+	var left_edge := 92.0 if roster_collapsed else 262.0
+	var right_edge := -24.0 if dm_collapsed else -364.0
 	bottom_action_bar.offset_left = left_edge
 	bottom_action_bar.offset_right = right_edge
 	hover_hud_panel.offset_left = left_edge
-	hover_hud_panel.offset_right = left_edge + 280.0
+	hover_hud_panel.offset_right = left_edge + 248.0
 
 
 func _set_action_bar_tab(t: String) -> void:
@@ -459,8 +461,9 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	var loc_name := str(scene.get("name", "Unknown Realm")).to_upper()
 	var theme := str(scene.get("theme", "crypt")).to_upper()
 	location_lbl.text = "%s · %s   |   %d GP · ★ %d Insp" % [loc_name, theme, gold, insp]
+	location_pill_panel.call_deferred("reset_size")
 	camp_btn.text = "Leave Camp" if is_camp else "Camp"
-	roster_camp_btn.text = "Leave Camp" if is_camp else "Go to Camp"
+	roster_camp_btn.text = "Leave Camp" if is_camp else "Camp"
 	roster_rest_btn.text = "Long Rest" if is_camp else "Short Rest"
 
 	var in_combat := bool(state.get("combat", {}).get("active", false))
@@ -468,6 +471,28 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	_rebuild_initiative_bar(state, in_combat)
 	_rebuild_roster(state, is_camp)
 	_rebuild_hero_dock(state)
+
+	# Sync initial Chronicle entries cleanly so it is never blank
+	if log_cards_vbox.get_child_count() == 0:
+		var logs: Variant = state.get("logs", [])
+		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
+			var start_idx := maxi(0, logs.size() - 12)
+			for i in range(start_idx, logs.size()):
+				var item: Variant = logs[i]
+				if typeof(item) != TYPE_DICTIONARY:
+					continue
+				var k := str(item.get("kind", "system")).to_lower()
+				var txt := str(item.get("text", "")).strip_edges()
+				if txt.is_empty():
+					continue
+				var cat := "story" if k == "dm" else ("combat" if k == "combat" else ("player" if k == "player" else "system"))
+				_append_log(cat, txt)
+		else:
+			var sc_desc := str(scene.get("description", scene.get("premise", ""))).strip_edges()
+			if not sc_desc.is_empty():
+				_append_log("story", "**%s**\n%s\n\n*Click ground tiles to explore, click enemies to engage, or describe any creative action below.*" % [str(scene.get("name", "Realm")), sc_desc])
+			else:
+				_append_log("story", "**%s**\nA hushed tension hangs over the chamber. Choose your next move." % str(scene.get("name", "Realm")))
 
 	# XP notification check
 	var hero_ent: Dictionary = state.get("entities", {}).get(GameBridge.active_entity_id, {})
@@ -478,13 +503,17 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 		last_party_xp = cur_xp
 
 	if quick_chips_row.get_child_count() == 0:
+		var found_dm := false
 		var logs: Variant = state.get("logs", [])
 		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
 			for i in range(logs.size() - 1, -1, -1):
 				var item: Variant = logs[i]
 				if typeof(item) == TYPE_DICTIONARY and str(item.get("kind", "")) == "dm":
 					_refresh_quick_chips(str(item.get("text", "")))
+					found_dm = true
 					break
+		if not found_dm:
+			_refresh_quick_chips("")
 
 
 func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
@@ -565,6 +594,13 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 		for eid: String in other_ids:
 			_add_roster_card(eid, entities[eid], false)
 
+	# Auto-size LeftRoster height tightly around its cards (no giant opaque void)
+	var total_cards := party_ids.size() + other_ids.size()
+	var est_h := float(total_cards) * 58.0 + (22.0 if not other_ids.is_empty() and not roster_collapsed else 0.0)
+	roster_scroll.custom_minimum_size.y = clampf(est_h, 64.0, 420.0)
+	var panel_h := roster_scroll.custom_minimum_size.y + (44.0 if roster_collapsed else 84.0)
+	left_roster.offset_bottom = 56.0 + panel_h
+
 
 func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 	var is_active := (eid == GameBridge.active_entity_id)
@@ -629,7 +665,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 
 	for c in portrait_holder.get_children():
 		c.queue_free()
-	portrait_holder.add_child(UIStyle.make_circular_portrait(_load_portrait_tex(ent), 62, UIStyle.GOLD_LIGHT, true))
+	portrait_holder.add_child(UIStyle.make_circular_portrait(_load_portrait_tex(ent), 52, UIStyle.GOLD_LIGHT, true))
 
 	hero_name_lbl.text = str(ent.get("name", "Hero")).to_upper()
 	hero_meta_lbl.text = "Lv%d · HP %d/%d · AC %d" % [
@@ -656,6 +692,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 		c.queue_free()
 
 	if action_bar_tab == "combat":
+		var seen_ids := {"basic_attack": true, "attack": true}
 		_add_action_tile("✦\nAttack", "Target a foe with your equipped weapon.", func() -> void:
 			_set_pending_mode("attack")
 		)
@@ -663,15 +700,21 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 		if typeof(abils) == TYPE_ARRAY:
 			for ab_v in abils:
 				var ab_id := str(ab_v)
-				if ab_id == "basic_attack" or _is_spell_ability(ab_id):
+				var low_id := ab_id.to_lower()
+				if seen_ids.has(low_id) or _is_spell_ability(ab_id):
 					continue
-				_add_ability_tile(ab_id, action_used and not (ab_id in ["second_wind", "bardic_inspiration"]))
-		_add_action_tile("◆\nDodge", "Take Dodge stance (+defensive evasion until next turn).", func() -> void:
-			GameBridge.send_action("ability", {"abilityId": "dodge", "targetId": GameBridge.active_entity_id}, true)
-		)
-		_add_action_tile("»\nDash", "Double movement speed this turn.", func() -> void:
-			GameBridge.send_action("ability", {"abilityId": "dash", "targetId": GameBridge.active_entity_id}, true)
-		)
+				seen_ids[low_id] = true
+				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration"]))
+		if not seen_ids.has("dodge"):
+			seen_ids["dodge"] = true
+			_add_action_tile("◆\nDodge", "Take Dodge stance (+defensive evasion until next turn).", func() -> void:
+				GameBridge.send_action("ability", {"abilityId": "dodge", "targetId": GameBridge.active_entity_id}, true)
+			)
+		if not seen_ids.has("dash"):
+			seen_ids["dash"] = true
+			_add_action_tile("»\nDash", "Double movement speed this turn.", func() -> void:
+				GameBridge.send_action("ability", {"abilityId": "dash", "targetId": GameBridge.active_entity_id}, true)
+			)
 		if in_combat:
 			var end_tile := _add_action_tile("▲\nEnd Turn", "End current turn in combat.", func() -> void:
 				GameBridge.send_action("end_turn", {}, false)
@@ -754,7 +797,7 @@ func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> But
 	var btn := Button.new()
 	btn.text = label_txt
 	btn.tooltip_text = tip
-	btn.custom_minimum_size = Vector2(74, 54)
+	btn.custom_minimum_size = Vector2(72, 38)
 	UIStyle.style_ability_tile(btn, false, false)
 	btn.pressed.connect(on_press)
 	tiles_flow.add_child(btn)
@@ -765,9 +808,9 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 	var pretty := ab_id.replace("_", " ").capitalize()
 	var glyph := "❖" if _is_spell_ability(ab_id) else "✦"
 	var btn := Button.new()
-	btn.text = "%s\n%s" % [glyph, pretty.substr(0, 12)]
+	btn.text = "%s %s" % [glyph, pretty.substr(0, 12)]
 	btn.tooltip_text = "%s — Click to activate or target" % pretty
-	btn.custom_minimum_size = Vector2(82, 54)
+	btn.custom_minimum_size = Vector2(88, 38)
 	UIStyle.style_ability_tile(btn, GameBridge.pending_ability_id == ab_id, spent)
 	btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
@@ -800,20 +843,24 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 			tactical_cam.render_path_breadcrumbs(path_arr, not surf_warn.is_empty())
 		var lines: Array[String] = []
 		var prev: Variant = data.get("hoverPreview", null)
-		if typeof(prev) == TYPE_DICTIONARY and not prev.is_empty():
+		var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+		var has_preview: bool = (typeof(prev) == TYPE_DICTIONARY and not (prev as Dictionary).is_empty())
+		if has_preview:
 			var hpct := int(prev.get("hitChancePct", 0))
 			var dmg := str(prev.get("estimatedDamage", ""))
 			lines.append("[b][color=#f3d678]%s[/color][/b]" % str(prev.get("targetName", "Target")))
 			lines.append("%s · [color=#4ade80]%d%% HIT[/color] (%s DMG)" % [str(prev.get("abilityName", "Attack")), hpct, dmg])
 			if bool(prev.get("blocked", false)):
 				lines.append("[color=#f87171]%s[/color]" % str(prev.get("blockedReason", "Out of range")))
-		else:
+		elif in_combat:
 			var dist_ft := int(data.get("distFt", 0))
-			lines.append("[color=#94a3b8]Tile (%d, %d) · %d ft[/color]" % [cx, cz, dist_ft])
+			lines.append("[color=#94a3b8]Move: %d ft[/color]" % dist_ft)
 		if not surf_warn.is_empty():
 			lines.append("[color=#fb923c]⚠ %s[/color]" % surf_warn)
 		hover_hud_lbl.text = "\n".join(lines)
-		hover_hud_panel.visible = not lines.is_empty()
+		hover_hud_panel.visible = (has_preview or in_combat or not surf_warn.is_empty()) and not lines.is_empty()
+		if hover_hud_panel.visible:
+			hover_hud_panel.call_deferred("reset_size")
 	)
 
 

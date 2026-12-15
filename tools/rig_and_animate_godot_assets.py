@@ -778,22 +778,46 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
         "Toe_R": ("DEF-toe.R", "DEF-foot.R"),
     }
 
-    # Capture relaxed standing Idle_Loop frame 1 as the neutral reference (avoids T-pose -> A-pose inward arm collapse!)
+    # Symmetrical lower/torso reference from A_TPose + relaxed arm reference from Idle_Loop frame 1
+    tpose_act = bpy.data.actions.get("A_TPose")
     idle_ref_act = bpy.data.actions.get("Idle_Loop")
     if not idle_ref_act or idle_ref_act in existing_actions:
         raise RuntimeError("Missing Quaternius reference action 'Idle_Loop'")
     ad_src = src_arm.animation_data or src_arm.animation_data_create()
     ad_src.use_nla = False
+
+    R_src_ref_tpose: Dict[str, Matrix] = {}
+    if tpose_act and tpose_act not in existing_actions:
+        ad_src.action = tpose_act
+        bpy.context.scene.frame_set(int(round(tpose_act.frame_range[0])))
+        bpy.context.view_layer.update()
+        for _, (sb, sp) in BONE_MAP.items():
+            if sb in src_arm.pose.bones:
+                R_src_ref_tpose[sb] = M_align @ src_arm.pose.bones[sb].matrix.to_3x3()
+            if sp and sp in src_arm.pose.bones and sp not in R_src_ref_tpose:
+                R_src_ref_tpose[sp] = M_align @ src_arm.pose.bones[sp].matrix.to_3x3()
+
     ad_src.action = idle_ref_act
     bpy.context.scene.frame_set(int(round(idle_ref_act.frame_range[0])))
     bpy.context.view_layer.update()
 
-    R_src_ref: Dict[str, Matrix] = {}
+    R_src_ref_idle: Dict[str, Matrix] = {}
     for _, (sb, sp) in BONE_MAP.items():
         if sb in src_arm.pose.bones:
-            R_src_ref[sb] = M_align @ src_arm.pose.bones[sb].matrix.to_3x3()
-        if sp and sp in src_arm.pose.bones and sp not in R_src_ref:
-            R_src_ref[sp] = M_align @ src_arm.pose.bones[sp].matrix.to_3x3()
+            R_src_ref_idle[sb] = M_align @ src_arm.pose.bones[sb].matrix.to_3x3()
+        if sp and sp in src_arm.pose.bones and sp not in R_src_ref_idle:
+            R_src_ref_idle[sp] = M_align @ src_arm.pose.bones[sp].matrix.to_3x3()
+
+    if not R_src_ref_tpose:
+        R_src_ref_tpose = dict(R_src_ref_idle)
+
+    arm_src_bones = {
+        "DEF-shoulder.L", "DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L",
+        "DEF-shoulder.R", "DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R",
+    }
+    R_src_ref: Dict[str, Matrix] = {}
+    for sb in R_src_ref_tpose.keys():
+        R_src_ref[sb] = R_src_ref_idle[sb] if sb in arm_src_bones else R_src_ref_tpose[sb]
 
     src_hips_ref_pb = src_arm.pose.bones.get("DEF-hips")
     src_hips_ref_head = src_hips_ref_pb.matrix.translation.copy() if src_hips_ref_pb else src_arm.data.bones["DEF-hips"].head_local.copy()
@@ -814,10 +838,10 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
         ("idle_torch", "Idle_Torch_Loop", 0.88, 0.55),
         ("idle_sit", "Sitting_Idle_Loop", 0.85, 0.45),
         # Locomotion
-        ("walk", "Walk_Loop", 1.0, 0.55),
-        ("walk_formal", "Walk_Formal_Loop", 0.95, 0.48),
-        ("run", "Jog_Fwd_Loop", 1.0, 0.62),
-        ("sprint", "Sprint_Loop", 1.0, 0.68),
+        ("walk", "Walk_Loop", 1.0, 0.68),
+        ("walk_formal", "Walk_Formal_Loop", 0.95, 0.55),
+        ("run", "Jog_Fwd_Loop", 1.0, 0.72),
+        ("sprint", "Sprint_Loop", 1.0, 0.72),
         ("crouch_idle", "Crouch_Idle_Loop", 0.90, 0.50),
         ("crouch_walk", "Crouch_Fwd_Loop", 0.95, 0.55),
         # Combat & Reactions
@@ -850,14 +874,15 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
 
     retargeted_actions: List[Tuple[str, bpy.types.Action]] = []
 
-    def compute_parent_rel_world(sb: str, sp: str) -> Optional[Matrix]:
+    def compute_parent_rel_world(sb: str, sp: str, use_idle_ref: bool = False) -> Optional[Matrix]:
         src_pb = src_arm.pose.bones.get(sb)
         src_parent_pb = src_arm.pose.bones.get(sp)
-        if not src_pb or not src_parent_pb or sb not in R_src_ref or sp not in R_src_ref:
+        ref_dict = R_src_ref_idle if use_idle_ref else R_src_ref_tpose
+        if not src_pb or not src_parent_pb or sb not in ref_dict or sp not in ref_dict:
             return None
-        R_p_ref = R_src_ref[sp]
+        R_p_ref = ref_dict[sp]
         R_p_pose = M_align @ src_parent_pb.matrix.to_3x3()
-        D_ref = R_p_ref.transposed() @ R_src_ref[sb]
+        D_ref = R_p_ref.transposed() @ ref_dict[sb]
         D_pose = R_p_pose.transposed() @ (M_align @ src_pb.matrix.to_3x3())
         return R_p_ref @ (D_pose @ D_ref.transposed()) @ R_p_ref.transposed()
 
@@ -896,10 +921,24 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
                 elif sp is None:
                     R_joint_world = (M_align @ src_pb.matrix.to_3x3()) @ R_src_ref[sb].transposed()
                 else:
-                    R_rw = compute_parent_rel_world(sb, sp)
+                    R_rw = compute_parent_rel_world(sb, sp, use_idle_ref=(sb in arm_src_bones))
                     if R_rw is None:
                         continue
                     R_joint_world = R_rw
+
+                # Keep walk/run athletic & upright instead of hunching 45 deg forward
+                if suffix in ("walk", "walk_formal", "run", "sprint"):
+                    if tb == "Hips":
+                        e_h = R_joint_world.to_euler("XYZ")
+                        pitch_sc = 0.50 if suffix in ("walk", "walk_formal") else 0.35
+                        e_h.x = clamp(e_h.x * pitch_sc, -0.22, 0.22)
+                        e_h.y = clamp(e_h.y * pitch_sc, -0.14, 0.14)
+                        R_joint_world = e_h.to_matrix()
+                    elif tb in ("Spine", "Spine_Upper"):
+                        e_s = R_joint_world.to_euler("XYZ")
+                        pitch_sc = 0.65 if suffix in ("walk", "walk_formal") else 0.40
+                        e_s.x = clamp(e_s.x * pitch_sc, -0.22, 0.22)
+                        R_joint_world = e_s.to_matrix()
 
                 Q_tgt_local = (R_tgt_rest[tb].transposed() @ R_joint_world @ R_tgt_rest[tb]).to_quaternion()
                 if Q_tgt_local.w < 0.0:
@@ -933,6 +972,24 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
         mean_x = sum(v.x for v in raw_hips_disps) / max(1, len(raw_hips_disps))
         pelvis_z = meta.get("pelvis_z", 0.50 * meta.get("height", 1.8))
         hips_R_inv = R_tgt_rest["Hips"].transposed()
+
+        # Cancel mean Hips world Z yaw on locomotion so character walks dead-straight forward
+        if suffix in ("walk", "walk_formal", "run", "sprint") and "Hips" in R_tgt_rest:
+            R_hips_rest = R_tgt_rest["Hips"]
+            yaw_samples: List[float] = []
+            for _, f_quats in sampled_rots:
+                if "Hips" in f_quats:
+                    Rw = R_hips_rest @ f_quats["Hips"].to_matrix() @ R_hips_rest.transposed()
+                    yaw_samples.append(Rw.to_euler("XYZ").z)
+            if yaw_samples:
+                mean_yaw = sum(yaw_samples) / len(yaw_samples)
+                Q_yaw_fix = (R_hips_rest.transposed() @ Matrix.Rotation(-mean_yaw, 3, "Z") @ R_hips_rest).to_quaternion()
+                for _, f_quats in sampled_rots:
+                    if "Hips" in f_quats:
+                        q_fixed = Q_yaw_fix @ f_quats["Hips"]
+                        if q_fixed.w < 0.0:
+                            q_fixed.negate()
+                        f_quats["Hips"] = q_fixed
 
         # Seam polish on looping clips so final 2 frames match frame 0 cleanly with zero loop hitch
         if suffix in LOOP_SUFFIXES and len(sampled_rots) >= 5:
@@ -1014,31 +1071,36 @@ def retarget_quaternius_clips(arm_obj: bpy.types.Object, asset_id: str, meta: Di
         f1 = int(round(act.frame_range[1]))
         step = max(1, (f1 - f0) // 8)
         min_head_dz = 999.0
-        thigh_xs: List[float] = []
+        thigh_l_xs: List[float] = []
+        thigh_r_xs: List[float] = []
         for f in range(f0, f1 + 1, step):
             bpy.context.scene.frame_set(f)
             bpy.context.view_layer.update()
             pb_root = arm_obj.pose.bones.get("Root")
             pb_head = arm_obj.pose.bones.get("Head")
-            pb_thigh = arm_obj.pose.bones.get("Thigh_L")
+            pb_tl = arm_obj.pose.bones.get("Thigh_L")
+            pb_tr = arm_obj.pose.bones.get("Thigh_R")
             if pb_root and pb_head:
                 min_head_dz = min(min_head_dz, pb_head.tail.z - pb_root.head.z)
-            if pb_thigh:
-                thigh_xs.append(math.degrees(pb_thigh.rotation_quaternion.to_euler().x))
+            if pb_tl:
+                thigh_l_xs.append(math.degrees(pb_tl.rotation_quaternion.to_euler().x))
+            if pb_tr:
+                thigh_r_xs.append(math.degrees(pb_tr.rotation_quaternion.to_euler().x))
             if suffix == "idle":
                 for arm_bn in ("UpperArm_L", "UpperArm_R"):
                     pb_arm = arm_obj.pose.bones.get(arm_bn)
                     if pb_arm:
                         max_idle_arm_deg = max(max_idle_arm_deg, math.degrees(pb_arm.rotation_quaternion.angle))
-        stride_deg = (max(thigh_xs) - min(thigh_xs)) if thigh_xs else 0.0
+        stride_l = (max(thigh_l_xs) - min(thigh_l_xs)) if thigh_l_xs else 0.0
+        stride_r = (max(thigh_r_xs) - min(thigh_r_xs)) if thigh_r_xs else 0.0
         if min_head_dz <= 0.65 * h:
             raise RuntimeError(f"Upright check failed on {asset_id}_{suffix}: min_head_dz={min_head_dz:.3f}m vs H={h:.3f}m")
         if suffix == "idle" and max_idle_arm_deg > 18.0:
             raise RuntimeError(f"Idle arm collapse detected on {asset_id}_idle: max_idle_arm={max_idle_arm_deg:.1f}deg > 18deg")
         if suffix == "walk":
-            if stride_deg < 18.0:
-                raise RuntimeError(f"Walk stride too small on {asset_id}_walk: {stride_deg:.1f} deg")
-            print(f"[Retarget OK] {asset_id}: head_dz={min_head_dz:.2f}m/{h:.2f}m idle_arm={max_idle_arm_deg:.1f}deg walk_stride={stride_deg:.1f}deg rigid_verts={int(meta.get('rigid_equip_verts', 0))}")
+            if stride_l < 22.0 or stride_r < 22.0:
+                raise RuntimeError(f"Walk stride too small on {asset_id}_walk: L={stride_l:.1f} R={stride_r:.1f}")
+            print(f"[Retarget OK] {asset_id}: head_dz={min_head_dz:.2f}m/{h:.2f}m idle_arm={max_idle_arm_deg:.1f}deg strideL={stride_l:.1f} strideR={stride_r:.1f} rigid_verts={int(meta.get('rigid_equip_verts', 0))}")
 
     ad_tgt.action = None
     bpy.context.scene.frame_set(1)
