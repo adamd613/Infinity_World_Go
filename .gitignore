@@ -1,0 +1,8 @@
+node_modules/
+.env
+.DS_Store
+godot_project/.godot/
+tools/raw_fbx_backup/
+autotest_screenshots/
+*.tmp
+*.log

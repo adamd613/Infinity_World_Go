@@ -1,0 +1,367 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/SceneBuilder.gd" id="2_scene"]
+[ext_resource type="Script" path="res://scripts/TacticalCamera.gd" id="3_cam"]
+[ext_resource type="Texture2D" path="res://assets/ui/infinity_world_crest.png" id="4_crest"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_Panel"]
+bg_color = Color(0.06, 0.07, 0.1, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.76, 0.62, 0.3, 0.85)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_GoldBtn"]
+bg_color = Color(0.68, 0.54, 0.24, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.94, 0.82, 0.48, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="SceneBuilder" type="Node3D" parent="."]
+script = ExtResource("2_scene")
+
+[node name="TacticalCamera" type="Node3D" parent="."]
+script = ExtResource("3_cam")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="LandingOverlay" type="Control" parent="CanvasLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CenterCard" type="PanelContainer" parent="CanvasLayer/LandingOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -290.0
+offset_top = -270.0
+offset_right = 290.0
+offset_bottom = 270.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/LandingOverlay/CenterCard"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Crest" type="TextureRect" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+texture = ExtResource("4_crest")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
+theme_override_font_sizes/font_size = 34
+text = "INFINITY WORLD"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.78, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+text = "Godot 4 Forward+ · Limitless AI Dungeon Master & Neural Narration"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ServerBadge" type="Label" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "• Checking AI Server (:8787)..."
+horizontal_alignment = 1
+
+[node name="QuickCryptBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.08, 0.08, 0.1, 1)
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBox_GoldBtn")
+text = "QUICK START: SUNKEN CRYPT"
+
+[node name="ForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "Forge Custom Hero & AI Realm ▾"
+
+[node name="ForgeDrawer" type="VBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HeroNameEdit" type="LineEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
+layout_mode = 2
+placeholder_text = "Hero Name"
+
+[node name="ClassRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ClassOpt" type="OptionButton" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RaceOpt" type="OptionButton" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer/ClassRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="PremiseEdit" type="TextEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+wrap_mode = 1
+
+[node name="BeginForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeDrawer"]
+layout_mode = 2
+text = "Begin AI Adventure"
+
+[node name="KeyRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GeminiKeyInput" type="LineEdit" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Optional free Gemini API key (aistudio.google.com)"
+secret = true
+
+[node name="SaveKeyBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/KeyRow"]
+layout_mode = 2
+text = "Save Key"
+
+[node name="BottomRow" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
+layout_mode = 2
+alignment = 1
+
+[node name="TestVoiceBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/BottomRow"]
+layout_mode = 2
+text = "Test Narrator Voice"
+
+[node name="GameHud" type="Control" parent="CanvasLayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopBar" type="PanelContainer" parent="CanvasLayer/GameHud"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 12.0
+offset_top = 10.0
+offset_right = -12.0
+offset_bottom = 58.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/TopBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 6
+
+[node name="HBox" type="HBoxContainer" parent="CanvasLayer/GameHud/TopBar/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LocationLbl" type="Label" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
+theme_override_font_sizes/font_size = 15
+text = "SUNKEN CRYPT · CRYPT"
+
+[node name="CampBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Camp"
+
+[node name="RestBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Short Rest"
+
+[node name="MusicBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Music: ON"
+
+[node name="VoiceBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Voice: ON"
+
+[node name="MenuBtn" type="Button" parent="CanvasLayer/GameHud/TopBar/Margin/HBox"]
+layout_mode = 2
+text = "Menu"
+
+[node name="LeftRoster" type="PanelContainer" parent="CanvasLayer/GameHud"]
+layout_mode = 1
+offset_left = 12.0
+offset_top = 68.0
+offset_right = 276.0
+offset_bottom = 460.0
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/LeftRoster"]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="Scroll" type="ScrollContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin"]
+layout_mode = 2
+
+[node name="PartyVBox" type="VBoxContainer" parent="CanvasLayer/GameHud/LeftRoster/Margin/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="BottomDock" type="PanelContainer" parent="CanvasLayer/GameHud"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -196.0
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/GameHud/BottomDock"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ActionRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ActionAttack" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/ActionRow"]
+layout_mode = 2
+text = "Attack"
+
+[node name="ActionSpell" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/ActionRow"]
+layout_mode = 2
+text = "Cast Spell"
+
+[node name="ActionInspect" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/ActionRow"]
+layout_mode = 2
+text = "Inspect"
+
+[node name="ActionInteract" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/ActionRow"]
+layout_mode = 2
+text = "Interact"
+
+[node name="ActionParley" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/ActionRow"]
+layout_mode = 2
+text = "Parley"
+
+[node name="LogText" type="RichTextLabel" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+bbcode_enabled = true
+scroll_following = true
+
+[node name="PromptRow" type="HBoxContainer" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DmInput" type="LineEdit" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/PromptRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Describe any limitless action for the AI Dungeon Master..."
+
+[node name="SendDmBtn" type="Button" parent="CanvasLayer/GameHud/BottomDock/Margin/VBox/PromptRow"]
+layout_mode = 2
+text = "ACT ✦"
+
+[node name="DiceBanner" type="PanelContainer" parent="CanvasLayer"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -165.0
+offset_top = -125.0
+offset_right = 165.0
+offset_bottom = 125.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_Panel")
+
+[node name="Margin" type="MarginContainer" parent="CanvasLayer/DiceBanner"]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 14
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/DiceBanner/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DiceTitle" type="Label" parent="CanvasLayer/DiceBanner/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
+text = "SKILL CHECK"
+horizontal_alignment = 1
+
+[node name="DiceNumber" type="Label" parent="CanvasLayer/DiceBanner/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 52
+text = "20"
+horizontal_alignment = 1
+
+[node name="DiceDetail" type="Label" parent="CanvasLayer/DiceBanner/Margin/VBox"]
+layout_mode = 2
+text = "Die: 17 -> Total 20 (DC 14)"
+horizontal_alignment = 1
+
+[node name="DiceCloseBtn" type="Button" parent="CanvasLayer/DiceBanner/Margin/VBox"]
+layout_mode = 2
+text = "Continue →"
