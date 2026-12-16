@@ -59,7 +59,7 @@ func _ready() -> void:
 	close_btn.custom_minimum_size = Vector2(34, 30)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		visible = false
+		close()
 	)
 	header.add_child(close_btn)
 
@@ -88,10 +88,14 @@ func _ready() -> void:
 	)
 
 
+func close() -> void:
+	UIStyle.fade_out(self)
+
+
 func open_mode(mode: String) -> void:
 	current_mode = mode
 	toast_lbl.visible = false
-	visible = true
+	UIStyle.fade_in(self, card)
 	AudioManager.play_sfx("SFX_UiClick")
 	if current_mode == "level_up":
 		GameBridge.last_level_up_options = {}

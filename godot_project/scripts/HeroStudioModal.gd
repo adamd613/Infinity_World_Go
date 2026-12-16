@@ -369,13 +369,13 @@ func _ready() -> void:
 
 
 func open_studio() -> void:
-	visible = true
+	UIStyle.fade_in(self)
 	_refresh_vault_dropdown()
 	_reload_preview_model()
 
 
 func close_studio() -> void:
-	visible = false
+	UIStyle.fade_out(self)
 	studio_closed.emit()
 
 

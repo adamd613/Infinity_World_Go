@@ -689,7 +689,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif hero_studio.visible:
 					hero_studio.close_studio()
 				elif modals_overlay.visible:
-					modals_overlay.visible = false
+					modals_overlay.close()
 			_:
 				if ACTION_HOTKEYS.has(kc) and not (event as InputEventKey).ctrl_pressed and not (event as InputEventKey).meta_pressed:
 					_run_action_hotkey(str(ACTION_HOTKEYS[kc]))

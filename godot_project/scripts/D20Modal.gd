@@ -141,7 +141,7 @@ func _ready() -> void:
 func accept_result() -> void:
 	if GameBridge.is_busy:
 		return
-	visible = false
+	UIStyle.fade_out(self)
 	GameBridge.accept_check()
 
 
@@ -271,7 +271,7 @@ func show_roll(roll: Dictionary, instant: bool = false) -> void:
 	anim_elapsed = anim_duration if instant else 0.0
 	next_face_flip = 0.0
 	is_animating = not instant
-	visible = true
+	UIStyle.fade_in(self)
 
 	if instant:
 		_finish_landing()
