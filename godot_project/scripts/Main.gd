@@ -2520,6 +2520,21 @@ func _run_autotest_sequence() -> void:
 		get_tree().quit(1)
 		return
 	print("[IWAutoTest] SAVE_RESTORED")
+	# Atlas: a World Bible place shows up as a rumor until it is visited.
+	var atlas_state: Dictionary = GameBridge.game_state
+	if not (atlas_state.get("worldBible") is Dictionary):
+		atlas_state["worldBible"] = {"locations": [{"name": "The Drowned Archive", "hook": "Ledgers of the old lock guild lie under the tide."}, {"name": "Saltglass Spire", "hook": "A lighthouse that shines inward."}]}
+	modals_overlay.open_mode("map")
+	await get_tree().create_timer(0.6).timeout
+	var atlases := modals_overlay.find_children("*", "AtlasView", true, false)
+	var rumored := 0
+	if not atlases.is_empty():
+		for pl_v: Variant in (atlases[0] as AtlasView).places:
+			if str(pl_v.get("kind", "")) == "rumored":
+				rumored += 1
+	print("[IWAutoTest] ATLAS Shown=%s Places=%d Rumored=%d" % [not atlases.is_empty(), (atlases[0] as AtlasView).places.size() if not atlases.is_empty() else 0, rumored])
+	await _capture_shot("autotest_09_atlas.png")
+	modals_overlay.close()
 	if not _test_autosave_rotation():
 		push_error("Autosave rotation failed")
 		get_tree().quit(1)

@@ -797,7 +797,73 @@ func _render_map() -> void:
 				GameBridge.send_dm_chat("I journey to an uncharted realm: " + request.text.strip_edges())
 		)
 		row.add_child(depart)
+	_render_atlas()
 	_render_map_rows()
+
+
+## Removes engine tags such as [[roll_check: ...]] that sometimes ride along in stored descriptions.
+func _strip_dm_tags(text: String) -> String:
+	var re := RegEx.create_from_string("\\[\\[[^\\]]*(\\]\\]|$)")
+	return re.sub(text, "", true).strip_edges()
+
+
+## The drawn atlas: visited areas joined in travel order, plus World Bible places not yet found.
+func _render_atlas() -> void:
+	var state := GameBridge.game_state
+	var current: Dictionary = state.get("scene", {})
+	var archive: Dictionary = state.get("scenes", {})
+	var summaries: Dictionary = state.get("zoneSummaries", {})
+	var can_travel := not bool(state.get("combat", {}).get("active", false)) and not bool(current.get("isCamp", false))
+	var list: Array = []
+	var seen: Dictionary = {}
+	var names_lower: Array[String] = []
+	var trail: Array = []
+	for place in state.get("visited", []):
+		trail.append(archive.get(str(place).strip_edges().to_lower(), {}))
+	trail.append(current)
+	for zone_v: Variant in trail:
+		var zone: Dictionary = zone_v
+		var zid := str(zone.get("id", ""))
+		if zid.is_empty() or zone.get("isCamp", false):
+			continue
+		if seen.has(zid):
+			# Revisited: keep a single pin, at its latest place on the road.
+			list.erase(seen[zid])
+		var here: bool = zid == str(current.get("id", ""))
+		var entry := {
+			"name": str(zone.get("name", zid)), "id": zid, "kind": "here" if here else "visited",
+			"detail": _strip_dm_tags(str(summaries.get(zid, {}).get("narrativeSummary", zone.get("description", "")))).left(220),
+		}
+		seen[zid] = entry
+		list.append(entry)
+		names_lower.append(str(zone.get("name", "")).to_lower())
+	var bible: Dictionary = state.get("worldBible", {}) if state.get("worldBible") is Dictionary else {}
+	for loc_v: Variant in bible.get("locations", []):
+		if not (loc_v is Dictionary):
+			continue
+		var nm := str(loc_v.get("name", "")).strip_edges()
+		var low := nm.to_lower()
+		if nm.is_empty() or names_lower.any(func(v: String) -> bool: return v.contains(low) or (v.length() > 3 and low.contains(v))):
+			continue
+		list.append({"name": nm, "kind": "rumored", "detail": str(loc_v.get("hook", ""))})
+	if list.is_empty():
+		return
+	var atlas := AtlasView.new()
+	atlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_box.add_child(atlas)
+	atlas.set_places(list)
+	atlas.place_pressed.connect(func(pl: Dictionary) -> void:
+		if pl.get("kind") == "here" or GameBridge.is_busy:
+			return
+		if not can_travel:
+			show_toast("Finish combat or leave camp to travel.", true)
+			return
+		visible = false
+		if pl.get("kind") == "visited":
+			GameBridge.send_action("return_to_zone", {"sceneId": str(pl.get("id", ""))})
+		else:
+			GameBridge.send_dm_chat("I set out for %s. %s" % [pl.get("name", ""), pl.get("detail", "")])
+	)
 
 
 func _render_map_rows() -> void:
@@ -824,7 +890,7 @@ func _render_map_rows() -> void:
 		card.add_child(col)
 		var label := Label.new()
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.text = "%s%s · %s\n%s" % ["★ Current · " if here else "", zone.get("name", zid), str(zone.get("theme", "")).capitalize(), summary.get("narrativeSummary", zone.get("description", ""))]
+		label.text = "%s%s · %s\n%s" % ["★ Current · " if here else "", zone.get("name", zid), str(zone.get("theme", "")).capitalize(), _strip_dm_tags(str(summary.get("narrativeSummary", zone.get("description", ""))))]
 		col.add_child(label)
 		if not here and can_travel:
 			var travel := Button.new()
