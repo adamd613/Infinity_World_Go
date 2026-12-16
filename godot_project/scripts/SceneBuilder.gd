@@ -908,6 +908,10 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 					target_eid = cand_id
 
 		var is_first := step_idx == 1
+		if atype not in ["heal", "hit", "dodge", "flee"] and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
+			var killed: UnitController = units_by_id[target_eid]
+			if killed.is_downed and killed.death_hold > 0.0:
+				killed.death_hold = maxf(killed.death_hold, beat_delay + 1.2)
 		var launch_beat := func() -> void:
 			if current_scene_id != seq_scene_id:
 				return
@@ -938,6 +942,8 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 							var tu: UnitController = units_by_id[target_eid]
 							tu.play_one_shot("hit", from_pos)
 							tu.trigger_hit_impact(from_pos, any_crit)
+							if tu.is_downed and tu.death_hold > 0.0:
+								tu.death_hold = 0.12
 					)
 			else:
 				if is_first:
@@ -950,6 +956,8 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 						var tu: UnitController = units_by_id[target_eid]
 						tu.play_one_shot("hit", from_pos)
 						tu.trigger_hit_impact(from_pos, any_crit)
+						if tu.is_downed and tu.death_hold > 0.0:
+							tu.death_hold = 0.12
 				)
 
 		if beat_delay <= 0.01:

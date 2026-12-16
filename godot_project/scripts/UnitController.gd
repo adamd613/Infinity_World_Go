@@ -56,6 +56,10 @@ var face_tween: Tween
 var head_look: HeadLook
 ## Seconds from the last play_one_shot until its blow lands (the clip's hit frame).
 var last_impact_delay: float = 0.22
+## A unit killed by a swing stays up until the blow lands (seconds left), then falls.
+var death_hold: float = 0.0
+## Units that turn this many radians or more before walking off pivot first instead of sliding round.
+const TURN_IN_PLACE_ANGLE := 1.15
 
 
 var terrain: SceneBuilder
@@ -524,6 +528,8 @@ func _build_animation_tree() -> bool:
 	anim_tree.set("parameters/GaitTransition/transition_request", "idle")
 	anim_tree.set("parameters/LocomotionScale/scale", 1.0)
 	anim_tree.set("parameters/AliveTransition/transition_request", "alive")
+	# Start each unit at a different point of its idle so a crowd doesn't breathe in step.
+	anim_tree.advance(randf_range(0.0, 2.5))
 	current_gait = "idle"
 	current_clip = "anim_tree:idle"
 	return true
@@ -572,7 +578,7 @@ func _play_canonical(key: String) -> void:
 
 
 func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> void:
-	if is_downed:
+	if is_downed and death_hold <= 0.0:
 		return
 	if face_world != Vector3.INF:
 		var dx := face_world.x - global_position.x
@@ -717,6 +723,9 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	is_in_combat = in_combat
 	var hp := int(ent.get("hp", 0))
 	var max_hp := maxi(1, int(ent.get("maxHp", 10)))
+	if hp <= 0 and not is_downed:
+		# Give the attack that killed this unit a moment to land (trigger_action_vfx extends it).
+		death_hold = 0.2
 	is_downed = (hp <= 0)
 	var cond_tags: Array[String] = []
 	for key_name: String in ["statusEffects", "conditions"]:
@@ -961,7 +970,9 @@ func _tick_motion(delta: float) -> void:
 			if path_queue.is_empty():
 				arrived.emit()
 		return
-	if is_downed:
+	if is_downed and death_hold > 0.0:
+		death_hold -= delta
+	elif is_downed:
 		current_speed = 0.0
 		speed_blend = move_toward(speed_blend, 0.0, delta * 8.0)
 		if model_root:
@@ -1005,8 +1016,15 @@ func _tick_motion(delta: float) -> void:
 		# Ease into the final tile instead of stopping dead.
 		desired_speed = minf(desired_speed, 1.1 + rem_dist * 2.2)
 
-		current_speed = move_toward(current_speed, desired_speed, delta * 14.0)
 		var dir := to_target / dist
+		# Starting off in a very different direction: pivot on the spot first, stepping the feet.
+		var face_yaw := atan2(-dir.x, -dir.z)
+		if current_speed < 0.4 and absf(angle_difference(rotation.y, face_yaw)) > TURN_IN_PLACE_ANGLE:
+			rotation.y = rotate_toward(rotation.y, face_yaw, delta * 9.0)
+			if anim_tree != null and anim_tree.active:
+				_set_gait("walk", 0.6)
+			return
+		current_speed = move_toward(current_speed, desired_speed, delta * 14.0)
 		var step_dist := minf(dist, current_speed * delta)
 		var prev_pos := global_position
 		global_position += dir * step_dist
