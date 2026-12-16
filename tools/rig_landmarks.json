@@ -1,0 +1,507 @@
+{
+ "_doc": "Per-model joint overrides for rig_humanoids_v2.py as [x, y, z] fractions of model height. +x is the character's left, -y is forward, z is up. null keeps the detected value (a null y on a joint is measured from the mesh). _R defaults to the mirrored _L.",
+ "brannoc_ironvow": {
+  "shoulder_L": [
+   0.127,
+   null,
+   0.75
+  ],
+  "shoulder_R": [
+   -0.127,
+   null,
+   0.75
+  ],
+  "elbow_L": [
+   0.225,
+   null,
+   0.615
+  ],
+  "elbow_R": [
+   -0.222,
+   null,
+   0.62
+  ],
+  "wrist_L": [
+   0.255,
+   null,
+   0.5
+  ],
+  "wrist_R": [
+   -0.258,
+   null,
+   0.505
+  ],
+  "hand_end_L": [
+   0.265,
+   null,
+   0.455
+  ],
+  "hand_end_R": [
+   -0.272,
+   null,
+   0.46
+  ]
+ },
+ "sable_wren": {
+  "shoulder_L": [
+   0.112,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.225,
+   null,
+   0.627
+  ],
+  "wrist_L": [
+   0.315,
+   null,
+   0.5
+  ],
+  "hand_end_L": [
+   0.345,
+   null,
+   0.47
+  ]
+ },
+ "ilyra_vey": {
+  "shoulder_L": [
+   0.105,
+   null,
+   0.754
+  ],
+  "elbow_L": [
+   0.225,
+   null,
+   0.62
+  ],
+  "wrist_L": [
+   0.33,
+   null,
+   0.52
+  ],
+  "hand_end_L": [
+   0.375,
+   null,
+   0.485
+  ],
+  "elbow_R": [
+   -0.24,
+   null,
+   0.62
+  ],
+  "wrist_R": [
+   -0.337,
+   null,
+   0.53
+  ],
+  "hand_end_R": [
+   -0.367,
+   null,
+   0.52
+  ]
+ },
+ "oswin_thale": {
+  "shoulder_L": [
+   0.112,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.27,
+   null,
+   0.65
+  ],
+  "wrist_L": [
+   0.367,
+   null,
+   0.52
+  ],
+  "hand_end_L": [
+   0.39,
+   null,
+   0.477
+  ],
+  "wrist_R": [
+   -0.36,
+   null,
+   0.52
+  ],
+  "hand_end_R": [
+   -0.38,
+   null,
+   0.485
+  ]
+ },
+ "kaelan_bramblethorne": {
+  "shoulder_L": [
+   0.127,
+   null,
+   0.754
+  ],
+  "elbow_L": [
+   0.255,
+   null,
+   0.62
+  ],
+  "wrist_L": [
+   0.345,
+   null,
+   0.507
+  ],
+  "hand_end_L": [
+   0.382,
+   null,
+   0.477
+  ],
+  "wrist_R": [
+   -0.345,
+   null,
+   0.53
+  ],
+  "hand_end_R": [
+   -0.375,
+   null,
+   0.522
+  ]
+ },
+ "lyra_featherquill": {
+  "hips": [
+   0,
+   null,
+   0.44
+  ],
+  "spine1": [
+   0,
+   null,
+   0.51
+  ],
+  "spine2": [
+   0,
+   null,
+   0.58
+  ],
+  "spine3": [
+   0,
+   null,
+   0.65
+  ],
+  "neck": [
+   0,
+   null,
+   0.74
+  ],
+  "head": [
+   0,
+   null,
+   0.78
+  ],
+  "head_top": [
+   0,
+   null,
+   0.99
+  ],
+  "hip_L": [
+   null,
+   null,
+   0.44
+  ],
+  "knee_L": [
+   null,
+   null,
+   0.21
+  ],
+  "clav_L": [
+   0.012,
+   null,
+   0.7
+  ],
+  "shoulder_L": [
+   0.112,
+   null,
+   0.7
+  ],
+  "elbow_L": [
+   0.21,
+   null,
+   0.574
+  ],
+  "wrist_L": [
+   0.285,
+   null,
+   0.47
+  ],
+  "hand_end_L": [
+   0.315,
+   null,
+   0.44
+  ],
+  "elbow_R": [
+   -0.21,
+   null,
+   0.59
+  ],
+  "wrist_R": [
+   -0.277,
+   null,
+   0.462
+  ],
+  "hand_end_R": [
+   -0.3,
+   null,
+   0.43
+  ]
+ },
+ "malakor_the_bound": {
+  "shoulder_L": [
+   0.135,
+   null,
+   0.754
+  ],
+  "elbow_L": [
+   0.3,
+   null,
+   0.604
+  ],
+  "wrist_L": [
+   0.382,
+   null,
+   0.47
+  ],
+  "hand_end_L": [
+   0.397,
+   null,
+   0.424
+  ],
+  "elbow_R": [
+   -0.285,
+   null,
+   0.62
+  ],
+  "wrist_R": [
+   -0.39,
+   null,
+   0.5
+  ],
+  "hand_end_R": [
+   -0.42,
+   null,
+   0.47
+  ]
+ },
+ "master_jian": {
+  "shoulder_L": [
+   0.12,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.262,
+   null,
+   0.634
+  ],
+  "wrist_L": [
+   0.345,
+   null,
+   0.507
+  ],
+  "hand_end_L": [
+   0.367,
+   null,
+   0.462
+  ]
+ },
+ "sepulcher_lich": {
+  "shoulder_L": [
+   0.127,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.255,
+   null,
+   0.619
+  ],
+  "wrist_L": [
+   0.352,
+   null,
+   0.462
+  ],
+  "hand_end_L": [
+   0.367,
+   null,
+   0.417
+  ],
+  "shoulder_R": [
+   -0.127,
+   null,
+   0.777
+  ],
+  "elbow_R": [
+   -0.27,
+   null,
+   0.619
+  ],
+  "wrist_R": [
+   -0.337,
+   null,
+   0.507
+  ],
+  "hand_end_R": [
+   -0.352,
+   null,
+   0.462
+  ]
+ },
+ "skeleton_warrior": {
+  "shoulder_L": [
+   0.112,
+   null,
+   0.792
+  ],
+  "elbow_L": [
+   0.165,
+   null,
+   0.634
+  ],
+  "wrist_L": [
+   0.21,
+   null,
+   0.484
+  ],
+  "hand_end_L": [
+   0.225,
+   null,
+   0.432
+  ],
+  "shoulder_R": [
+   -0.112,
+   null,
+   0.792
+  ],
+  "elbow_R": [
+   -0.157,
+   null,
+   0.634
+  ],
+  "wrist_R": [
+   -0.225,
+   null,
+   0.484
+  ],
+  "hand_end_R": [
+   -0.255,
+   null,
+   0.432
+  ]
+ },
+ "vampire_spawn": {
+  "shoulder_L": [
+   0.112,
+   null,
+   0.792
+  ],
+  "elbow_L": [
+   0.21,
+   null,
+   0.634
+  ],
+  "wrist_L": [
+   0.285,
+   null,
+   0.507
+  ],
+  "hand_end_L": [
+   0.292,
+   null,
+   0.454
+  ]
+ },
+ "mire_hag": {
+  "shoulder_L": [
+   0.127,
+   null,
+   0.754
+  ],
+  "elbow_L": [
+   0.21,
+   null,
+   0.604
+  ],
+  "wrist_L": [
+   0.27,
+   null,
+   0.484
+  ],
+  "hand_end_L": [
+   0.285,
+   null,
+   0.432
+  ],
+  "elbow_R": [
+   -0.21,
+   null,
+   0.604
+  ],
+  "wrist_R": [
+   -0.277,
+   null,
+   0.499
+  ],
+  "hand_end_R": [
+   -0.285,
+   null,
+   0.469
+  ]
+ },
+ "goblin_raider": {
+  "shoulder_L": [
+   0.112,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.27,
+   null,
+   0.597
+  ],
+  "wrist_L": [
+   0.36,
+   null,
+   0.484
+  ],
+  "hand_end_L": [
+   0.39,
+   null,
+   0.432
+  ],
+  "elbow_R": [
+   -0.255,
+   null,
+   0.604
+  ]
+ },
+ "mind_flayer": {
+  "_center_x": -0.172,
+  "shoulder_L": [
+   0.12,
+   null,
+   0.777
+  ],
+  "elbow_L": [
+   0.285,
+   null,
+   0.649
+  ],
+  "wrist_L": [
+   0.405,
+   null,
+   0.544
+  ],
+  "hand_end_L": [
+   0.442,
+   null,
+   0.492
+  ]
+ }
+}
