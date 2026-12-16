@@ -523,7 +523,7 @@ func _adjust_attr(key_name: String, delta_val: int) -> void:
 func _refresh_attr_ui() -> void:
 	var rem := _points_remaining()
 	points_lbl.text = "Remaining: %d / 27" % rem
-	points_lbl.modulate = Color(0.45, 0.92, 0.62) if rem == 0 else Color(0.95, 0.85, 0.52)
+	points_lbl.modulate = UIStyle.SUCCESS if rem == 0 else UIStyle.GOLD_LIGHT
 	for ak: String in attr_labels.keys():
 		var val := int(attrs.get(ak, 10))
 		var mod := floori((val - 10) / 2.0)

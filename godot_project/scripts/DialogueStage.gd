@@ -289,7 +289,7 @@ func _show_choices() -> void:
 		normal.content_margin_top = 3
 		normal.content_margin_bottom = 3
 		var hover := normal.duplicate() as StyleBoxFlat
-		hover.bg_color = Color(0.83, 0.69, 0.22, 0.16)
+		hover.bg_color = Color(UIStyle.GOLD_PRIMARY, 0.16)
 		hover.corner_radius_top_left = 4
 		hover.corner_radius_bottom_left = 4
 		hover.corner_radius_top_right = 4

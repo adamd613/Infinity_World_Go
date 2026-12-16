@@ -235,7 +235,7 @@ func _build_3d_icosahedron_scene() -> void:
 	edge_inst.mesh = st_edges.commit()
 	var edge_mat := StandardMaterial3D.new()
 	edge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	edge_mat.albedo_color = Color(0.98, 0.85, 0.48)
+	edge_mat.albedo_color = UIStyle.GOLD_LIGHT
 	edge_inst.material_override = edge_mat
 	die_pivot.add_child(edge_inst)
 
@@ -324,9 +324,9 @@ func _finish_landing() -> void:
 		die_mat.albedo_color = Color(0.55, 0.12, 0.14)
 		die_mat.emission = Color(0.75, 0.16, 0.18)
 		outcome_lbl.text = "✖ CRITICAL FAILURE" if final_die == 1 else "✖ CHECK FAILED"
-		outcome_lbl.add_theme_color_override("font_color", Color(0.96, 0.42, 0.42))
+		outcome_lbl.add_theme_color_override("font_color", UIStyle.DANGER)
 	else:
 		die_mat.albedo_color = Color(0.10, 0.45, 0.32)
 		die_mat.emission = Color(0.18, 0.72, 0.48)
 		outcome_lbl.text = "✔ CHECK SUCCEEDED"
-		outcome_lbl.add_theme_color_override("font_color", Color(0.42, 0.95, 0.65))
+		outcome_lbl.add_theme_color_override("font_color", UIStyle.SUCCESS)

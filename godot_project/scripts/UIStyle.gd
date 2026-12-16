@@ -18,6 +18,18 @@ const ARCANE_BG := Color(0.11, 0.26, 0.44, 0.95)
 const EMERALD_BG := Color(0.11, 0.36, 0.22, 0.95)
 const TEXT_PARCHMENT := Color(0.91, 0.92, 0.95, 1.0)
 const TEXT_MUTED := Color(0.62, 0.66, 0.75, 1.0)
+const DANGER := Color(0.95, 0.45, 0.45, 1.0)
+const SUCCESS := Color(0.45, 0.92, 0.65, 1.0)
+## Spacing scale for margins and separations, and the type scale. New UI should use these.
+const SPACE_XS := 4
+const SPACE_S := 8
+const SPACE_M := 12
+const SPACE_L := 16
+const SPACE_XL := 24
+const FONT_CAPTION := 11
+const FONT_BODY := 14
+const FONT_TITLE := 18
+const FONT_HEADING := 24
 
 static var _font_cinzel_bold: Font = null
 static var _font_cinzel_reg: Font = null

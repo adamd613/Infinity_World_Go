@@ -554,7 +554,7 @@ func _build_targeting_banner() -> void:
 func _build_dm_weaving_card() -> void:
 	dm_weaving_card = PanelContainer.new()
 	dm_weaving_card.visible = false
-	var sb := UIStyle.make_panel_box(Color(0.08, 0.11, 0.17, 0.85), Color(0.83, 0.69, 0.22, 0.55), 8, 1, 4)
+	var sb := UIStyle.make_panel_box(Color(0.08, 0.11, 0.17, 0.85), Color(UIStyle.GOLD_PRIMARY, 0.55), 8, 1, 4)
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
 	sb.content_margin_top = 5
@@ -623,7 +623,7 @@ func _show_approval_reaction(who: String, delta: int, new_tier: String, reason: 
 	lbl.text = "%s %s%s" % [who, strength, "approves" if approves else "disapproves"]
 	if not new_tier.is_empty():
 		lbl.text += "  ·  now %s" % new_tier
-	UIStyle.apply_cinzel_heading(lbl, 13, Color(0.98, 0.84, 0.42) if approves else Color(0.95, 0.45, 0.40))
+	UIStyle.apply_cinzel_heading(lbl, 13, UIStyle.GOLD_LIGHT if approves else UIStyle.DANGER)
 	lbl.tooltip_text = reason
 	m.add_child(lbl)
 	approval_stack.add_child(pill)
@@ -842,10 +842,10 @@ func _cycle_active_party_member() -> void:
 func _on_health_checked(ok: bool, info: Dictionary) -> void:
 	if ok:
 		server_badge.text = "● %s DM configured" % GameBridge.dm_provider.capitalize() if info.get("providers", {}).get(GameBridge.dm_provider, false) or not GameBridge.selected_key().is_empty() else "● Quick Start ready · Set up AI in Settings"
-		server_badge.modulate = Color(0.45, 0.90, 0.62)
+		server_badge.modulate = UIStyle.SUCCESS
 	else:
 		server_badge.text = "● Backend Server Offline — Run npm run dev:server (:8791)"
-		server_badge.modulate = Color(0.95, 0.45, 0.45)
+		server_badge.modulate = UIStyle.DANGER
 
 
 func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
@@ -1320,12 +1320,6 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 
 	elif action_bar_tab == "skills":
 		var attrs: Dictionary = ent.get("attributes", {})
-		var skill_icons := {
-			"Athletics":"💪", "Acrobatics":"🤸", "Stealth":"👣", "Sleight of Hand":"🃏",
-			"Arcana":"🔮", "History":"📜", "Investigation":"🔍", "Nature":"🌿",
-			"Religion":"🕯️", "Perception":"👁️", "Insight":"🧠", "Medicine":"🩹",
-			"Survival":"🧭", "Persuasion":"💬", "Deception":"🎭", "Intimidation":"💀", "Performance":"🎵"
-		}
 		for sk_spec in [
 			["Athletics", "might"], ["Acrobatics", "agility"], ["Stealth", "agility"], ["Sleight of Hand", "agility"],
 			["Arcana", "intellect"], ["History", "intellect"], ["Investigation", "intellect"], ["Nature", "awareness"],
@@ -1337,7 +1331,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 			var ak: String = sk_spec[1]
 			var mod := floori((int(attrs.get(ak, 10)) - 10) / 2.0)
 			var btn := Button.new()
-			_set_tile_content(btn, "%s %+d" % [sk_name, mod], skill_icons[sk_name])
+			_set_tile_content(btn, "%s %+d" % [sk_name, mod], "", IconSet.skill_texture(sk_name, ak))
 			btn.custom_minimum_size.y = 50
 			btn.tooltip_text = "Roll %s (%s modifier)" % [sk_name, ak.capitalize()]
 			UIStyle.style_ability_tile(btn, false, false)
@@ -1405,7 +1399,7 @@ func _sync_targeting_ui() -> void:
 		tactical_cam.set_targeting_visuals(false, Vector3.ZERO, 0.0, Color.WHITE)
 
 
-func _set_tile_content(btn: Button, caption: String, icon: String) -> void:
+func _set_tile_content(btn: Button, caption: String, icon: String, art_override: Texture2D = null) -> void:
 	# Match the icon from the shared ability catalogue, independent of the UI font.
 	btn.accessibility_name = caption
 	var column := VBoxContainer.new()
@@ -1414,7 +1408,9 @@ func _set_tile_content(btn: Button, caption: String, icon: String) -> void:
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override("separation", 0)
 	btn.add_child(column)
-	var art := UIStyle.action_texture(caption)
+	var art: Texture2D = art_override if art_override else UIStyle.action_texture(caption)
+	if art == null:
+		art = IconSet.ability_texture(caption)
 	if art:
 		var graphic := TextureRect.new()
 		graphic.texture = art
@@ -1524,8 +1520,9 @@ func _trigger_ability(ab_id: String) -> void:
 func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> Button:
 	var btn := Button.new()
 	var caption := label_txt.split("\n")[-1]
-	var icons := {"Attack":"⚔️", "Dodge":"🛡️", "Dash":"💨", "End Turn":"⏳", "Cast Bolt":"⚡", "Inspect":"🔍", "Interact":"🖐️", "Parley":"💬", "Short Rest":"🏕️", "Long Rest":"🌙", "Open Bag":"🎒"}
-	_set_tile_content(btn, caption, icons.get(caption, "✦"))
+	var named := {"Interact": ["hand", "utility"], "Short Rest": ["tent", "heal"], "Long Rest": ["moon", "holy"]}
+	var tile_art: Texture2D = IconSet.texture(named[caption][0], named[caption][1]) if named.has(caption) else null
+	_set_tile_content(btn, caption, "", tile_art)
 	var letter := _hotkey_for_caption(caption)
 	btn.tooltip_text = tip + ("\nHotkey: %s" % letter if not letter.is_empty() else "")
 	btn.custom_minimum_size.y = 50
@@ -1726,14 +1723,14 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 	if not eid.is_empty():
 		var ents: Dictionary = GameBridge.game_state.get("entities", {})
 		var ename := str(ents.get(eid, {}).get("name", "Unit"))
-		quick_context_menu.add_item("✦ Attack %s" % ename, 1)
-		quick_context_menu.add_item("◆ Parley with %s" % ename, 2)
-		quick_context_menu.add_item("◎ Inspect %s" % ename, 3)
+		quick_context_menu.add_icon_item(IconSet.texture("sword", "physical", 0.75), "Attack %s" % ename, 1)
+		quick_context_menu.add_icon_item(IconSet.texture("chat", "utility", 0.75), "Parley with %s" % ename, 2)
+		quick_context_menu.add_icon_item(IconSet.texture("magnify", "guard", 0.75), "Inspect %s" % ename, 3)
 		if _is_merchant(ents.get(eid, {})):
-			quick_context_menu.add_item("💰 Trade with %s" % ename, 6)
+			quick_context_menu.add_icon_item(IconSet.texture("coin", "utility", 0.75), "Trade with %s" % ename, 6)
 	elif not it_id.is_empty():
-		quick_context_menu.add_item("❖ Interact / Examine", 4)
-		quick_context_menu.add_item("◎ Inspect Closely (AI DM)", 5)
+		quick_context_menu.add_icon_item(IconSet.texture("hand", "utility", 0.75), "Interact / Examine", 4)
+		quick_context_menu.add_icon_item(IconSet.texture("magnify", "guard", 0.75), "Inspect Closely (AI DM)", 5)
 	if quick_context_menu.item_count > 0:
 		quick_context_menu.position = Vector2i(screen_pos)
 		quick_context_menu.popup()

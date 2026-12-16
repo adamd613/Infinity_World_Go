@@ -69,7 +69,7 @@ func _ready() -> void:
 
 	toast_lbl = Label.new()
 	toast_lbl.visible = false
-	toast_lbl.add_theme_color_override("font_color", Color(0.45, 0.92, 0.65))
+	toast_lbl.add_theme_color_override("font_color", UIStyle.SUCCESS)
 	toast_lbl.add_theme_font_size_override("font_size", 12)
 	root_v.add_child(toast_lbl)
 
@@ -105,7 +105,7 @@ func open_mode(mode: String) -> void:
 
 func show_toast(msg: String, is_err: bool = false) -> void:
 	toast_lbl.text = msg
-	toast_lbl.add_theme_color_override("font_color", Color(0.96, 0.45, 0.45) if is_err else Color(0.45, 0.92, 0.65))
+	toast_lbl.add_theme_color_override("font_color", UIStyle.DANGER if is_err else UIStyle.SUCCESS)
 	toast_lbl.visible = not msg.is_empty()
 
 
@@ -420,7 +420,7 @@ func _render_sheet_equipment(h: Dictionary) -> void:
 	_render_inventory_rows()
 
 
-const GEAR_SLOTS := [["mainHand", "Main Hand", "⚔"], ["offHand", "Off Hand", "🛡"], ["armor", "Armor", "🥋"], ["head", "Head", "⛑"], ["accessory", "Accessory", "💍"]]
+const GEAR_SLOTS := [["mainHand", "Main Hand", "sword"], ["offHand", "Off Hand", "shield"], ["armor", "Armor", "armor"], ["head", "Head", "helm"], ["accessory", "Accessory", "ring"]]
 const ATTR_SHORT := {"defense": "AC", "speed": "Speed", "maxHp": "Max HP", "might": "MIG", "agility": "AGI", "resilience": "RES", "intellect": "INT", "awareness": "AWA", "presence": "PRE"}
 
 
@@ -472,7 +472,8 @@ func _equip_from_pack(hid: String, data: Dictionary, slot_key: String) -> void:
 
 
 ## A square item tile: glyph by kind, border and wash in its rarity color, quantity badge.
-func _make_item_tile(item: Dictionary, empty_glyph: String, caption: String) -> Button:
+## An item as a square tile: line icon, name, quantity. `empty_motif` is the faded icon of an empty slot.
+func _make_item_tile(item: Dictionary, empty_motif: String, caption: String) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(78, 78)
 	b.clip_text = true
@@ -497,11 +498,12 @@ func _make_item_tile(item: Dictionary, empty_glyph: String, caption: String) -> 
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var g := Label.new()
-	g.text = _item_glyph(item) if not item.is_empty() else empty_glyph
-	g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	g.add_theme_font_size_override("font_size", 26)
-	g.modulate.a = 1.0 if not item.is_empty() else 0.35
+	var g := TextureRect.new()
+	g.texture = IconSet.item_texture(item) if not item.is_empty() else IconSet.texture(empty_motif, "neutral")
+	g.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	g.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	g.custom_minimum_size = Vector2(0, 30)
+	g.modulate.a = 1.0 if not item.is_empty() else 0.3
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(g)
 	var cap := Label.new()
@@ -523,33 +525,6 @@ func _make_item_tile(item: Dictionary, empty_glyph: String, caption: String) -> 
 		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(q)
 	return b
-
-
-func _item_glyph(item: Dictionary) -> String:
-	var n := str(item.get("name", "")).to_lower()
-	match str(item.get("slot", "")):
-		"offHand":
-			return "🛡"
-		"head":
-			return "⛑"
-		"armor":
-			return "🥋"
-		"accessory":
-			return "💍" if ("ring" in n or "amulet" in n) else "🧣"
-	match str(item.get("kind", "")):
-		"weapon":
-			return "🏹" if "bow" in n else ("🪄" if ("wand" in n or "staff" in n) else ("🗡" if "dagger" in n else "⚔"))
-		"armor":
-			return "🥋"
-		"potion":
-			return "🧪"
-		"scroll":
-			return "📜"
-		"key":
-			return "🗝"
-		"treasure":
-			return "💎"
-	return "✦"
 
 
 ## Name, rarity and kind, stat bonuses, and how it compares with what the hero wears in that slot.
@@ -675,14 +650,14 @@ func _render_inventory_rows() -> void:
 				continue
 		shown += 1
 		var item: Dictionary = it
-		var tile := _make_item_tile(item, "✦", "")
+		var tile := _make_item_tile(item, "bag", "")
 		var worn: Dictionary = worn_eq.get(str(item.get("slot", "")), {}) if typeof(worn_eq.get(str(item.get("slot", "")))) == TYPE_DICTIONARY else {}
 		var usable := kind in ["potion", "scroll", "misc"]
 		var equipable := item.has("slot")
 		tile.tooltip_text = _item_tooltip(item, worn) + ("\n\nDouble-click to %s." % ("equip" if equipable else "use") if equipable or usable else "")
 		tile.set_drag_forwarding(
 			func(_at: Vector2) -> Variant:
-				set_drag_preview(_make_item_tile(item, "✦", ""))
+				set_drag_preview(_make_item_tile(item, "bag", ""))
 				return {"type": "pack", "item": item},
 			func(_at: Vector2, data: Variant) -> bool:
 				return typeof(data) == TYPE_DICTIONARY and data.get("type") == "worn",
@@ -1509,7 +1484,7 @@ func _render_trade() -> void:
 			var price := int(item.get("price", 0)) if mode == "buy" else int(sell_prices.get(str(item.get("name", "")), 0))
 			if mode == "sell" and price <= 0:
 				continue
-			var tile := _make_item_tile(item, "✦", "")
+			var tile := _make_item_tile(item, "bag", "")
 			var badge := Label.new()
 			badge.text = "%d gp" % price
 			badge.add_theme_font_size_override("font_size", 11)
