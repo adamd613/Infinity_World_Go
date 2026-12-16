@@ -1063,6 +1063,13 @@ export interface AbilityEnvironmentResult {
  * Zelda / BG3 environmental reactivity: casts/strikes against map tiles, obstacles,
  * and puzzle interactables (ignite braziers, freeze water, melt ice/pillars, blow barrels, shoot distant levers/bells).
  */
+/** Props a weapon or spell can break. A direct attack aimed at one always breaks it. */
+export const BREAKABLE_PROPS = ['explosive_barrel', 'oil_barrel', 'water_barrel', 'crate', 'barrel', 'frozen_pillar', 'bramble_wall'] as const
+
+export function isBreakableProp(type: string): boolean {
+  return (BREAKABLE_PROPS as readonly string[]).includes(type)
+}
+
 export function resolveAbilityOnEnvironment(
   scene: SceneBlueprint,
   entities: Record<string, Entity> | Entity[],
@@ -1106,7 +1113,8 @@ export function resolveAbilityOnEnvironment(
       remainingObs.push(obs)
       continue
     }
-    if (obs.type === 'explosive_barrel' && (isFire || isSmash || isLightning || isRangedHit)) {
+    const directStrike = ability.kind === 'attack' && obs.x === targetPoint.x && obs.z === targetPoint.z
+    if (obs.type === 'explosive_barrel' && (isFire || isSmash || isLightning || isRangedHit || directStrike)) {
       res.triggered = true
       const dmg = rollDice('3d6', rng).total
       res.blastAreaDamage = { x: obs.x, z: obs.z, radius: 2, amount: dmg, damageType: 'fire' }
@@ -1114,7 +1122,7 @@ export function resolveAbilityOnEnvironment(
       res.messages.push(`💥 Powder barrel at (${obs.x}, ${obs.z}) detonates in a fireball (${dmg} fire damage)!`)
       continue
     }
-    if (obs.type === 'oil_barrel' && (isFire || isSmash || isLightning || isRangedHit)) {
+    if (obs.type === 'oil_barrel' && (isFire || isSmash || isLightning || isRangedHit || directStrike)) {
       res.triggered = true
       const spilled = resolveSurfaceAlchemy(scene, obs.x, obs.z, isFire ? 'fire' : 'oil', 1, entities, rng)
       if (!isFire) {
@@ -1135,7 +1143,7 @@ export function resolveAbilityOnEnvironment(
       }
       continue
     }
-    if (obs.type === 'water_barrel' && (isFire || isSmash || isCold || isLightning || isRangedHit)) {
+    if (obs.type === 'water_barrel' && (isFire || isSmash || isCold || isLightning || isRangedHit || directStrike)) {
       res.triggered = true
       const surfKind: SurfaceType = isCold ? 'ice' : isLightning ? 'electrified_water' : 'water'
       const splash = resolveSurfaceAlchemy(scene, obs.x, obs.z, surfKind, 1, entities, rng)
@@ -1151,7 +1159,7 @@ export function resolveAbilityOnEnvironment(
       }
       continue
     }
-    if ((obs.type === 'crate' || obs.type === 'barrel') && obs.x === targetPoint.x && obs.z === targetPoint.z && (isSmash || isFire || isRangedHit || dmgType === 'slashing')) {
+    if ((obs.type === 'crate' || obs.type === 'barrel') && obs.x === targetPoint.x && obs.z === targetPoint.z && (isSmash || isFire || isRangedHit || dmgType === 'slashing' || directStrike)) {
       res.triggered = true
       const gp = Math.floor(2 + rng() * 5)
       res.lootGold = (res.lootGold ?? 0) + gp
@@ -1164,7 +1172,7 @@ export function resolveAbilityOnEnvironment(
       res.messages.push(`🪵 ${ability.name} smashes the ${obs.type} at (${obs.x}, ${obs.z}) into splinters (+${gp} Gold)!`)
       continue
     }
-    if (obs.type === 'frozen_pillar' && (isFire || isSmash)) {
+    if (obs.type === 'frozen_pillar' && (isFire || isSmash || directStrike)) {
       res.triggered = true
       res.spawnedSurfaces.push({ x: obs.x, z: obs.z, surface: isFire ? 'water' : 'ice', radius: 0 })
       res.messages.push(

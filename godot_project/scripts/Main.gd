@@ -1929,6 +1929,10 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 		if spec.get("target") == "tile" or int(spec.get("radius", 0)) > 0:
 			_cancel_targeting()
 			GameBridge.send_action("ability", {"abilityId": ability, "targetX": cx, "targetZ": cz})
+		elif scene_builder.aiming_single_target() and not _prop_under_cursor(cx, cz).is_empty():
+			var prop := _prop_under_cursor(cx, cz)
+			_cancel_targeting()
+			GameBridge.send_action("ability", {"abilityId": ability, "targetX": int(prop.x), "targetZ": int(prop.z)})
 		else:
 			_show_xp_banner("Choose a character")
 		return
@@ -1941,6 +1945,31 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 	AudioManager.play_sfx("SFX_UiClick")
 	tactical_cam.follow_paused_by_pan = false
 	GameBridge.send_action("move", {"targetX": cx, "targetZ": cz}, false)
+
+
+## The breakable prop the player clicked: the one drawn nearest the cursor on screen, or else the
+## one in the clicked cell. A click on a tall prop lands on the ground behind it, so check the screen.
+func _prop_under_cursor(cx: int, cz: int) -> Dictionary:
+	var mouse := get_viewport().get_mouse_position()
+	var cam := get_viewport().get_camera_3d()
+	var best: Dictionary = {}
+	var best_d := 46.0
+	if cam:
+		for obs in GameBridge.game_state.get("scene", {}).get("obstacles", []):
+			if not str(obs.get("type", "")) in GameBridge.breakable_props:
+				continue
+			var ox := int(obs.get("x", 0))
+			var oz := int(obs.get("z", 0))
+			var wp := Vector3((ox + 0.5) * scene_builder.tile_size, scene_builder.ground_y(ox, oz) + 0.7, (oz + 0.5) * scene_builder.tile_size)
+			if cam.is_position_behind(wp):
+				continue
+			var d := cam.unproject_position(wp).distance_to(mouse)
+			if d < best_d:
+				best_d = d
+				best = obs
+	if best.is_empty():
+		best = scene_builder.breakable_prop_at(cx, cz)
+	return best
 
 
 func _on_entity_clicked(eid: String) -> void:
@@ -2455,6 +2484,33 @@ func _run_autotest_sequence() -> void:
 		tactical_cam.set_follow_target(cam_follow)
 		sneak_hero["conditions"] = saved_conds
 		scene_builder._update_vision_cones(GameBridge.game_state)
+
+	# Destructible props: markers while aiming an attack, and what breaking looks like.
+	var prop_hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	if not prop_hero.is_empty():
+		var saved_action := GameBridge.pending_action
+		var saved_ab := GameBridge.pending_ability_id
+		GameBridge.pending_action = "ability"
+		for ab_id: String in GameBridge.abilities.keys():
+			if str(GameBridge.abilities[ab_id].get("kind", "")) == "attack" and int(GameBridge.abilities[ab_id].get("radius", 0)) <= 0:
+				GameBridge.pending_ability_id = ab_id
+				break
+		await get_tree().process_frame
+		var aiming := scene_builder.aiming_single_target()
+		var markers := scene_builder.prop_marker_container.get_child_count() if is_instance_valid(scene_builder.prop_marker_container) else 0
+		GameBridge.pending_action = saved_action
+		GameBridge.pending_ability_id = saved_ab
+		var hx := int(prop_hero.get("x", 0))
+		var hz := int(prop_hero.get("z", 0))
+		var ts := scene_builder.tile_size
+		tactical_cam.snap_world_point(Vector3((hx + 0.5) * ts, 0, (hz + 0.5) * ts))
+		await get_tree().create_timer(0.3).timeout
+		scene_builder.vfx_manager.spawn_prop_break(Vector3((hx + 2.5) * ts, scene_builder.ground_y(hx + 2, hz), (hz + 0.5) * ts), "explosive_barrel")
+		scene_builder.vfx_manager.spawn_prop_break(Vector3((hx - 1.5) * ts, scene_builder.ground_y(hx - 2, hz + 1), (hz + 1.5) * ts), "crate")
+		await get_tree().create_timer(0.16).timeout
+		await _capture_shot("autotest_02e_prop_break.png")
+		print("[IWAutoTest] PROPS Aiming=%s Markers=%d" % [aiming, markers])
+		await get_tree().create_timer(1.2).timeout
 
 	var anim_report := _check_all_animations()
 	print("[IWAutoTest] ANIMCHECK Models=%d Clips=%d Problems=%d %s" % [anim_report.models, anim_report.clips, anim_report.problems.size(), "; ".join(anim_report.problems.slice(0, 12))])

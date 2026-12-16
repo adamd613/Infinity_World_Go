@@ -1,4 +1,5 @@
 import { claudeJSON } from './ai/claude.js'
+import { BREAKABLE_PROPS } from '../shared/puzzles.js'
 import { SIGHT_BLOCKERS } from '../shared/grid.js'
 import { ensureFacings } from '../shared/stealth.js'
 import express from 'express'
@@ -48,6 +49,7 @@ app.get(['/api/health', '/health'], (_req, res) => {
     abilities: ABILITIES,
     difficultTerrain: DIFFICULT_TERRAIN,
     sightBlockers: SIGHT_BLOCKERS,
+    breakableProps: BREAKABLE_PROPS,
     providers: getAvailableProviders(),
     defaultProvider: getDefaultProvider(),
     tts: getTtsEngineInfo(),

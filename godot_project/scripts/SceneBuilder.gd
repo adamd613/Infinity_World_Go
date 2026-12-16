@@ -9,6 +9,9 @@ signal focus_requested(world_pos: Vector3)
 
 var unit_scene_container: Node3D
 var vision_container: Node3D
+var prop_marker_container: Node3D
+## Obstacles as of the last static rebuild, to spot props that were just destroyed.
+var last_obstacles: Array = []
 ## Cells that block line of sight (mirrors SIGHT_BLOCKERS in shared/grid.ts).
 var sight_cells: Dictionary = {}
 ## Mirrors shared/stealth.ts: what enemies see of a hidden hero.
@@ -240,6 +243,14 @@ func _cache_prop_kits() -> void:
 
 func _process(_delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
+	if is_instance_valid(prop_marker_container):
+		var show := aiming_single_target()
+		if prop_marker_container.visible != show:
+			prop_marker_container.visible = show
+		if show:
+			var pulse := 0.55 + 0.35 * sin(t * 5.0)
+			for m in prop_marker_container.get_children():
+				((m as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = pulse
 	for item in dynamic_torch_lights:
 		var l: OmniLight3D = item.get("light")
 		if is_instance_valid(l):
@@ -354,6 +365,9 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 		units_by_id.clear()
 	if changed_scene or static_signature != signature:
 		static_signature = signature
+		if not changed_scene:
+			_play_prop_breaks(last_obstacles, scene.get("obstacles", []))
+		last_obstacles = (scene.get("obstacles", []) as Array).duplicate(true) if typeof(scene.get("obstacles")) == TYPE_ARRAY else []
 		_rebuild_static_world(scene)
 
 	_rebuild_surfaces(scene)
@@ -434,6 +448,14 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 
 	# Obstacles
 	var obstacles: Variant = scene.get("obstacles", [])
+	prop_marker_container = Node3D.new()
+	prop_marker_container.name = "BreakableMarkers"
+	prop_marker_container.visible = false
+	static_scene_container.add_child(prop_marker_container)
+	if typeof(obstacles) == TYPE_ARRAY:
+		for obs in obstacles:
+			if str(obs.get("type", "")) in GameBridge.breakable_props:
+				_add_prop_marker(int(obs.get("x", 0)), int(obs.get("z", 0)))
 	if typeof(obstacles) == TYPE_ARRAY:
 		for obs in obstacles:
 			if typeof(obs) != TYPE_DICTIONARY:
@@ -987,6 +1009,59 @@ func _sight_reach(origin: Vector2, deg: float, max_cells: float) -> float:
 		if cell != start_cell and sight_cells.has(cell):
 			return maxf(0.0, travelled - 0.2)
 	return max_cells
+
+
+## True while the player is choosing a target for a single-target attack, when props can be struck.
+func aiming_single_target() -> bool:
+	if GameBridge.pending_action != "ability":
+		return false
+	var spec: Dictionary = GameBridge.abilities.get(GameBridge.pending_ability_id, {})
+	return spec.get("target") != "tile" and int(spec.get("radius", 0)) <= 0 and str(spec.get("kind", "")) in ["attack", "save"]
+
+
+func breakable_prop_at(cx: int, cz: int) -> Dictionary:
+	for obs in GameBridge.game_state.get("scene", {}).get("obstacles", []):
+		if str(obs.get("type", "")) in GameBridge.breakable_props and int(obs.get("x", -1)) == cx and int(obs.get("z", -1)) == cz:
+			return obs
+	return {}
+
+
+func _add_prop_marker(cx: int, cz: int) -> void:
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = tile_size * 0.36
+	tm.outer_radius = tile_size * 0.44
+	tm.rings = 32
+	ring.mesh = tm
+	ring.scale = Vector3(1, 0.06, 1)
+	ring.position = Vector3((cx + 0.5) * tile_size, ground_y(cx, cz) + 0.05, (cz + 0.5) * tile_size)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.45, 0.25, 0.8)
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	prop_marker_container.add_child(ring)
+
+
+## Splinters, sparks or a fireball where a breakable prop was just destroyed.
+func _play_prop_breaks(before: Array, after: Variant) -> void:
+	if vfx_manager == null or typeof(after) != TYPE_ARRAY:
+		return
+	var remaining := {}
+	for o in after:
+		remaining["%s|%d|%d" % [o.get("type", ""), int(o.get("x", 0)), int(o.get("z", 0))]] = true
+	var biggest := 0.0
+	for o in before:
+		var kind := str(o.get("type", ""))
+		var cx := int(o.get("x", 0))
+		var cz := int(o.get("z", 0))
+		if kind in GameBridge.breakable_props and not remaining.has("%s|%d|%d" % [kind, cx, cz]):
+			var wp := Vector3((cx + 0.5) * tile_size, ground_y(cx, cz), (cz + 0.5) * tile_size)
+			vfx_manager.spawn_prop_break(wp, kind)
+			biggest = maxf(biggest, 0.7 if kind == "explosive_barrel" else (0.45 if kind == "oil_barrel" else 0.2))
+	if biggest > 0.0:
+		camera_shake_requested.emit(biggest)
 
 
 func _vision_mesh(facing_deg: float, origin: Vector2) -> ArrayMesh:

@@ -89,6 +89,7 @@ import {
   fireSiegeBallista,
   interactPuzzleNode,
   resolveAbilityOnEnvironment,
+  isBreakableProp,
   resolveStepTriggers,
 } from '../shared/puzzles.js'
 import {
@@ -1519,6 +1520,23 @@ function executeAbilityAction(
   // Resolve target entity
   let target: Entity | undefined = targetId ? state.entities[targetId] : undefined
   const aimingAtGround = targetX !== undefined && targetZ !== undefined
+  // A single-target attack aimed at a barrel, crate or similar prop strikes the prop.
+  const aimedProp =
+    aimingAtGround && !target && (ab.kind === 'attack' || ab.kind === 'save')
+      ? state.scene?.obstacles.find((o) => isBreakableProp(o.type) && o.x === targetX && o.z === targetZ)
+      : undefined
+  if (aimedProp) {
+    target = {
+      ...actor,
+      id: '__prop__',
+      name: `the ${aimedProp.type.replace(/_/g, ' ')}`,
+      faction: 'enemy',
+      disposition: 'hostile',
+      conditions: [],
+      x: aimedProp.x,
+      z: aimedProp.z,
+    }
+  }
   if (aimingAtGround && !target && (!ab.radius || ab.radius <= 0)) {
     pushSystemLog(state, events, 'Choose a character for ' + ab.name + '.')
     return
@@ -1624,6 +1642,26 @@ function executeAbilityAction(
   addSfx(events, ab.kind === 'heal' ? 'SFX_HealChime' : isSpellOrHeal ? 'SFX_SpellCast' : 'SFX_SwordSwing')
 
   const wasInCombat = state.combat.active
+  if (target.id === '__prop__') {
+    // Striking a prop: no attack roll against a creature; the environment reacts.
+    if (state.scene && (ab.range || 1) > 1 && !lineOfSight(buildGrid(state.scene), actor, target)) {
+      events.floatingTexts.push({ x: target.x, z: target.z, text: 'BLOCKED!', color: '#ef4444' })
+      pushSystemLog(state, events, `No clear shot at ${target.name}.`)
+      return
+    }
+    runEnvironmentalAbility(state, actor, ab, { x: target.x, z: target.z }, events)
+    if (ab.uses) {
+      if (!actor.abilityUses) actor.abilityUses = initialUses(actor.abilities || [])
+      actor.abilityUses[ab.id] = Math.max(0, (actor.abilityUses[ab.id] ?? ab.uses) - 1)
+    }
+    if (wasInCombat && state.combat.active) {
+      const res = ensureCombatantResource(state, actor)
+      consumeCombatResource(res, ab.cost)
+      syncTopLevelCombatResources(state, actor.id)
+    }
+    processSlainEnemies(state, actor, Object.values(state.entities), events)
+    return
+  }
   const aoeTargets = gatherAoETargets(state, actor, ab, target)
   const outcome = resolveAbility(actor, ab, aoeTargets, {
     others: Object.values(state.entities),
