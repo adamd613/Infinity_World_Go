@@ -32,6 +32,9 @@ export async function askDM(
     provider?: AIProviderId
     geminiModel?: string
     openaiModel?: string
+    claudeModel?: string
+    /** Try the other providers (with keys) when the chosen one fails. */
+    failover?: boolean
     maxTokens?: number
     temperature?: number
   },
@@ -43,7 +46,7 @@ export async function askDM(
     claude: userKeys?.claudeKey || process.env.ANTHROPIC_API_KEY,
   }
   const chosen = userKeys?.provider || req.provider
-  const order: AIProviderId[] = chosen ? [chosen] : [getDefaultProvider(), 'gemini', 'openai', 'claude']
+  const order: AIProviderId[] = chosen && !userKeys?.failover ? [chosen] : [chosen || getDefaultProvider(), 'gemini', 'openai', 'claude']
   let failed = false
   let busy = true
   for (const provider of new Set(order)) {
@@ -51,7 +54,7 @@ export async function askDM(
     if (!key) continue
     try {
       const tier = dmTurnTier(req)
-      if (provider === 'claude') return await askClaudeDM(req, key, tier)
+      if (provider === 'claude') return await askClaudeDM(req, key, tier, {model: userKeys?.claudeModel, temperature: userKeys?.temperature})
       const opts = {model:provider === 'gemini' ? userKeys?.geminiModel : openaiTierModel(tier, userKeys?.openaiModel),
         candidates: provider === 'gemini' ? geminiTierCandidates(tier, userKeys?.geminiModel) : undefined,
         temperature:userKeys?.temperature, maxTokens:userKeys?.maxTokens}

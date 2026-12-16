@@ -372,6 +372,8 @@ async function handleDmChat(req: express.Request, res: express.Response, stream:
     const userProvider = ((req.headers['x-ai-provider'] as string) || dmReq.provider) as any
     const geminiModel = (req.headers['x-gemini-model'] as string) || (dmReq as any).geminiModel
     const openaiModel = (req.headers['x-openai-model'] as string) || (dmReq as any).openaiModel
+    const claudeModel = (req.headers['x-claude-model'] as string) || undefined
+    const failover = req.headers['x-ai-failover'] === '1'
     const maxTokens = req.headers['x-max-tokens'] ? parseInt(req.headers['x-max-tokens'] as string, 10) : undefined
     const temperature = req.headers['x-temperature'] ? parseFloat(req.headers['x-temperature'] as string) : undefined
 
@@ -382,6 +384,8 @@ async function handleDmChat(req: express.Request, res: express.Response, stream:
       provider: userProvider,
       geminiModel,
       openaiModel,
+      claudeModel,
+      failover,
       maxTokens,
       temperature,
     }, sse ? {

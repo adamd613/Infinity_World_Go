@@ -16,10 +16,15 @@ run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://assets/ui/infinity_world_crest.png"
 
+[audio]
+
+general/text_to_speech=true
+
 [autoload]
 
 AudioManager="*res://scripts/AudioManager.gd"
 GameBridge="*res://scripts/GameBridge.gd"
+Prefs="*res://scripts/Prefs.gd"
 
 [display]
 

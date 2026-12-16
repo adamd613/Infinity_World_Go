@@ -325,7 +325,8 @@ func start_custom_campaign(spec: Dictionary) -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		var scene_dict: Dictionary = game_state.get("scene", {})
 		AudioManager.play_music_for_context(str(scene_dict.get("theme", "crypt")))
-		_speak_latest_dm_log(game_state)
+		if bool(Prefs.get_v("auto_read_dm")):
+			_speak_latest_dm_log(game_state)
 		_autosave()
 	)
 
@@ -376,6 +377,19 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 	var clean_msg := message.strip_edges()
 	if clean_msg.is_empty():
 		return
+	# Settings > AI: requests a minute, daily cap, and a short cooldown between requests.
+	var blocked := Prefs.ai_block_reason()
+	if not blocked.is_empty():
+		dm_failed.emit(blocked, clean_msg, kind)
+		return
+	var wait := Prefs.ai_cooldown_left()
+	if wait > 0.0:
+		_set_busy(true)
+		status_changed.emit("Pacing AI requests...")
+		await get_tree().create_timer(wait).timeout
+		_set_busy(false)
+	Prefs.note_ai_request()
+	var sent_at := Time.get_ticks_msec()
 	var payload := {
 		"state": game_state if not game_state.is_empty() else {},
 		"message": clean_msg,
@@ -392,6 +406,8 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 			return
 		dm_reply_pending = false
 		_set_busy(false)
+		Prefs.note_ai_result(ok and not data.is_empty() and not data.get("error"), str(data.get("provider", dm_provider)),
+			Time.get_ticks_msec() - sent_at, clean_msg.length() + 6000, str(data.get("narration", "")).length())
 		if not ok or data.is_empty():
 			dm_failed.emit("The Dungeon Master could not be reached (HTTP %d). Your action is safe." % code, clean_msg, kind)
 			return
@@ -450,6 +466,9 @@ func request_tts(text: String, speaker: Dictionary = {}) -> void:
 		return
 	var clean := text.strip_edges()
 	if clean.is_empty():
+		return
+	if str(Prefs.get_v("tts_engine")) == "system":
+		_speak_system(clean)
 		return
 	if clean.length() > 420:
 		clean = clean.substr(0, 420)
@@ -778,9 +797,9 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if not nar.is_empty():
 		if not opening:
 			narration_received.emit(nar)
-		if speak_narration:
+		if speak_narration and bool(Prefs.get_v("auto_read_dm")):
 			request_tts(nar, tts_speaker_for(last_presentation))
-	elif opening and speak_narration:
+	elif opening and speak_narration and bool(Prefs.get_v("auto_read_dm")):
 		_speak_latest_dm_log(game_state)
 
 	var follow_prompt := str(data.get("dmFollowUpPrompt", "")).strip_edges()
@@ -795,18 +814,48 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 
 func _sync_music() -> void:
+	AudioManager.play_music_for_context(current_music_context())
+
+
+## Which music the game state calls for: camp, a fight (boss or not), or the scene's theme.
+func current_music_context() -> String:
+	if game_state.is_empty():
+		return "main"
 	var scene_dict: Dictionary = game_state.get("scene", {})
 	if bool(scene_dict.get("isCamp", false)):
-		AudioManager.play_music_for_context("camp")
-	elif bool(game_state.get("combat", {}).get("active", false)):
-		var boss := false
+		return "camp"
+	if bool(game_state.get("combat", {}).get("active", false)):
 		for entity in game_state.get("entities", {}).values():
 			if entity.get("isBoss", false) and int(entity.get("hp", 0)) > 0:
-				boss = true
-				break
-		AudioManager.play_music_for_context("boss" if boss else "combat")
-	else:
-		AudioManager.play_music_for_context(str(scene_dict.get("theme", "crypt")))
+				return "boss"
+		return "combat"
+	return str(scene_dict.get("theme", "crypt"))
+
+
+## The operating system's own text-to-speech (Settings > Voice > Engine: System).
+func _speak_system(text: String) -> void:
+	var voice := str(Prefs.get_v("system_voice"))
+	var voices := DisplayServer.tts_get_voices_for_language(str(Prefs.get_v("voice_language")))
+	if voice.is_empty() or not voice in voices:
+		voice = _persona_system_voice(voices)
+	if voice.is_empty():
+		return
+	DisplayServer.tts_stop()
+	DisplayServer.tts_speak(text.replace("*", ""), voice, int(AudioManager.voice_volume * 100.0),
+		clampf(float(Prefs.get_v("voice_pitch")), 0.5, 1.5) * 1.0, clampf(float(Prefs.get_v("voice_rate")), 0.6, 1.6))
+
+
+## A system voice whose name matches the persona (the original's keyword match), else the first.
+func _persona_system_voice(ids: PackedStringArray) -> String:
+	if ids.is_empty():
+		return ""
+	var words: Array = Prefs.PERSONAS.get(str(Prefs.get_v("voice_persona")), {}).get("words", [])
+	for info: Dictionary in DisplayServer.tts_get_voices():
+		var nm := str(info.get("name", "")).to_lower()
+		for w: String in words:
+			if w in nm and str(info.get("id", "")) in ids:
+				return str(info.get("id", ""))
+	return ids[0]
 
 
 func _sync_active_entity(data: Dictionary) -> void:
@@ -854,6 +903,22 @@ func _build_headers(path: String) -> PackedStringArray:
 		h.append("x-ai-provider: " + dm_provider)
 		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
 			h.append("x-" + dm_provider + "-api-key: " + selected_key())
+	if path in ["/api/dm", "/api/dm-stream"]:
+		# Settings > AI: model choices, reply length, creativity, and failover to other providers.
+		for prov: String in PROVIDERS:
+			var m := str(Prefs.get_v(prov + "_model")).strip_edges()
+			if not m.is_empty() and RegEx.create_from_string("^[A-Za-z0-9._:-]{1,80}$").search(m):
+				h.append("x-%s-model: %s" % [prov, m])
+		if int(Prefs.get_v("ai_max_tokens")) > 0:
+			h.append("x-max-tokens: %d" % int(Prefs.get_v("ai_max_tokens")))
+		if not is_equal_approx(float(Prefs.get_v("ai_temperature")), float(Prefs.DEFAULTS.ai_temperature)):
+			h.append("x-temperature: %.2f" % float(Prefs.get_v("ai_temperature")))
+		if bool(Prefs.get_v("ai_failover")):
+			h.append("x-ai-failover: 1")
+			for prov: String in PROVIDERS:
+				var k := str({"gemini": gemini_api_key, "openai": openai_api_key, "claude": claude_api_key}[prov])
+				if prov != dm_provider and not k.is_empty():
+					h.append("x-%s-api-key: %s" % [prov, k])
 	return h
 
 

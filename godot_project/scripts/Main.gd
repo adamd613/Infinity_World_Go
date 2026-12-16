@@ -389,7 +389,7 @@ func _ready() -> void:
 	GameBridge.combat_line_received.connect(func(txt: String) -> void:
 		_append_log("combat", txt)
 		# With the Chronicle closed, every line still reaches the screen as a subtitle.
-		if dm_collapsed and game_hud.visible and dialogue_stage:
+		if dm_collapsed and game_hud.visible and dialogue_stage and bool(Prefs.get_v("show_combat_log")):
 			_place_dialogue_stage()
 			dialogue_stage.show_line(txt)
 	)
@@ -2804,6 +2804,33 @@ func _run_autotest_sequence() -> void:
 	modals_overlay.open_mode("settings")
 	await get_tree().create_timer(0.35).timeout
 	await _capture_shot("autotest_07_settings_modal.png")
+	# Every settings page renders, and the new options take effect in the scene.
+	for tab: Array in modals_overlay.SETTINGS_TABS:
+		modals_overlay.current_settings_tab = tab[0]
+		modals_overlay.refresh()
+		await get_tree().create_timer(0.25).timeout
+		await _capture_shot("autotest_07%s_settings.png" % tab[0])
+	modals_overlay.current_settings_tab = "ai"
+	Prefs.apply_tier("performance")
+	Prefs.set_v("show_grid", true)
+	await get_tree().create_timer(0.3).timeout
+	var grid_node := scene_builder.get_node_or_null("TileGrid") as MeshInstance3D
+	var amb_on := false
+	for pl in Prefs.ambience.find_children("*", "AudioStreamPlayer", false, false):
+		amb_on = amb_on or (pl as AudioStreamPlayer).playing
+	print("[IWAutoTest] SETTINGS Tabs=%d Scale=%.2f AA=%d Grid=%s Ambience=%s Buses=%d Tier=%s" % [modals_overlay.SETTINGS_TABS.size(),
+		get_viewport().scaling_3d_scale, get_viewport().screen_space_aa, grid_node != null and grid_node.visible and grid_node.mesh != null,
+		amb_on, AudioServer.bus_count, Prefs.get_v("gfx_tier")])
+	if not is_equal_approx(get_viewport().scaling_3d_scale, 0.7) or grid_node == null or not amb_on:
+		push_error("Settings did not apply")
+		get_tree().quit(1)
+		return
+	modals_overlay.close()
+	await get_tree().create_timer(0.3).timeout
+	await _capture_shot("autotest_07z_performance_grid.png")
+	Prefs.apply_tier("high")
+	Prefs.set_v("show_grid", false)
+	modals_overlay.open_mode("settings")
 
 	modals_overlay.visible = false
 	d20_overlay.show_roll({"actorName": "Brannoc Ironvow", "label": "Perception", "dice": [17], "modifier": 3, "total": 20, "dc": 14, "success": true}, true)

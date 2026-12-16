@@ -1180,235 +1180,470 @@ func _render_api_guide() -> void:
 	content_box.add_child(hint)
 
 
+const SETTINGS_TABS := [
+	["ai", "Dungeon Master"], ["usage", "AI Limits"], ["audio", "Audio"], ["voice", "Voice"],
+	["graphics", "Graphics"], ["access", "Interface"],
+]
+const AI_MODELS := {
+	"gemini": [["", "Automatic (by turn)"], ["gemini-3-flash", "Gemini 3 Flash"], ["gemini-3-pro", "Gemini 3 Pro"], ["gemini-2.5-flash", "Gemini 2.5 Flash"]],
+	"openai": [["", "Automatic (by turn)"], ["gpt-5-mini", "GPT-5 mini"], ["gpt-5", "GPT-5"], ["gpt-5-nano", "GPT-5 nano"]],
+	"claude": [["", "Automatic (by turn)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
+}
+
+
 func _render_settings() -> void:
 	title_lbl.text = "SETTINGS"
 	tab_bar.visible = true
-	for t in [["ai", "AI & API Key"], ["audio", "Audio & Voice"], ["graphics", "Graphics & World"], ["access", "Accessibility"]]:
+	for t: Array in SETTINGS_TABS:
 		var tk: String = t[0]
 		_add_tab_button(tk, t[1], current_settings_tab == tk, func() -> void:
 			current_settings_tab = tk
 			refresh()
 		)
-
 	match current_settings_tab:
 		"ai":
-			var status_c := _make_card_box(Color(0.24, 0.80, 0.48, 0.70) if GameBridge.server_online else Color(0.90, 0.32, 0.32, 0.70))
-			var st_lbl := Label.new()
-			st_lbl.text = "● Local game server connected" if GameBridge.server_online else "● Reopen the game using the launcher to connect."
-			status_c.add_child(st_lbl)
-			content_box.add_child(status_c)
-
-			var guide_c := _make_card_box(UIStyle.GOLD_BORDER)
-			var gv := VBoxContainer.new()
-			gv.add_theme_constant_override("separation", 8)
-			guide_c.add_child(gv)
-
-			var gtitle := Label.new()
-			gtitle.text = "Dungeon Master"
-			UIStyle.apply_cinzel_heading(gtitle, 14, UIStyle.GOLD_LIGHT)
-			gv.add_child(gtitle)
-			var steps := Label.new()
-			steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			steps.text = "Select your narrator and enter their API key. API usage is billed separately from chat subscriptions. Leave Remember off to keep keys in memory for this session. Turning it off and saving removes stored keys."
-			gv.add_child(steps)
-			var provider_picker := OptionButton.new()
-			var names := ["Google Gemini", "OpenAI (ChatGPT)", "Anthropic Claude"]
-			for provider_name in names:
-				provider_picker.add_item(provider_name)
-			provider_picker.select(GameBridge.PROVIDERS.find(GameBridge.dm_provider))
-			gv.add_child(provider_picker)
-			var fields: Array[LineEdit] = []
-			var saved_keys := [GameBridge.gemini_api_key, GameBridge.openai_api_key, GameBridge.claude_api_key]
-			for i in range(names.size()):
-				var row := HBoxContainer.new()
-				gv.add_child(row)
-				var caption := Label.new()
-				caption.custom_minimum_size.x = 175
-				caption.text = names[i]
-				row.add_child(caption)
-				var field := LineEdit.new()
-				field.placeholder_text = "Paste API key"
-				field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				field.secret = true
-				field.text = saved_keys[i]
-				row.add_child(field)
-				fields.append(field)
-			var remember := CheckBox.new()
-			remember.text = "Remember keys on this device (local plain text)"
-			remember.button_pressed = GameBridge.remember_keys
-			gv.add_child(remember)
-			var save_k := Button.new()
-			save_k.text = "Save Dungeon Master settings"
-			UIStyle.style_button_primary_crimson(save_k)
-			save_k.pressed.connect(func() -> void:
-				var saved := GameBridge.save_provider_keys(GameBridge.PROVIDERS[provider_picker.selected], fields[0].text, fields[1].text, fields[2].text, remember.button_pressed)
-				if saved:
-					show_toast(("Saved locally · " if remember.button_pressed else "Session only · ") + str(names[provider_picker.selected]))
-				else:
-					show_toast("Could not update the local settings file. Previous saved keys may remain.", true)
-			)
-			gv.add_child(save_k)
-			content_box.add_child(guide_c)
-
+			_render_settings_dm()
+		"usage":
+			_render_settings_usage()
 		"audio":
-			var ac := _make_card_box(UIStyle.GOLD_BORDER)
-			var av := VBoxContainer.new()
-			av.add_theme_constant_override("separation", 10)
-			ac.add_child(av)
-
-			var toggle_row := HBoxContainer.new()
-			toggle_row.add_theme_constant_override("separation", 10)
-			var mus_btn := Button.new()
-			mus_btn.text = "Music: ON" if AudioManager.music_enabled else "Music: OFF"
-			mus_btn.pressed.connect(func() -> void:
-				AudioManager.set_music_enabled(not AudioManager.music_enabled)
-				GameBridge.save_config()
-				refresh()
-			)
-			toggle_row.add_child(mus_btn)
-
-			var vox_btn := Button.new()
-			vox_btn.text = "Neural Voice: ON" if AudioManager.voice_enabled else "Neural Voice: OFF"
-			vox_btn.pressed.connect(func() -> void:
-				AudioManager.set_voice_enabled(not AudioManager.voice_enabled)
-				GameBridge.save_config()
-				refresh()
-			)
-			toggle_row.add_child(vox_btn)
-
-			var test_v := Button.new()
-			test_v.text = "♪ Test Narrator Voice"
-			UIStyle.style_button_gold(test_v)
-			test_v.pressed.connect(func() -> void:
-				GameBridge.request_tts("A chill draft whispers across the crypt stones. Adventure awaits.")
-			)
-			toggle_row.add_child(test_v)
-			av.add_child(toggle_row)
-
-			for sspec in [
-				["Music Volume", AudioManager.music_volume, "music"],
-				["SFX Volume", AudioManager.sfx_volume, "sfx"],
-				["Narrator Voice Volume", AudioManager.voice_volume, "voice"],
-			]:
-				var srow := HBoxContainer.new()
-				var sl := Label.new()
-				sl.text = sspec[0]
-				sl.custom_minimum_size = Vector2(180, 0)
-				srow.add_child(sl)
-				var slider := HSlider.new()
-				slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				slider.min_value = 0.0
-				slider.max_value = 1.0
-				slider.step = 0.05
-				slider.value = float(sspec[1])
-				var which: String = sspec[2]
-				slider.value_changed.connect(func(nv: float) -> void:
-					AudioManager.set_volumes(
-						nv if which == "music" else AudioManager.music_volume,
-						nv if which == "sfx" else AudioManager.sfx_volume,
-						nv if which == "voice" else AudioManager.voice_volume
-					)
-					GameBridge.save_config()
-				)
-				srow.add_child(slider)
-				av.add_child(srow)
-
-			var persona_row := HBoxContainer.new()
-			var pl := Label.new()
-			pl.text = "Narrator Persona"
-			pl.custom_minimum_size = Vector2(180, 0)
-			persona_row.add_child(pl)
-			var opt := OptionButton.new()
-			var voices := ["onyx", "fable", "echo", "nova", "alloy", "shimmer"]
-			for i in range(voices.size()):
-				opt.add_item(voices[i].capitalize())
-				if voices[i] == GameBridge.selected_tts_voice:
-					opt.select(i)
-			opt.item_selected.connect(func(idx: int) -> void:
-				GameBridge.selected_tts_voice = voices[idx]
-				GameBridge.save_config()
-			)
-			persona_row.add_child(opt)
-			av.add_child(persona_row)
-			content_box.add_child(ac)
-
+			_render_settings_audio()
+		"voice":
+			_render_settings_voice()
 		"graphics":
-			var gc := _make_card_box(UIStyle.GOLD_BORDER)
-			var gv := VBoxContainer.new()
-			gv.add_theme_constant_override("separation", 8)
-			gc.add_child(gv)
-
-			for gspec in [
-				["Atmospheric Glow & Bloom", GameBridge.graphics_bloom, "bloom"],
-				["Volumetric Crypt Fog", GameBridge.graphics_fog, "fog"],
-				["Real-Time Directional Shadows", GameBridge.graphics_shadows, "shadows"],
-			]:
-				var cb := CheckButton.new()
-				cb.text = gspec[0]
-				cb.button_pressed = bool(gspec[1])
-				var gk: String = gspec[2]
-				cb.toggled.connect(func(on: bool) -> void:
-					if gk == "bloom":
-						GameBridge.graphics_bloom = on
-					elif gk == "fog":
-						GameBridge.graphics_fog = on
-					elif gk == "shadows":
-						GameBridge.graphics_shadows = on
-					GameBridge.save_config()
-					graphics_changed.emit(GameBridge.graphics_bloom, GameBridge.graphics_fog, GameBridge.graphics_shadows)
-				)
-				gv.add_child(cb)
-			content_box.add_child(gc)
+			_render_settings_graphics()
 		"access":
 			_render_accessibility()
+		_:
+			current_settings_tab = "ai"
+			_render_settings_dm()
+
+
+# --- Building blocks ---------------------------------------------------------------------
+
+## A titled card; settings rows go in the returned box.
+func _settings_card(title: String, blurb: String = "") -> VBoxContainer:
+	var card := _make_card_box(UIStyle.GOLD_BORDER)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	card.add_child(v)
+	var h := Label.new()
+	h.text = title
+	UIStyle.apply_cinzel_heading(h, 14, UIStyle.GOLD_LIGHT)
+	v.add_child(h)
+	if not blurb.is_empty():
+		var b := Label.new()
+		b.text = blurb
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+		v.add_child(b)
+	content_box.add_child(card)
+	return v
+
+
+## One row: name and a muted hint on the left, the control on the right.
+func _settings_row(parent: Control, label_txt: String, hint: String, ctrl: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 0)
+	var l := Label.new()
+	l.text = label_txt
+	left.add_child(l)
+	if not hint.is_empty():
+		var hl := Label.new()
+		hl.text = hint
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+		left.add_child(hl)
+	row.add_child(left)
+	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ctrl)
+	parent.add_child(row)
+
+
+func _set_toggle(parent: Control, label_txt: String, hint: String, on: bool, setter: Callable) -> CheckButton:
+	var cb := CheckButton.new()
+	cb.button_pressed = on
+	cb.toggled.connect(setter)
+	_settings_row(parent, label_txt, hint, cb)
+	return cb
+
+
+func _set_choice(parent: Control, label_txt: String, hint: String, choices: Array, current: Variant, setter: Callable) -> OptionButton:
+	var opt := OptionButton.new()
+	opt.custom_minimum_size.x = 230
+	var picked := -1
+	for i in choices.size():
+		opt.add_item(str(choices[i][1]), i)
+		var c: Variant = choices[i][0]
+		if typeof(c) in [TYPE_INT, TYPE_FLOAT] and typeof(current) in [TYPE_INT, TYPE_FLOAT]:
+			if is_equal_approx(float(c), float(current)):
+				picked = i
+		elif typeof(c) == typeof(current) and c == current:
+			picked = i
+	if picked < 0 and current is String and not str(current).is_empty():
+		opt.add_item("Custom: " + str(current), choices.size())
+		picked = choices.size()
+	opt.select(maxi(picked, 0))
+	opt.item_selected.connect(func(idx: int) -> void:
+		if idx < choices.size():
+			setter.call(choices[idx][0])
+	)
+	_settings_row(parent, label_txt, hint, opt)
+	return opt
+
+
+func _set_slider(parent: Control, label_txt: String, hint: String, lo: float, hi: float, step: float, cur: float, fmt: Callable, setter: Callable) -> HSlider:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	var s := HSlider.new()
+	s.custom_minimum_size = Vector2(200, 20)
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = cur
+	var val := Label.new()
+	val.custom_minimum_size.x = 56
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.text = fmt.call(cur)
+	val.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	s.value_changed.connect(func(nv: float) -> void:
+		val.text = fmt.call(nv)
+		setter.call(nv)
+	)
+	box.add_child(s)
+	box.add_child(val)
+	_settings_row(parent, label_txt, hint, box)
+	return s
+
+
+func _pref_toggle(parent: Control, label_txt: String, hint: String, key: String) -> CheckButton:
+	return _set_toggle(parent, label_txt, hint, bool(Prefs.get_v(key)), func(on: bool) -> void: Prefs.set_v(key, on))
+
+
+func _pref_choice(parent: Control, label_txt: String, hint: String, key: String, choices: Array, rerender := false) -> OptionButton:
+	return _set_choice(parent, label_txt, hint, choices, Prefs.get_v(key), func(v: Variant) -> void:
+		Prefs.set_v(key, v)
+		if rerender:
+			refresh.call_deferred()
+	)
+
+
+func _pref_slider(parent: Control, label_txt: String, hint: String, key: String, lo: float, hi: float, step: float, fmt: Callable) -> HSlider:
+	var is_int := typeof(Prefs.DEFAULTS[key]) == TYPE_INT
+	return _set_slider(parent, label_txt, hint, lo, hi, step, float(Prefs.get_v(key)), fmt, func(v: float) -> void:
+		Prefs.set_v(key, int(round(v)) if is_int else v)
+	)
+
+
+static func _pct(v: float) -> String:
+	return "%d%%" % roundi(v * 100.0)
+
+
+func _reset_button(keys: Array, extra: Callable = Callable()) -> void:
+	var b := Button.new()
+	b.text = "Reset this page to defaults"
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	b.pressed.connect(func() -> void:
+		Prefs.reset_section(keys)
+		if extra.is_valid():
+			extra.call()
+		show_toast("Defaults restored")
+		refresh()
+	)
+	content_box.add_child(b)
+
+
+func _emit_graphics() -> void:
+	GameBridge.save_config()
+	graphics_changed.emit(GameBridge.graphics_bloom, GameBridge.graphics_fog, GameBridge.graphics_shadows)
+	Prefs.graphics.queue_apply()
+
+
+# --- Pages -------------------------------------------------------------------------------
+
+func _render_settings_dm() -> void:
+	var status_c := _make_card_box(Color(0.24, 0.80, 0.48, 0.70) if GameBridge.server_online else Color(0.90, 0.32, 0.32, 0.70))
+	var st_lbl := Label.new()
+	st_lbl.text = "● Local game server connected" if GameBridge.server_online else "● Reopen the game using the launcher to connect."
+	status_c.add_child(st_lbl)
+	content_box.add_child(status_c)
+
+	var gv := _settings_card("Dungeon Master", "Select your narrator and enter their API key. API usage is billed separately from chat subscriptions. Leave Remember off to keep keys in memory for this session. Turning it off and saving removes stored keys.")
+	var provider_picker := OptionButton.new()
+	var names := ["Google Gemini", "OpenAI (ChatGPT)", "Anthropic Claude"]
+	for provider_name in names:
+		provider_picker.add_item(provider_name)
+	provider_picker.select(GameBridge.PROVIDERS.find(GameBridge.dm_provider))
+	_settings_row(gv, "Narrator", "Which AI runs the Dungeon Master.", provider_picker)
+	var fields: Array[LineEdit] = []
+	var saved_keys := [GameBridge.gemini_api_key, GameBridge.openai_api_key, GameBridge.claude_api_key]
+	for i in range(names.size()):
+		var field := LineEdit.new()
+		field.placeholder_text = "Paste API key"
+		field.custom_minimum_size.x = 320
+		field.secret = true
+		field.text = saved_keys[i]
+		_settings_row(gv, names[i] + " key", "", field)
+		fields.append(field)
+	var remember := CheckBox.new()
+	remember.text = "Remember keys on this device (local plain text)"
+	remember.button_pressed = GameBridge.remember_keys
+	gv.add_child(remember)
+	var save_k := Button.new()
+	save_k.text = "Save Dungeon Master settings"
+	UIStyle.style_button_primary_crimson(save_k)
+	save_k.pressed.connect(func() -> void:
+		var saved := GameBridge.save_provider_keys(GameBridge.PROVIDERS[provider_picker.selected], fields[0].text, fields[1].text, fields[2].text, remember.button_pressed)
+		if saved:
+			show_toast(("Saved locally · " if remember.button_pressed else "Session only · ") + str(names[provider_picker.selected]))
+		else:
+			show_toast("Could not update the local settings file. Previous saved keys may remain.", true)
+	)
+	gv.add_child(save_k)
+
+	var mv := _settings_card("Models and replies", "Automatic picks a faster model for quick turns and a stronger one for big moments.")
+	_pref_choice(mv, "Gemini model", "", "gemini_model", AI_MODELS.gemini)
+	_pref_choice(mv, "OpenAI model", "", "openai_model", AI_MODELS.openai)
+	_pref_choice(mv, "Claude model", "", "claude_model", AI_MODELS.claude)
+	_pref_choice(mv, "Reply length limit", "Caps how long each DM reply may be.", "ai_max_tokens",
+		[[0, "Automatic"], [800, "Short (800 tokens)"], [1500, "Medium (1,500)"], [2500, "Long (2,500)"], [4000, "Very long (4,000)"]])
+	_pref_slider(mv, "Creativity (temperature)", "Lower is steadier and more literal; higher is wilder.", "ai_temperature", 0.0, 1.5, 0.05,
+		func(v: float) -> String: return "%.2f" % v)
+	_pref_toggle(mv, "Fail over to other providers", "If the chosen DM fails, try another provider you have a key for.", "ai_failover")
+	_reset_button(["gemini_model", "openai_model", "claude_model", "ai_max_tokens", "ai_temperature", "ai_failover"])
+
+
+func _render_settings_usage() -> void:
+	var lv := _settings_card("Rate limits", "Keeps the AI within your plan's limits and your budget. A request over a limit is stopped before it reaches the provider, so nothing is charged and your action is kept to retry.")
+	_pref_slider(lv, "Requests per minute", "0 means no limit.", "ai_max_rpm", 0, 60, 1, func(v: float) -> String: return "off" if v < 1 else "%d" % v)
+	_pref_slider(lv, "Cooldown between requests", "", "ai_cooldown_sec", 0.0, 10.0, 0.5, func(v: float) -> String: return "%.1f s" % v)
+	_pref_choice(lv, "Daily request cap", "Stops new DM requests for the day once reached.", "ai_daily_cap",
+		[[0, "No cap"], [50, "50 a day"], [100, "100 a day"], [250, "250 a day"], [500, "500 a day"], [1000, "1,000 a day"]])
+	_pref_toggle(lv, "Show AI usage in game", "A small readout under the top bar.", "show_ai_stats")
+
+	var u: Dictionary = Prefs.usage
+	var sv := _settings_card("Usage")
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 28)
+	sv.add_child(grid)
+	for pair: Array in [["Today", str(u.today)], ["Last minute", str(Prefs.requests_last_minute())], ["All time", str(u.total)], ["Est. tokens", Prefs._short(int(u.tokens))]]:
+		var col := VBoxContainer.new()
+		var big := Label.new()
+		big.text = pair[1]
+		UIStyle.apply_cinzel_heading(big, 20, UIStyle.GOLD_LIGHT)
+		col.add_child(big)
+		var cap := Label.new()
+		cap.text = pair[0]
+		cap.add_theme_font_size_override("font_size", 11)
+		cap.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+		col.add_child(cap)
+		grid.add_child(col)
+	var log_lbl := Label.new()
+	log_lbl.add_theme_font_size_override("font_size", 12)
+	var lines: Array[String] = []
+	var log: Array = u.log
+	for i in range(log.size() - 1, -1, -1):
+		var e: Dictionary = log[i]
+		lines.append("%s   %s   %s   %.1f s   ~%d tokens" % [str(e.get("t", "")).right(8), str(e.get("p", "")).capitalize(),
+			"ok" if e.get("ok", false) else "failed", float(e.get("ms", 0)) / 1000.0, int(e.get("tok", 0))])
+	log_lbl.text = "Recent requests\n" + ("\n".join(lines) if not lines.is_empty() else "None yet.")
+	log_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	sv.add_child(log_lbl)
+	var reset_u := Button.new()
+	reset_u.text = "Reset usage counts"
+	reset_u.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	reset_u.pressed.connect(func() -> void:
+		Prefs.reset_usage()
+		refresh()
+	)
+	sv.add_child(reset_u)
+	_reset_button(["ai_max_rpm", "ai_cooldown_sec", "ai_daily_cap", "show_ai_stats"])
+
+
+func _render_settings_audio() -> void:
+	var mv := _settings_card("Mix")
+	_pref_toggle(mv, "Sound", "Mutes everything when off.", "master_enabled")
+	_pref_slider(mv, "Master volume", "", "master_volume", 0.0, 1.0, 0.05, _pct)
+	_pref_toggle(mv, "Sound effects", "", "sfx_enabled")
+	_set_slider(mv, "Effects volume", "", 0.0, 1.0, 0.05, AudioManager.sfx_volume, _pct, func(v: float) -> void:
+		AudioManager.set_volumes(AudioManager.music_volume, v, AudioManager.voice_volume)
+		GameBridge.save_config()
+	)
+
+	var muv := _settings_card("Music")
+	_set_toggle(muv, "Music", "", AudioManager.music_enabled, func(on: bool) -> void:
+		AudioManager.set_music_enabled(on)
+		GameBridge._sync_music()
+		GameBridge.save_config()
+	)
+	_set_slider(muv, "Music volume", "", 0.0, 1.0, 0.05, AudioManager.music_volume, _pct, func(v: float) -> void:
+		AudioManager.set_volumes(v, AudioManager.sfx_volume, AudioManager.voice_volume)
+		GameBridge.save_config()
+	)
+	_pref_choice(muv, "Soundtrack", "Follow the scene, or keep one track playing.", "music_preset", AudioManager.MUSIC_PRESETS)
+	_pref_toggle(muv, "Battle music", "Switch to combat and boss tracks when a fight starts.", "music_dynamic_combat")
+
+	var av := _settings_card("Ambience", "Wind, dripping water, birdsong and campfires under the music, made to suit each place.")
+	_pref_toggle(av, "Ambience", "", "ambience_enabled")
+	_pref_slider(av, "Ambience volume", "", "ambience_volume", 0.0, 1.0, 0.05, _pct)
+	_pref_choice(av, "Intensity", "How present the soundscape is.", "ambience_intensity",
+		[["subtle", "Subtle"], ["balanced", "Balanced"], ["immersive", "Immersive"]])
+	_pref_toggle(av, "Detail sounds", "Occasional drips, creaks, birds and crackles.", "ambience_details")
+	_pref_toggle(av, "Lower music while the narrator speaks", "", "narrator_ducking")
+	_reset_button(["master_enabled", "master_volume", "sfx_enabled", "ambience_enabled", "ambience_volume", "ambience_intensity",
+		"ambience_details", "music_preset", "music_dynamic_combat", "narrator_ducking"])
+
+
+func _render_settings_voice() -> void:
+	var vv := _settings_card("Narrator voice")
+	_set_toggle(vv, "Voice", "Read DM text aloud.", AudioManager.voice_enabled, func(on: bool) -> void:
+		AudioManager.set_voice_enabled(on)
+		GameBridge.save_config()
+	)
+	_pref_toggle(vv, "Read new DM text automatically", "Off: use the speaker button on a Chronicle line.", "auto_read_dm")
+	_pref_choice(vv, "Voice engine", "Neural voices sound natural and come from the game server. System uses your computer's built-in voices and works offline.", "tts_engine",
+		[["neural", "Neural (game server)"], ["system", "System voices"]], true)
+	var personas: Array = []
+	for pid: String in Prefs.PERSONAS:
+		personas.append([pid, Prefs.PERSONAS[pid].name])
+	_pref_choice(vv, "Narrator persona", "Sets the voice's pitch and pace.", "voice_persona", personas, true)
+	if str(Prefs.get_v("tts_engine")) == "neural":
+		var voices := ["onyx", "fable", "echo", "nova", "alloy", "shimmer"]
+		var vc: Array = []
+		for v: String in voices:
+			vc.append([v, v.capitalize()])
+		_set_choice(vv, "Neural voice", "", vc, GameBridge.selected_tts_voice, func(v: Variant) -> void:
+			GameBridge.selected_tts_voice = str(v)
+			GameBridge.save_config()
+		)
+	else:
+		var langs: Array = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"]]
+		_pref_choice(vv, "Language", "", "voice_language", langs, true)
+		var sys: Array = [["", "Match the persona"]]
+		var ids := DisplayServer.tts_get_voices_for_language(str(Prefs.get_v("voice_language")))
+		for info: Dictionary in DisplayServer.tts_get_voices():
+			if str(info.get("id", "")) in ids:
+				sys.append([str(info.id), str(info.get("name", info.id))])
+		_pref_choice(vv, "System voice", "%d voices installed for this language." % ids.size(), "system_voice", sys)
+	_set_slider(vv, "Narrator volume", "", 0.0, 1.0, 0.05, AudioManager.voice_volume, _pct, func(v: float) -> void:
+		AudioManager.set_volumes(AudioManager.music_volume, AudioManager.sfx_volume, v)
+		GameBridge.save_config()
+	)
+	_pref_slider(vv, "Pitch", "", "voice_pitch", 0.5, 1.5, 0.01, func(v: float) -> String: return "%.2f" % v)
+	_pref_slider(vv, "Pace", "", "voice_rate", 0.6, 1.6, 0.01, func(v: float) -> String: return "%.2fx" % v)
+	var test_v := Button.new()
+	test_v.text = "♪ Test narrator voice"
+	UIStyle.style_button_gold(test_v)
+	test_v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	test_v.pressed.connect(func() -> void:
+		GameBridge.request_tts("A chill draft whispers across the crypt stones. Adventure awaits.")
+	)
+	vv.add_child(test_v)
+	_reset_button(["auto_read_dm", "tts_engine", "voice_persona", "system_voice", "voice_pitch", "voice_rate", "voice_language"])
+
+
+func _render_settings_graphics() -> void:
+	var pv := _settings_card("Quality preset", "Graphics card: %s" % RenderingServer.get_video_adapter_name())
+	var tiers: Array = [["ultra", "Ultra"], ["high", "High"], ["balanced", "Balanced"], ["performance", "Performance"]]
+	if str(Prefs.get_v("gfx_tier")) == "custom":
+		tiers.append(["custom", "Custom"])
+	_set_choice(pv, "Preset", "Sets every option below at once.", tiers, Prefs.get_v("gfx_tier"), func(v: Variant) -> void:
+		if str(v) != "custom":
+			Prefs.apply_tier(str(v))
+			refresh.call_deferred()
+	)
+	var detect := Button.new()
+	detect.text = "Detect best preset"
+	detect.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	detect.pressed.connect(func() -> void:
+		var t := Prefs.detect_tier()
+		Prefs.apply_tier(t)
+		show_toast("Preset set to " + t.capitalize())
+		refresh()
+	)
+	pv.add_child(detect)
+	_pref_toggle(pv, "Choose a preset on first launch", "Picks a preset from your graphics card the first time the game runs.", "gfx_auto_detect")
+	_pref_toggle(pv, "Lower quality when the game lags", "Steps the preset down if the frame rate stays low.", "gfx_auto_adapt")
+
+	var rv := _settings_card("Rendering")
+	_pref_choice(rv, "Render resolution", "Below 100% renders fewer pixels and upscales with FSR.", "render_scale",
+		[[1.0, "100%"], [0.85, "85%"], [0.75, "75%"], [0.7, "70%"], [0.6, "60%"], [0.5, "50%"]])
+	_pref_choice(rv, "Anti-aliasing", "Smooths jagged edges.", "antialias",
+		[["none", "Off"], ["fxaa", "FXAA (fastest)"], ["smaa", "SMAA"], ["msaa", "MSAA 4x"], ["taa", "TAA (smoothest)"]])
+	_pref_choice(rv, "Texture detail", "", "texture_detail", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]])
+	_pref_choice(rv, "Texture filtering", "Sharper floors at shallow angles.", "anisotropy",
+		[[0, "Trilinear"], [2, "Anisotropic 2x"], [4, "Anisotropic 4x"], [8, "Anisotropic 8x"], [16, "Anisotropic 16x"]])
+	_pref_slider(rv, "Particle density", "Embers, sparks and spell effects.", "particle_density", 0.2, 1.0, 0.1, _pct)
+
+	var lv := _settings_card("Light and shadow")
+	_set_choice(lv, "Shadow quality", "", [["off", "Off"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]],
+		Prefs.get_v("shadow_quality") if GameBridge.graphics_shadows else "off", func(v: Variant) -> void:
+			GameBridge.graphics_shadows = str(v) != "off"
+			Prefs.set_v("shadow_quality", str(v))
+			_emit_graphics()
+	)
+	_pref_choice(lv, "Torches that cast shadows", "The nearest torches cast shadows; more costs frame rate.", "shadow_lights",
+		[[0, "None"], [1, "1"], [2, "2"], [4, "4"], [8, "8"]])
+	_set_toggle(lv, "Volumetric fog", "", GameBridge.graphics_fog, func(on: bool) -> void:
+		GameBridge.graphics_fog = on
+		_emit_graphics()
+	)
+
+	var fx := _settings_card("Post-processing")
+	_pref_toggle(fx, "Post-processing", "Master switch for the effects below.", "post_processing")
+	_set_toggle(fx, "Bloom and glow", "", GameBridge.graphics_bloom, func(on: bool) -> void:
+		GameBridge.graphics_bloom = on
+		_emit_graphics()
+	)
+	_pref_choice(fx, "Ambient occlusion", "Soft contact shadows in corners.", "ssao", [["off", "Off"], ["half", "Half resolution"], ["full", "Full resolution"]])
+	_pref_toggle(fx, "Depth of field", "Softens the far distance.", "dof")
+	_pref_toggle(fx, "Color grading", "Richer contrast and color.", "color_grading")
+	_reset_button(["gfx_auto_detect", "gfx_auto_adapt"] + Prefs.TIER_KEYS, func() -> void:
+		GameBridge.graphics_bloom = true
+		GameBridge.graphics_fog = true
+		GameBridge.graphics_shadows = true
+		_emit_graphics()
+	)
 
 
 func _render_accessibility() -> void:
-	var ac := _make_card_box(UIStyle.GOLD_BORDER)
-	var av := VBoxContainer.new()
-	av.add_theme_constant_override("separation", 10)
-	ac.add_child(av)
+	var gv := _settings_card("Battlefield")
+	_pref_toggle(gv, "Tile grid", "Outlines every walkable tile.", "show_grid")
+	_pref_toggle(gv, "Combat lines on screen", "With the Chronicle closed, attack and damage lines show as subtitles.", "show_combat_log")
+	_set_toggle(gv, "Fast enemy turns", "Enemies move and act at double speed.", GameBridge.fast_enemy_turns, func(on: bool) -> void:
+		GameBridge.fast_enemy_turns = on
+		GameBridge.save_config()
+		GameBridge.accessibility_changed.emit()
+	)
+
+	var av := _settings_card("Accessibility")
 	for spec: Array in [
-		["Interface size", "ui_scale", [["Small", 0.9], ["Normal", 1.0], ["Large", 1.15], ["Extra large", 1.3]]],
-		["Subtitle and dialogue text", "subtitle_scale", [["Normal", 1.0], ["Large", 1.2], ["Extra large", 1.4]]],
+		["Interface size", "ui_scale", [[0.9, "Small"], [1.0, "Normal"], [1.15, "Large"], [1.3, "Extra large"]]],
+		["Subtitle and dialogue text", "subtitle_scale", [[1.0, "Normal"], [1.2, "Large"], [1.4, "Extra large"]]],
 	]:
-		var row := HBoxContainer.new()
-		var lbl := Label.new()
-		lbl.text = spec[0]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lbl)
-		var opt := OptionButton.new()
 		var prop: String = spec[1]
-		var choices: Array = spec[2]
-		var cur: float = GameBridge.get(prop)
-		for i in range(choices.size()):
-			opt.add_item(str(choices[i][0]), i)
-			if absf(float(choices[i][1]) - cur) < 0.01:
-				opt.select(i)
-		opt.item_selected.connect(func(idx: int) -> void:
-			GameBridge.set(prop, float(choices[idx][1]))
+		_set_choice(av, spec[0], "", spec[2], float(GameBridge.get(prop)), func(v: Variant) -> void:
+			GameBridge.set(prop, float(v))
 			GameBridge.save_config()
 			GameBridge.accessibility_changed.emit()
 		)
-		row.add_child(opt)
-		av.add_child(row)
 	for spec: Array in [
-		["Show dialogue text instantly", "instant_text"],
-		["Reduce camera shake and slow motion", "reduce_motion"],
-		["Fast enemy turns (2x speed)", "fast_enemy_turns"],
-		["Colorblind-safe colors (blue allies, orange enemies)", "colorblind_factions"],
+		["Show dialogue text instantly", "", "instant_text"],
+		["Reduce camera shake and slow motion", "", "reduce_motion"],
+		["Colorblind-safe colors", "Blue allies and orange enemies.", "colorblind_factions"],
 	]:
-		var cb := CheckButton.new()
-		cb.text = spec[0]
-		var prop: String = spec[1]
-		cb.button_pressed = bool(GameBridge.get(prop))
-		cb.toggled.connect(func(on: bool) -> void:
+		var prop: String = spec[2]
+		_set_toggle(av, spec[0], spec[1], bool(GameBridge.get(prop)), func(on: bool) -> void:
 			GameBridge.set(prop, on)
 			GameBridge.save_config()
 			GameBridge.accessibility_changed.emit()
 		)
-		av.add_child(cb)
-	content_box.add_child(ac)
+	_reset_button(["show_grid", "show_combat_log"])
 
 
 func _render_codex() -> void:

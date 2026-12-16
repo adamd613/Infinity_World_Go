@@ -32,11 +32,15 @@ export async function claudeJSON(key: string, prompt: string, tier: ModelTier = 
   return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
 }
 
-export async function askClaudeDM(req: DMRequest, key: string, tier: ModelTier = 'standard'): Promise<DMResponse> {
-  const model = claudeTierModel(tier)
+export async function askClaudeDM(req: DMRequest, key: string, tier: ModelTier = 'standard',
+  opts: {model?: string, temperature?: number} = {}): Promise<DMResponse> {
+  // A model picked in Settings wins over the tier default.
+  const model = opts.model || claudeTierModel(tier)
+  const sampling = typeof opts.temperature === 'number' && Number.isFinite(opts.temperature)
+    ? {temperature: Math.max(0, Math.min(1, opts.temperature))} : {}
   const system = DM_SYSTEM_PROMPT + '\n\n' + buildStateContext(req.state, req.actorId)
   const user = {role: 'user', content: buildDMUserPrompt(req)}
-  const blocks = await message(key, {model, system, tools, messages: [user], max_tokens: 4096})
+  const blocks = await message(key, {model, system, tools, messages: [user], max_tokens: 4096, ...sampling})
   const calls = blocks.filter(b => b.type === 'tool_use')
   const first = extractJsonAndSanitizeNarration(prose(blocks))
   const normalized = calls.map(c => ({name:c.name, args:c.input}))
@@ -47,7 +51,7 @@ export async function askClaudeDM(req: DMRequest, key: string, tier: ModelTier =
     const results = calls.map(c => ({type:'tool_result', tool_use_id:c.id,
       content:JSON.stringify({rolls, appliedEffects:effects.map(e => e.type)})}))
     try {
-      const reply = await message(key, {model, system, tools, tool_choice:{type:'none'}, max_tokens:2048,
+      const reply = await message(key, {model, system, tools, tool_choice:{type:'none'}, max_tokens:2048, ...sampling,
         messages:[user, {role:'assistant', content:blocks}, {role:'user', content:[...results,
           {type:'text',text:'Narrate the resolved outcome using the actual rolls. Offer next choices.'}]}]})
       narration = extractJsonAndSanitizeNarration(prose(reply)).cleanText

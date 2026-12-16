@@ -18,6 +18,17 @@ var music_volume: float = 0.70
 var sfx_volume: float = 0.85
 var voice_volume: float = 1.0
 
+## From Prefs: a fixed track instead of following the scene, whether fights switch the music,
+## and whether music and ambience dip while the narrator speaks.
+var music_preset: String = "auto"
+var dynamic_combat: bool = true
+var narrator_ducking: bool = true
+var _duck_db: float = 0.0
+var _pitch_fx: AudioEffectPitchShift
+const BUSES := ["Music", "SFX", "Voice", "Ambience"]
+## Fixed tracks the player can pick in Settings > Audio.
+const MUSIC_PRESETS := [["auto", "Follow the scene"], ["main", "Main theme"], ["crypt", "Sunken crypt"], ["camp", "Tavern and camp"], ["forest", "Whispering woods"], ["castle", "Abyssal court"], ["combat", "Tactical combat"], ["boss", "Boss battle"]]
+
 const TRACK_PATHS := {
 	"main": "res://assets/audio/soundtrack/01_main_theme.mp3",
 	"crypt": "res://assets/audio/soundtrack/02_sunken_crypt.mp3",
@@ -49,21 +60,35 @@ const SFX_NAMES := [
 
 
 func _ready() -> void:
+	for bus_name: String in BUSES:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			AudioServer.add_bus()
+			var idx := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(idx, bus_name)
+			AudioServer.set_bus_send(idx, "Master")
+	_pitch_fx = AudioEffectPitchShift.new()
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Voice"), _pitch_fx)
+	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Voice"), 0, false)
+
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = -10.0
+	music_player.bus = "Music"
 	add_child(music_player)
 
 	music_player_b = AudioStreamPlayer.new()
 	music_player_b.volume_db = -60.0
+	music_player_b.bus = "Music"
 	add_child(music_player_b)
 
 	narrator_player = AudioStreamPlayer.new()
 	narrator_player.volume_db = 0.0
+	narrator_player.bus = "Voice"
 	add_child(narrator_player)
 
 	for i in range(8):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -4.0
+		p.bus = "SFX"
 		add_child(p)
 		sfx_players.append(p)
 
@@ -130,10 +155,45 @@ func set_volumes(m_vol: float, s_vol: float, v_vol: float) -> void:
 			p.volume_db = -60.0 if sfx_volume <= 0.01 else linear_to_db(sfx_volume * 0.65)
 
 
+## Settings > Audio and Voice: master, effects, music choice, ducking, narrator pitch and rate.
+func apply_prefs(p: Node) -> void:
+	AudioServer.set_bus_mute(0, not bool(p.get_v("master_enabled")))
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, float(p.get_v("master_volume")))))
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), not bool(p.get_v("sfx_enabled")))
+	narrator_ducking = bool(p.get_v("narrator_ducking"))
+	dynamic_combat = bool(p.get_v("music_dynamic_combat"))
+	# Rate speeds the neural voice up or down; the pitch shift keeps its pitch where the slider says.
+	var rate := clampf(float(p.get_v("voice_rate")), 0.6, 1.6)
+	var pitch := clampf(float(p.get_v("voice_pitch")), 0.5, 1.5)
+	narrator_player.pitch_scale = rate
+	_pitch_fx.pitch_scale = clampf(pitch / rate, 0.5, 2.0)
+	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Voice"), 0, absf(_pitch_fx.pitch_scale - 1.0) > 0.02)
+	var preset := str(p.get_v("music_preset"))
+	if preset != music_preset:
+		music_preset = preset
+		if music_enabled and not current_track_key.is_empty():
+			play_music_for_context(GameBridge.current_music_context() if GameBridge.has_method("current_music_context") else "main")
+
+
+func _process(delta: float) -> void:
+	var target := -9.0 if narrator_ducking and narrator_player and narrator_player.playing else 0.0
+	if absf(_duck_db - target) < 0.05:
+		return
+	_duck_db = move_toward(_duck_db, target, delta * (30.0 if target < _duck_db else 8.0))
+	for bus_name: String in ["Music", "Ambience"]:
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus_name), _duck_db)
+
+
 func play_music_for_context(context_key: String) -> void:
 	if not music_enabled:
 		return
 	var resolved := context_key.to_lower()
+	if music_preset != "auto" and music_tracks.has(music_preset):
+		resolved = music_preset
+	elif resolved in ["combat", "boss"] and not dynamic_combat:
+		if not current_track_key.is_empty():
+			return
+		resolved = "crypt"
 	if resolved in ["island", "ocean", "sky", "mountain", "glacier", "celestial", "desert", "dessert"]:
 		resolved = "forest"
 	elif resolved in ["city", "village", "steampunk"]:
