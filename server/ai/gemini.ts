@@ -21,10 +21,41 @@ export function isGeminiAvailable(): boolean {
   return !!process.env.GEMINI_API_KEY
 }
 
+/** Callbacks for streaming the narration while the model writes it. */
+export interface DMStreamHooks {
+  onText: (delta: string) => void
+  /** The text streamed so far is void (model retry, or a second call writes the narration). */
+  onReset: () => void
+}
+
+/** generateContent, or generateContentStream when hooks are given; returns { text, functionCalls }. */
+async function generate(ai: GoogleGenAI, params: any, hooks?: DMStreamHooks): Promise<{ text: string; functionCalls: any[] }> {
+  if (!hooks) {
+    const r: any = await ai.models.generateContent(params)
+    return { text: r?.text || '', functionCalls: r?.functionCalls || [] }
+  }
+  hooks.onReset()
+  const stream = await ai.models.generateContentStream(params)
+  let text = ''
+  const functionCalls: any[] = []
+  for await (const chunk of stream as any) {
+    const parts: any[] = chunk?.candidates?.[0]?.content?.parts || []
+    for (const p of parts) {
+      if (typeof p.text === 'string' && !p.thought) {
+        text += p.text
+        hooks.onText(p.text)
+      }
+      if (p.functionCall) functionCalls.push(p.functionCall)
+    }
+  }
+  return { text, functionCalls }
+}
+
 export async function askGeminiDM(
   req: DMRequest,
   overrideApiKey?: string,
-  options?: { model?: string; maxTokens?: number; temperature?: number }
+  options?: { model?: string; maxTokens?: number; temperature?: number },
+  hooks?: DMStreamHooks,
 ): Promise<DMResponse> {
   const apiKey = overrideApiKey || process.env.GEMINI_API_KEY
   if (!apiKey) {
@@ -46,7 +77,7 @@ export async function askGeminiDM(
 
   for (const modelName of candidateModels) {
     try {
-      response = await ai.models.generateContent({
+      response = await generate(ai, {
         model: modelName,
         contents: userPrompt,
         config: {
@@ -57,7 +88,7 @@ export async function askGeminiDM(
           ...geminiThinkingConfig(modelName),
           abortSignal: AbortSignal.timeout(22000),
         },
-      })
+      }, hooks)
       if (response) {
         successfulModel = modelName
         break
@@ -90,7 +121,7 @@ export async function askGeminiDM(
   if (!narration && functionCalls.length > 0) {
     try {
       const followUpPrompt = buildFollowUpPrompt(systemInstruction, req, functionCalls, rolls, effects)
-      const followUp = await ai.models.generateContent({
+      const followUp = await generate(ai, {
         model: successfulModel,
         contents: followUpPrompt,
         config: {
@@ -99,7 +130,7 @@ export async function askGeminiDM(
           ...geminiThinkingConfig(successfulModel),
           abortSignal: AbortSignal.timeout(15000),
         },
-      })
+      }, hooks)
       if (followUp?.text) {
         const sanitizedFollowUp = extractJsonAndSanitizeNarration(followUp.text)
         narration = sanitizedFollowUp.cleanText

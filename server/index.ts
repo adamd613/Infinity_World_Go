@@ -12,6 +12,7 @@ import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
 import { classifyPresentation, extractPresentationTag } from './presentation.js'
+import { StreamSanitizer } from './streamText.js'
 import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember } from '../shared/rules.js'
@@ -428,7 +429,29 @@ app.post(['/api/ue/action', '/ue/action'], (req, res) => {
 })
 
 // Authoritative UE5 AI DM Chat: runs askDM AND applies all returned effects[]/rolls/XP to GameState
-app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
+// DM chat. /api/ue/chat-stream answers with server-sent events: `tag` (the reply's presentation tag),
+// `delta` (narration text as the model writes it), `reset` (drop the streamed text) and `done`
+// (the same JSON /api/ue/chat returns). The streamed text is a preview; `done` is authoritative.
+async function handleUeChat(req: express.Request, res: express.Response, stream: boolean) {
+  let sse: StreamSanitizer | null = null
+  const send = (event: string, data: unknown) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  }
+  const finish = (payload: any, status = 200) => {
+    if (stream) {
+      send('done', payload)
+      res.end()
+    } else {
+      res.status(status).json(payload)
+    }
+  }
+  if (stream) {
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    res.flushHeaders?.()
+    sse = new StreamSanitizer((t) => send('delta', { t }), (tag) => send('tag', tag))
+  }
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
     const dmReq = rawBody as DMRequest
@@ -441,12 +464,12 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
 
     const check = dmReq.kind === 'action' ? detectCheckPrompt(dmReq.message || '') : null
     if (check) {
-      res.json(executeUEAction({ state: dmReq.state, actorId, action: 'skill_check',
+      finish(executeUEAction({ state: dmReq.state, actorId, action: 'skill_check',
         skill: check.attr, rollLabel: check.label, rollDc: check.dc, actionTemplate: dmReq.message }))
       return
     }
     if (dmReq.kind === 'action' && !spendNarrativeAction(dmReq.state, actorId)) {
-      res.json({ ok: false, error: 'ACTION_UNAVAILABLE', narration: 'Choose a conscious hero with an available action this turn.' })
+      finish({ ok: false, error: 'ACTION_UNAVAILABLE', narration: 'Choose a conscious hero with an available action this turn.' })
       return
     }
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || (dmReq as any).geminiApiKey || process.env.GEMINI_API_KEY
@@ -466,7 +489,14 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
       openaiModel,
       maxTokens,
       temperature,
-    })
+    }, sse ? {
+      onText: (t) => sse!.push(t),
+      onReset: () => {
+        if (sse!.emittedAny) send('reset', {})
+        sse!.reset()
+      },
+    } : undefined)
+    sse?.end()
 
     const tag = extractPresentationTag(dmResp.narration)
     dmResp.narration = tag.text
@@ -476,12 +506,17 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
       message: dmReq.message,
       actorId,
     })
-    res.json({ ...applied, presentation })
+    finish({ ...applied, presentation })
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
-    res.status(500).json({ ok: false, error: 'UE Engine AI DM chat failed' })
+    finish({ ok: false, error: 'UE Engine AI DM chat failed' }, 500)
   }
-})
+}
+
+app.post(['/api/ue/chat', '/ue/chat'], (req, res) => handleUeChat(req, res, false))
+app.post(['/api/ue/chat-stream', '/ue/chat-stream'], (req, res) => handleUeChat(req, res, true))
+
+
 
 // Authoritative UE5 Tactical Grid Query: reachable tiles, A* path & distance
 app.post(['/api/ue/tactical-query', '/ue/tactical-query'], (req, res) => {

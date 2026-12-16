@@ -326,9 +326,14 @@ func _ready() -> void:
 	GameBridge.combat_line_received.connect(func(txt: String) -> void:
 		_append_log("combat", txt)
 	)
+	GameBridge.narration_stream.connect(func(txt: String, tag: Dictionary) -> void:
+		if game_hud.visible and dialogue_stage:
+			_place_dialogue_stage()
+			dialogue_stage.stream_text(txt, tag, bool(GameBridge.game_state.get("combat", {}).get("active", false)))
+	)
 	GameBridge.system_message_received.connect(func(txt: String) -> void:
 		_append_log("system", txt)
-		if dialogue_stage._waiting:
+		if dialogue_stage._waiting or dialogue_stage.is_streaming():
 			_present_dm(txt, {"mode": "narration"})
 		if log_filter != "all" and game_hud.visible:
 			_show_xp_banner(txt.left(70))
@@ -2397,6 +2402,10 @@ func _run_autotest_sequence() -> void:
 		modals_overlay.open_mode(panel)
 		await get_tree().create_timer(0.35).timeout
 	modals_overlay.visible = false
+	if not await _test_dm_stream():
+		push_error("Streamed DM reply never finished")
+		get_tree().quit(1)
+		return
 	var saved_id := str(original.scene.id)
 	if not GameBridge.save_to_slot(-1) or not GameBridge.load_from_slot(-1) or GameBridge.game_state.scene.id != saved_id:
 		push_error("Save round trip failed")
@@ -2483,6 +2492,34 @@ func _test_local_settings() -> bool:
 		GameBridge.claude_api_key = "fixture-claude"
 		GameBridge.openai_api_key = "fixture-openai"
 	return true
+
+
+## Sends one real DM message over the streaming route. Passes if the reply finishes; reports how
+## many preview updates arrived and when the first one did (0 when no AI key or quota is available).
+func _test_dm_stream() -> bool:
+	var stats := {"n": 0, "first_ms": 0}
+	var t0 := Time.get_ticks_msec()
+	var on_stream := func(txt: String, _tag: Dictionary) -> void:
+		if not txt.is_empty():
+			stats.n += 1
+			if stats.first_ms == 0:
+				stats.first_ms = Time.get_ticks_msec() - t0
+	GameBridge.narration_stream.connect(on_stream)
+	var log_before := int(GameBridge.game_state.get("log", []).size())
+	GameBridge.send_dm_chat("I quietly study the carvings on the nearest wall.", "chat")
+	await get_tree().process_frame
+	while GameBridge.is_busy and Time.get_ticks_msec() - t0 < 60000:
+		await get_tree().create_timer(0.1).timeout
+	GameBridge.narration_stream.disconnect(on_stream)
+	var finished := not GameBridge.is_busy
+	await get_tree().create_timer(1.2).timeout
+	await _capture_shot("autotest_08b_streamed_reply.png")
+	print("[IWAutoTest] DM_STREAM Finished=%s Updates=%d FirstWordsMs=%d TotalMs=%d LogGrew=%s" % [str(finished), stats.n, stats.first_ms,
+		Time.get_ticks_msec() - t0, str(int(GameBridge.game_state.get("log", []).size()) > log_before)])
+	dialogue_stage.hide_now()
+	if dialogue_stage.is_conversation() or conv_speaker_id != "":
+		_end_conversation()
+	return finished
 
 
 func _test_dm_presentation() -> bool:

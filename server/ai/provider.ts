@@ -32,7 +32,8 @@ export async function askDM(
     openaiModel?: string
     maxTokens?: number
     temperature?: number
-  }
+  },
+  hooks?: import('./gemini.js').DMStreamHooks,
 ): Promise<DMResponse> {
   const keys = {
     gemini: userKeys?.geminiKey || process.env.GEMINI_API_KEY,
@@ -50,7 +51,7 @@ export async function askDM(
       const opts = {model:provider === 'gemini' ? userKeys?.geminiModel : userKeys?.openaiModel,
         temperature:userKeys?.temperature, maxTokens:userKeys?.maxTokens}
       if (provider === 'openai') return await askOpenAIDM(req, key, opts)
-      if (provider === 'gemini') return await askGeminiDM(req, key, opts)
+      if (provider === 'gemini') return await askGeminiDM(req, key, opts, hooks)
     } catch {
       failed = true
     }

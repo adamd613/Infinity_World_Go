@@ -16,7 +16,7 @@ export const GEMINI_CANDIDATE_MODELS = [
 
 /** Gemini 3+ models think by default; low thinking keeps DM turns quick. */
 export function geminiThinkingConfig(model: string): Record<string, unknown> | undefined {
-  return /gemini-(3|4|flash-latest|flash-lite-latest)/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : undefined
+  return /gemini-(3|4|flash-latest|flash-lite-latest)/.test(model) ? { thinkingConfig: { thinkingLevel: process.env.IW_GEMINI_THINKING || 'LOW' } } : undefined
 }
 
 export const DEPRECATED_GEMINI_MODELS = new Set([

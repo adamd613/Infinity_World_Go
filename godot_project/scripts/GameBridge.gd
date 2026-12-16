@@ -17,6 +17,10 @@ signal combat_alert_received(text: String)
 
 ## How the last DM reply should be shown (mode, speakerId, speakerName); empty for engine replies.
 var last_presentation: Dictionary = {}
+## Stream DM replies word by word (server-sent events); off falls back to one request.
+var stream_dm_replies := true
+## Narration text so far while a DM reply streams in; "" means drop what was shown.
+signal narration_stream(text: String, tag: Dictionary)
 var SERVER_URL := "http://127.0.0.1:%d" % (int(OS.get_environment("IW_SERVER_PORT")) if OS.has_environment("IW_SERVER_PORT") else 8791)
 var config_path := "user://iw_settings.cfg"
 const SAVES_DIR := "user://saves"
@@ -282,7 +286,7 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 	}
 	_set_busy(true)
 	status_changed.emit("AI Dungeon Master is weaving your fate...")
-	_post_json("/api/ue/chat", payload, func(ok: bool, code: int, data: Dictionary) -> void:
+	var on_done := func(ok: bool, code: int, data: Dictionary) -> void:
 		_set_busy(false)
 		if not ok or data.is_empty():
 			system_message_received.emit("AI DM request failed (HTTP %d) — check your DM settings." % code)
@@ -294,7 +298,10 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 			system_message_received.emit(str(data.get("narration", "The DM could not respond. Check Settings and try again.")))
 			return
 		_apply_engine_response(data, true)
-	)
+	if stream_dm_replies:
+		_post_stream("/api/ue/chat-stream", payload, on_done)
+	else:
+		_post_json("/api/ue/chat", payload, on_done)
 
 
 func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
@@ -622,11 +629,103 @@ func selected_key() -> String:
 
 func _build_headers(path: String) -> PackedStringArray:
 	var h := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
-	if path in ["/api/ue/chat", "/api/new-game", "/api/generate-premise", "/api/tts"]:
+	if path in ["/api/ue/chat", "/api/ue/chat-stream", "/api/new-game", "/api/generate-premise", "/api/tts"]:
 		h.append("x-ai-provider: " + dm_provider)
 		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
 			h.append("x-" + dm_provider + "-api-key: " + selected_key())
 	return h
+
+
+## Streams a DM reply over server-sent events. Emits narration_stream as text arrives, then calls
+## `callback` with the final JSON, like _post_json. Falls back to a plain request if the stream
+## can't be opened or closes before anything arrived.
+func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void:
+	var fallback_path := path.replace("-stream", "")
+	var m := RegEx.create_from_string("^https?://([^:/]+)(?::(\\d+))?").search(SERVER_URL)
+	if m == null:
+		_post_json(fallback_path, payload, callback)
+		return
+	var http := HTTPClient.new()
+	if http.connect_to_host(m.get_string(1), int(m.get_string(2)) if not m.get_string(2).is_empty() else 80) != OK:
+		_post_json(fallback_path, payload, callback)
+		return
+	var t0 := Time.get_ticks_msec()
+	while http.get_status() in [HTTPClient.STATUS_CONNECTING, HTTPClient.STATUS_RESOLVING]:
+		http.poll()
+		if Time.get_ticks_msec() - t0 > 4000:
+			break
+		await get_tree().process_frame
+	if http.get_status() != HTTPClient.STATUS_CONNECTED:
+		_post_json(fallback_path, payload, callback)
+		return
+	var headers := _build_headers(path)
+	headers.append("Accept: text/event-stream")
+	if http.request(HTTPClient.METHOD_POST, path, headers, JSON.stringify(payload)) != OK:
+		_post_json(fallback_path, payload, callback)
+		return
+	var buf := PackedByteArray()
+	var text := ""
+	var tag := {}
+	var got_any := false
+	var final := {}
+	var code := 0
+	while Time.get_ticks_msec() - t0 < 95000:
+		http.poll()
+		var st := http.get_status()
+		if st == HTTPClient.STATUS_BODY:
+			code = http.get_response_code()
+			var chunk := http.read_response_body_chunk()
+			if chunk.is_empty():
+				await get_tree().process_frame
+				continue
+			got_any = true
+			buf.append_array(chunk)
+			# Split complete events at blank lines (byte scan, so multi-byte text never splits).
+			var start := 0
+			var i := 0
+			while i < buf.size() - 1:
+				if buf[i] == 10 and buf[i + 1] == 10:
+					var block := buf.slice(start, i).get_string_from_utf8()
+					start = i + 2
+					i += 2
+					var ev := ""
+					var data_txt := ""
+					for line in block.split("\n"):
+						if line.begins_with("event: "):
+							ev = line.substr(7)
+						elif line.begins_with("data: "):
+							data_txt = line.substr(6)
+					var data: Variant = JSON.parse_string(data_txt) if not data_txt.is_empty() else {}
+					if typeof(data) != TYPE_DICTIONARY:
+						continue
+					match ev:
+						"tag":
+							tag = data
+						"delta":
+							text += str(data.get("t", ""))
+							narration_stream.emit(text, tag)
+						"reset":
+							text = ""
+							narration_stream.emit("", tag)
+						"done":
+							final = data
+					continue
+				i += 1
+			buf = buf.slice(start)
+		elif st == HTTPClient.STATUS_REQUESTING:
+			await get_tree().process_frame
+		else:
+			break
+		if not final.is_empty():
+			break
+	http.close()
+	if final.is_empty():
+		if not got_any:
+			_post_json(fallback_path, payload, callback)
+			return
+		callback.call(false, code, {})
+		return
+	callback.call(true, code, final)
 
 
 func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:

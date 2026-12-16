@@ -32,6 +32,9 @@ var _bars_tw: Tween
 var _pending_options: Array = []
 var _serial: int = 0
 var _waiting: bool = false
+## True while a DM reply streams in; _stream_shown is how many characters are revealed so far.
+var _streaming: bool = false
+var _stream_shown: float = 0.0
 
 
 func _ready() -> void:
@@ -149,8 +152,57 @@ func is_showing() -> bool:
 	return panel.visible
 
 
+func is_streaming() -> bool:
+	return _streaming
+
+
+## Shows the DM's reply as it streams in, before the final text and choices arrive.
+## `tag` is the reply's presentation tag ({mode, speaker}) once the server has seen it.
+func stream_text(text: String, tag: Dictionary, in_combat: bool) -> void:
+	if text.is_empty():
+		if _streaming:
+			body_lbl.text = ""
+			_stream_shown = 0.0
+		return
+	if not _streaming:
+		_streaming = true
+		_serial += 1
+		_waiting = false
+		_stream_shown = 0.0
+		if _fade_tw:
+			_fade_tw.kill()
+		if _reveal_tw:
+			_reveal_tw.kill()
+		if not is_conversation():
+			mode = "ambient" if in_combat else "narration"
+		var speaker := str(tag.get("speaker", ""))
+		panel.modulate.a = 1.0
+		panel.visible = true
+		if not is_conversation() or not speaker.is_empty():
+			speaker_lbl.text = speaker.to_upper() if not speaker.is_empty() else ("" if mode == "ambient" else "DUNGEON MASTER")
+		head.visible = mode != "ambient" or not speaker.is_empty()
+		close_btn.visible = mode != "ambient"
+		_clear_choices()
+		input_row.visible = false
+		hint_lbl.text = ""
+	var bb := _md_to_bbcode(text)
+	body_lbl.text = "[center][i]%s[/i][/center]" % bb if mode == "ambient" else bb
+	body_lbl.visible_characters = int(_stream_shown)
+	_layout.call_deferred()
+
+
+func _process(delta: float) -> void:
+	if _streaming:
+		var total := body_lbl.get_total_character_count()
+		_stream_shown = minf(float(total), _stream_shown + delta * READ_CHARS_PER_SEC * 1.3)
+		body_lbl.visible_characters = int(_stream_shown)
+
+
 ## Shows one DM reply. `options` come from Main._split_choices (tag, desc).
 func present(body: String, options: Array, pres_mode: String, speaker: String) -> void:
+	var streamed_chars := _stream_shown if _streaming else 0.0
+	_streaming = false
+	_stream_shown = 0.0
 	_serial += 1
 	_waiting = false
 	var was_conv := is_conversation()
@@ -176,11 +228,14 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	_layout()
 
 	# Typewriter reveal, then a short reading pause before the choices.
-	body_lbl.visible_ratio = 0.0
+	body_lbl.visible_characters = -1
 	if _reveal_tw:
 		_reveal_tw.kill()
 	var chars := body_lbl.get_total_character_count()
-	var dur := clampf(chars / READ_CHARS_PER_SEC, 0.4, 5.0)
+	# Carry on from where the streamed preview had got to, instead of retyping it.
+	var start_ratio := clampf(streamed_chars / maxf(1.0, float(chars)), 0.0, 1.0)
+	body_lbl.visible_ratio = start_ratio
+	var dur := clampf((chars - streamed_chars) / READ_CHARS_PER_SEC, 0.2 if start_ratio > 0.0 else 0.4, 5.0)
 	var serial := _serial
 	_reveal_tw = create_tween()
 	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
@@ -317,6 +372,7 @@ func choose_index(i: int) -> bool:
 
 ## Ends any presentation. Conversation exit is Main's job (camera, HUD), via leave_requested.
 func hide_now() -> void:
+	_streaming = false
 	_serial += 1
 	_waiting = false
 	if is_conversation():
