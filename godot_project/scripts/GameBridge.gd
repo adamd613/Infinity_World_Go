@@ -4,6 +4,12 @@ signal campaign_changed
 signal accessibility_changed
 ## The DM could not answer (busy servers or a network failure); the action can be sent again.
 signal dm_failed(text: String, message: String, kind: String)
+## The player cancelled a DM reply that was still on its way.
+signal dm_cancelled
+
+## Bumped for each DM request and on cancel; a reply whose number is stale is dropped.
+var dm_serial: int = 0
+var dm_reply_pending: bool = false
 signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
 signal narration_received(text: String)
@@ -301,8 +307,14 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 		"actorId": active_entity_id,
 	}
 	_set_busy(true)
+	dm_serial += 1
+	var my_serial := dm_serial
+	dm_reply_pending = true
 	status_changed.emit("AI Dungeon Master is weaving your fate...")
 	var on_done := func(ok: bool, code: int, data: Dictionary) -> void:
+		if my_serial != dm_serial:
+			return
+		dm_reply_pending = false
 		_set_busy(false)
 		if not ok or data.is_empty():
 			dm_failed.emit("The Dungeon Master could not be reached (HTTP %d). Your action is safe." % code, clean_msg, kind)
@@ -697,6 +709,7 @@ func _build_headers(path: String) -> PackedStringArray:
 ## `callback` with the final JSON, like _post_json. Falls back to a plain request if the stream
 ## can't be opened or closes before anything arrived.
 func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void:
+	var my_serial := dm_serial
 	var fallback_path := path.replace("-stream", "")
 	var m := RegEx.create_from_string("^https?://([^:/]+)(?::(\\d+))?").search(SERVER_URL)
 	if m == null:
@@ -727,6 +740,9 @@ func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void
 	var final := {}
 	var code := 0
 	while Time.get_ticks_msec() - t0 < 95000:
+		if my_serial != dm_serial:
+			http.close()
+			return
 		http.poll()
 		var st := http.get_status()
 		if st == HTTPClient.STATUS_BODY:
@@ -807,6 +823,17 @@ func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 		req.queue_free()
 		if callback.is_valid():
 			callback.call(false, 0, {"message": "Failed to launch HTTP request (err %d)" % err})
+
+
+## Drops the DM reply on its way: nothing it would have changed is applied.
+func cancel_dm_reply() -> void:
+	if not dm_reply_pending:
+		return
+	dm_serial += 1
+	dm_reply_pending = false
+	_set_busy(false)
+	dm_cancelled.emit()
+	status_changed.emit("Cancelled. Nothing changed.")
 
 
 func _set_busy(val: bool) -> void:

@@ -111,6 +111,10 @@ var retry_lbl: Label
 var retry_action: Dictionary = {}
 ## Autotest only: ignore the real mouse while a scripted hover is being checked.
 var autotest_hover_lock: Vector2i = Vector2i(-1, -1)
+## "The DM is thinking" pill with Cancel, shown while a DM reply is on its way.
+var thinking_pill: PanelContainer
+var thinking_lbl: Label
+var thinking_since: int = 0
 var roll_chip: PanelContainer
 var roll_chip_lbl: RichTextLabel
 var roll_chip_tween: Tween
@@ -164,6 +168,11 @@ func _ready() -> void:
 	_build_approval_stack()
 	_iconify_nav()
 	_build_retry_panel()
+	_build_thinking_pill()
+	GameBridge.dm_cancelled.connect(func() -> void:
+		if dialogue_stage and dialogue_stage.is_streaming():
+			dialogue_stage.hide_now()
+	)
 	GameBridge.dm_failed.connect(_on_dm_failed)
 	GameBridge.accessibility_changed.connect(_apply_accessibility)
 	_apply_accessibility.call_deferred()
@@ -343,6 +352,9 @@ func _ready() -> void:
 		continue_btn.disabled = b
 		if dm_weaving_card:
 			dm_weaving_card.visible = b and game_hud.visible and not GameBridge.game_state.is_empty()
+		thinking_since = Time.get_ticks_msec() if b else 0
+		if not b and thinking_pill:
+			thinking_pill.visible = false
 	)
 	GameBridge.vfx_events_received.connect(func(ft: Array, aa: Array) -> void:
 		scene_builder.trigger_action_vfx(ft, aa)
@@ -745,6 +757,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if d20_overlay.visible:
 			if kc == KEY_ESCAPE:
 				d20_overlay.accept_result()
+			return
+		if kc == KEY_ESCAPE and GameBridge.dm_reply_pending and thinking_pill.visible:
+			GameBridge.cancel_dm_reply()
+			get_viewport().set_input_as_handled()
 			return
 		if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
 			if kc == KEY_ESCAPE:
@@ -2547,6 +2563,16 @@ func _run_autotest_sequence() -> void:
 		modals_overlay.open_mode(panel)
 		await get_tree().create_timer(0.35).timeout
 	modals_overlay.visible = false
+	# Cancel: a DM reply on its way can be dropped, and nothing it says is applied.
+	var log_n := int(GameBridge.game_state.get("log", []).size())
+	GameBridge.send_dm_chat("I hum an old marching song under my breath.", "chat")
+	await get_tree().create_timer(0.8).timeout
+	var pill_seen := thinking_pill.visible or (dialogue_stage.is_streaming())
+	await _capture_shot("autotest_08a_thinking.png")
+	GameBridge.cancel_dm_reply()
+	var freed := not GameBridge.is_busy
+	await get_tree().create_timer(9.0).timeout
+	print("[IWAutoTest] DM_CANCEL Pill=%s Freed=%s LogUnchanged=%s" % [pill_seen, freed, int(GameBridge.game_state.get("log", []).size()) == log_n])
 	if not await _test_dm_stream():
 		push_error("Streamed DM reply never finished")
 		get_tree().quit(1)
@@ -2950,3 +2976,54 @@ func _aoe_hits_line() -> String:
 		parts.append("[color=#f87171]⚠ %d %s[/color]" % [friends, "ally" if friends == 1 else "allies"])
 	return " · ".join(parts)
 
+
+func _build_thinking_pill() -> void:
+	thinking_pill = PanelContainer.new()
+	thinking_pill.visible = false
+	thinking_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	thinking_pill.offset_left = -170
+	thinking_pill.offset_right = 170
+	thinking_pill.offset_top = -244
+	thinking_pill.offset_bottom = -208
+	UIStyle.style_pill_panel(thinking_pill)
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 14)
+	m.add_theme_constant_override("margin_right", 6)
+	thinking_pill.add_child(m)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	m.add_child(row)
+	thinking_lbl = Label.new()
+	thinking_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	thinking_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UIStyle.apply_cinzel_heading(thinking_lbl, 12, UIStyle.GOLD_LIGHT)
+	row.add_child(thinking_lbl)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.flat = true
+	cancel.tooltip_text = "Stop waiting for this reply (Esc). Nothing changes."
+	cancel.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	cancel.pressed.connect(GameBridge.cancel_dm_reply)
+	row.add_child(cancel)
+	game_hud.add_child(thinking_pill)
+
+
+## Shows the pill once a reply has been on its way for a moment (quick replies never flash it), and
+## hides it as soon as streamed text appears, since the words themselves show the DM is answering.
+func _update_thinking_pill() -> void:
+	if thinking_pill == null:
+		return
+	var waiting := GameBridge.dm_reply_pending and thinking_since > 0 and game_hud.visible
+	var streaming := dialogue_stage != null and dialogue_stage.is_streaming()
+	var show := waiting and not streaming and Time.get_ticks_msec() - thinking_since > 450
+	if show:
+		var secs := (Time.get_ticks_msec() - thinking_since) / 1000
+		var dots := ".".repeat(1 + (Time.get_ticks_msec() / 400) % 3)
+		thinking_lbl.text = "The DM is thinking%s%s" % [dots, ("   %ds" % secs) if secs >= 6 else ""]
+	if thinking_pill.visible != show:
+		thinking_pill.visible = show
+
+
+
+func _process(_delta: float) -> void:
+	_update_thinking_pill()
