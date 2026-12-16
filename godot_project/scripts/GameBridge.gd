@@ -467,6 +467,41 @@ func request_tts(text: String, speaker: Dictionary = {}) -> void:
 
 ## Older autosaves kept behind slot 0, newest first (slots 100, 101, 102).
 const AUTOSAVE_HISTORY := [100, 101, 102]
+## The latest autosave of each other campaign, newest first, listed as slots 200, 201, ...
+const OTHER_CAMPAIGN_BASE := 200
+const OTHER_CAMPAIGNS_KEPT := 6
+const CAMPAIGNS_DIR := SAVES_DIR + "/campaigns"
+
+
+func _campaign_key(state_or_save: Dictionary) -> String:
+	var st: Dictionary = state_or_save.get("state", state_or_save)
+	return str(st.get("campaignId", st.get("campaignTitle", "")))
+
+
+func _campaign_file(key: String) -> String:
+	return "%s/%s.json" % [CAMPAIGNS_DIR, key.md5_text()]
+
+
+## Other campaigns' latest autosaves, newest first: [{path, unix}].
+func _other_campaign_saves() -> Array:
+	var out: Array = []
+	var dir := DirAccess.open(CAMPAIGNS_DIR)
+	if dir == null:
+		return out
+	for fname in dir.get_files():
+		if fname.ends_with(".json"):
+			var path := "%s/%s" % [CAMPAIGNS_DIR, fname]
+			out.append({"path": path, "unix": FileAccess.get_modified_time(path)})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.unix) > int(b.unix))
+	return out
+
+
+func _slot_path(slot_idx: int) -> String:
+	if slot_idx >= OTHER_CAMPAIGN_BASE:
+		var others := _other_campaign_saves()
+		var i := slot_idx - OTHER_CAMPAIGN_BASE
+		return str(others[i].path) if i < others.size() else ""
+	return "%s/slot_%d.json" % [SAVES_DIR, slot_idx]
 
 
 func _autosave() -> void:
@@ -491,14 +526,25 @@ func _rotate_autosaves() -> void:
 	f.close()
 	if typeof(prev) != TYPE_DICTIONARY or not _valid_save(prev):
 		return
+	var prev_key := str(prev.get("campaignId", ""))
+	var now_key := _campaign_key(game_state)
+	if prev_key != now_key:
+		# A different campaign: keep the old one's latest autosave aside so it can still be
+		# continued, and start this campaign's history fresh.
+		DirAccess.make_dir_recursive_absolute(CAMPAIGNS_DIR)
+		if not prev_key.is_empty():
+			DirAccess.copy_absolute(cur, _campaign_file(prev_key))
+		DirAccess.remove_absolute(_campaign_file(now_key))
+		var others := _other_campaign_saves()
+		for i in range(OTHER_CAMPAIGNS_KEPT, others.size()):
+			DirAccess.remove_absolute(str(others[i].path))
+		for idx: int in AUTOSAVE_HISTORY:
+			DirAccess.remove_absolute("%s/slot_%d.json" % [SAVES_DIR, idx])
+		return
 	var zone_now := str(game_state.get("scene", {}).get("name", "Realm"))
 	var age := Time.get_unix_time_from_system() - float(prev.get("savedUnix", 0.0))
 	if str(prev.get("zone", "")) == zone_now and age < 180.0:
 		return
-	if str(prev.get("campaignId", "")) != str(game_state.get("campaignId", game_state.get("campaignTitle", ""))):
-		# A different campaign: start its history fresh.
-		for idx: int in AUTOSAVE_HISTORY:
-			DirAccess.remove_absolute("%s/slot_%d.json" % [SAVES_DIR, idx])
 	for i in range(AUTOSAVE_HISTORY.size() - 1, 0, -1):
 		var src := "%s/slot_%d.json" % [SAVES_DIR, AUTOSAVE_HISTORY[i - 1]]
 		if FileAccess.file_exists(src):
@@ -546,8 +592,8 @@ func save_to_slot(slot_idx: int) -> bool:
 
 
 func load_from_slot(slot_idx: int) -> bool:
-	var p := "%s/slot_%d.json" % [SAVES_DIR, slot_idx]
-	if not FileAccess.file_exists(p):
+	var p := _slot_path(slot_idx)
+	if p.is_empty() or not FileAccess.file_exists(p):
 		return false
 	var f := FileAccess.open(p, FileAccess.READ)
 	if f == null:
@@ -567,7 +613,14 @@ func load_from_slot(slot_idx: int) -> bool:
 		last_roll = parsed["checkRoll"]
 		pending_check = str(parsed.get("checkPrompt", ""))
 		dice_roll_received.emit(last_roll)
-	system_message_received.emit("Resumed autosave." if slot_idx == 0 else ("Restored an earlier autosave." if slot_idx in AUTOSAVE_HISTORY else "Loaded adventure from Slot %d." % slot_idx))
+	var msg := "Loaded adventure from Slot %d." % slot_idx
+	if slot_idx == 0:
+		msg = "Resumed autosave."
+	elif slot_idx in AUTOSAVE_HISTORY:
+		msg = "Restored an earlier autosave."
+	elif slot_idx >= OTHER_CAMPAIGN_BASE:
+		msg = "Resumed %s." % str(parsed["state"].get("campaignTitle", "that campaign"))
+	system_message_received.emit(msg)
 	return true
 
 
@@ -578,8 +631,11 @@ func _valid_save(payload: Dictionary) -> bool:
 
 func list_save_slots() -> Array:
 	var out: Array = []
-	for i in [0] + AUTOSAVE_HISTORY + [1, 2, 3, 4, 5]:
-		var p := "%s/slot_%d.json" % [SAVES_DIR, i]
+	var other_slots: Array = []
+	for i in _other_campaign_saves().size():
+		other_slots.append(OTHER_CAMPAIGN_BASE + i)
+	for i in [0] + AUTOSAVE_HISTORY + other_slots + [1, 2, 3, 4, 5]:
+		var p := _slot_path(i)
 		if FileAccess.file_exists(p):
 			var f := FileAccess.open(p, FileAccess.READ)
 			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else null
@@ -592,6 +648,7 @@ func list_save_slots() -> Array:
 					"zone": str(parsed.get("zone", "Saved Realm")),
 					"leader": str(parsed.get("leader", "Hero")),
 					"savedAt": str(parsed.get("savedAt", "")),
+					"campaign": str(parsed["state"].get("campaignTitle", "")),
 				})
 				continue
 		if not (i in AUTOSAVE_HISTORY):

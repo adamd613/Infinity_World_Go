@@ -1110,6 +1110,9 @@ func _render_saves() -> void:
 		elif idx in GameBridge.AUTOSAVE_HISTORY:
 			lbl.text = lbl.text.replace("Slot %d" % idx, "Earlier autosave")
 			lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+		elif idx >= GameBridge.OTHER_CAMPAIGN_BASE:
+			var camp := str(slot_info.get("campaign", ""))
+			lbl.text = lbl.text.replace("Slot %d" % idx, "Other campaign" + (": " + camp if not camp.is_empty() else ""))
 		row.add_child(lbl)
 
 		var save_btn := Button.new()
@@ -1122,7 +1125,7 @@ func _render_saves() -> void:
 			show_toast("Saved chronicle to Slot %d." % idx)
 			refresh()
 		)
-		save_btn.visible = idx != 0 and not (idx in GameBridge.AUTOSAVE_HISTORY)
+		save_btn.visible = idx != 0 and not (idx in GameBridge.AUTOSAVE_HISTORY) and idx < GameBridge.OTHER_CAMPAIGN_BASE
 		row.add_child(save_btn)
 
 		var load_btn := Button.new()
