@@ -219,7 +219,8 @@ export function applyCompanionApproval(
     score: 10,
     tier: computeApprovalTier(10),
   }
-  const roundedDelta = Math.round(delta)
+  // One choice moves a companion at most 15 points, so a single scene can't flip them entirely.
+  const roundedDelta = Math.max(-15, Math.min(15, Math.round(delta)))
   const nextScore = Math.max(-100, Math.min(100, prev.score + roundedDelta))
   const nextTier = computeApprovalTier(nextScore)
   const updated: CompanionApprovalResult = {
@@ -232,7 +233,25 @@ export function applyCompanionApproval(
 
   const verb = roundedDelta >= 0 ? 'approves' : 'disapproves'
   const icon = roundedDelta >= 0 ? '💛' : '💔'
-  const line = `${icon} **${comp.name} ${verb}** (${roundedDelta >= 0 ? '+' : ''}${roundedDelta} → ${nextTier})${reason ? `: ${reason}` : ''}`
+  let line = `${icon} **${comp.name} ${verb}** (${roundedDelta >= 0 ? '+' : ''}${roundedDelta} → ${nextTier})${reason ? `: ${reason}` : ''}`
+  // Pushed past breaking point, a companion walks away, as in BG3. They stay in the scene as an
+  // NPC who remembers why, so the party can try to win them back.
+  if (nextTier === 'Rival' && prev.tier !== 'Rival') {
+    if (leaveParty(state, comp)) {
+      line += `\n🚪 **${comp.name} has had enough and leaves the party.**`
+      const key = slugifyKey(comp.name)
+      state.recurringNpcs![key] = {
+        id: key,
+        name: comp.name,
+        role: 'former companion',
+        lastSeenScene: state.scene?.name,
+        attitude: 'hostile',
+        summary: `Left the party in anger${reason ? `: ${reason}` : ''}.`,
+        alive: comp.hp > 0,
+        interactions: state.recurringNpcs![key]?.interactions,
+      }
+    }
+  }
   return {
     line,
     entityId: comp.id,
@@ -243,6 +262,25 @@ export function applyCompanionApproval(
 }
 
 type CompanionApprovalResult = NonNullable<GameState['companionApproval']>[string]
+
+function leaveParty(state: GameState, comp: Entity): boolean {
+  const inParty = (state.partyIds || []).includes(comp.id)
+  const inCamp = (state.campPartyIds || []).includes(comp.id)
+  if (!inParty && !inCamp) return false
+  state.partyIds = (state.partyIds || []).filter((id) => id !== comp.id)
+  state.campPartyIds = (state.campPartyIds || []).filter((id) => id !== comp.id)
+  if (state.combat?.active) state.combat.order = state.combat.order.filter((id) => id !== comp.id)
+  if (state.partyGroups) delete state.partyGroups[comp.id]
+  if (inCamp && !inParty) {
+    // Away at camp: they simply don't come back.
+    delete state.entities[comp.id]
+  } else {
+    comp.faction = 'npc'
+    comp.isNpc = true
+    comp.disposition = 'neutral'
+  }
+  return true
+}
 
 export function applyStoryBeat(
   state: GameState,

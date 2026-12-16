@@ -465,9 +465,12 @@ Exits: ${(state.scene.exits || [])
             Object.values(state.companionApproval!)
               .map((ca) => {
                 const cEnt = state.entities?.[ca.entityId]
-                return `- Companion Approval — ${cEnt?.name || ca.entityId}: ${ca.tier} (${ca.score})${ca.recentReason ? ` [${ca.recentReason}]` : ''}`
+                const cares = (cEnt as any)?.bio ? ` | Cares about: ${String((cEnt as any).bio).replace(/\s+/g, ' ').slice(0, 140)}` : ''
+                return `- Companion Approval — ${cEnt?.name || ca.entityId}: ${ca.tier} (${ca.score})${ca.recentReason ? ` [${ca.recentReason}]` : ''}${cares}`
               })
-              .join('\n')
+              .join('\n') +
+            '\n- Let approval color how companions talk: Cold ones are curt and second-guess the party; one near Rival warns they will leave; Trusted and Devoted ones open up, share secrets and back the hero in arguments.'
+
           : ''
       }`
     : ''

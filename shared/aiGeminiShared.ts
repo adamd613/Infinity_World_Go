@@ -11,7 +11,6 @@ export const GEMINI_CANDIDATE_MODELS = [
   'gemini-flash-latest',
   'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
-  'gemini-2.5-flash',
 ]
 
 /** Gemini 3+ models think by default; low thinking keeps DM turns quick. */

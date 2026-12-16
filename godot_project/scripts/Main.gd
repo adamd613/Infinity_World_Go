@@ -101,6 +101,10 @@ var targeting_lbl: Label
 var dm_weaving_card: PanelContainer
 var xp_banner: PanelContainer
 var xp_banner_lbl: Label
+## Companion approval as last seen, to show "X approves" the moment it changes (BG3 style).
+var approval_seen: Dictionary = {}
+var approval_revision: int = -1
+var approval_stack: VBoxContainer
 var roll_chip: PanelContainer
 var roll_chip_lbl: RichTextLabel
 var roll_chip_tween: Tween
@@ -138,6 +142,7 @@ func _ready() -> void:
 	hero_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_landing_atmosphere()
 	_build_xp_banner()
+	_build_approval_stack()
 	_build_roll_chip()
 	_build_targeting_banner()
 	_build_dm_weaving_card()
@@ -530,6 +535,70 @@ func _build_dm_weaving_card() -> void:
 		dm_vbox.move_child(dm_weaving_card, dm_vbox.get_child_count() - 2)
 
 
+func _build_approval_stack() -> void:
+	approval_stack = VBoxContainer.new()
+	approval_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	approval_stack.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	approval_stack.offset_left = -200
+	approval_stack.offset_right = 200
+	approval_stack.offset_top = 112
+	approval_stack.add_theme_constant_override("separation", 6)
+	game_hud.add_child(approval_stack)
+
+
+## Compares companion approval with what was last seen and shows a short reaction for each change.
+## A loaded or new campaign only primes the record, so loading a save shows nothing.
+func _check_approval_changes(state: Dictionary) -> void:
+	var appr: Dictionary = state.get("companionApproval", {})
+	var fresh := approval_revision != GameBridge.campaign_revision
+	approval_revision = GameBridge.campaign_revision
+	var ents: Dictionary = state.get("entities", {})
+	for eid_v: Variant in appr.keys():
+		var eid := str(eid_v)
+		var rec: Dictionary = appr[eid_v]
+		var score := int(rec.get("score", 0))
+		if not fresh and approval_seen.has(eid) and int(approval_seen[eid].get("score", 0)) != score:
+			var delta := score - int(approval_seen[eid].get("score", 0))
+			var name_s := str(ents.get(eid, {}).get("name", "Your companion"))
+			var tier := str(rec.get("tier", ""))
+			var tier_changed := tier != str(approval_seen[eid].get("tier", tier))
+			_show_approval_reaction(name_s, delta, tier if tier_changed else "", str(rec.get("recentReason", "")))
+		approval_seen[eid] = {"score": score, "tier": str(rec.get("tier", ""))}
+	if fresh:
+		for k_v: Variant in approval_seen.keys():
+			if not appr.has(k_v):
+				approval_seen.erase(k_v)
+
+
+func _show_approval_reaction(who: String, delta: int, new_tier: String, reason: String) -> void:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIStyle.style_pill_panel(pill)
+	var m := MarginContainer.new()
+	for side: String in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + side, 14)
+	for side: String in ["top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 4)
+	pill.add_child(m)
+	var lbl := Label.new()
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var approves := delta > 0
+	var strength := "greatly " if absi(delta) >= 10 else ""
+	lbl.text = "%s %s%s" % [who, strength, "approves" if approves else "disapproves"]
+	if not new_tier.is_empty():
+		lbl.text += "  ·  now %s" % new_tier
+	UIStyle.apply_cinzel_heading(lbl, 13, Color(0.98, 0.84, 0.42) if approves else Color(0.95, 0.45, 0.40))
+	lbl.tooltip_text = reason
+	m.add_child(lbl)
+	approval_stack.add_child(pill)
+	pill.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(pill, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(3.2)
+	tw.tween_property(pill, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(pill.queue_free)
+
+
 func _show_xp_banner(msg: String) -> void:
 	xp_banner_lbl.text = msg
 	xp_banner.modulate.a = 0.0
@@ -746,6 +815,7 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	game_hud.visible = true
 
 	scene_builder.apply_game_state(state, walked_paths, GameBridge.active_entity_id)
+	_check_approval_changes(state)
 
 	var scene: Dictionary = state.get("scene", {})
 	var is_camp := bool(scene.get("isCamp", false))
@@ -2366,6 +2436,13 @@ func _run_autotest_sequence() -> void:
 		if swing_u:
 			swing_u.play_one_shot("attack", swing_u.global_position + Vector3(1, 0, 0))
 			print("[IWAutoTest] HIT_FRAME attack lands after %.2fs" % swing_u.last_impact_delay)
+		var probe_state: Dictionary = GameBridge.game_state.duplicate(true)
+		var probe_appr: Dictionary = {"probe_comp": {"score": 10, "tier": "Neutral"}}
+		probe_state["companionApproval"] = probe_appr
+		_check_approval_changes(probe_state)
+		probe_appr["probe_comp"] = {"score": 22, "tier": "Warm", "recentReason": "Spared the thief"}
+		_check_approval_changes(probe_state)
+		print("[IWAutoTest] APPROVAL Reactions=%d" % approval_stack.get_child_count())
 		print("[IWAutoTest] HUD CardKept=%s HotkeyAttack=%s Tiles=%d" % [str(kept), str(hot_ok), tiles_flow.get_child_count()])
 		if not (kept and hot_ok and zoom_ok):
 			get_tree().quit(1)
