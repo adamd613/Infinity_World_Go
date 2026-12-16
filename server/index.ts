@@ -13,6 +13,7 @@ import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
 import { classifyPresentation, extractPresentationTag } from './presentation.js'
 import { StreamSanitizer } from './streamText.js'
+import { recordNpcInteraction } from '../shared/storyEngine.js'
 import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember } from '../shared/rules.js'
@@ -506,6 +507,15 @@ async function handleUeChat(req: express.Request, res: express.Response, stream:
       message: dmReq.message,
       actorId,
     })
+    if (applied.state && !dmResp.error) {
+      recordNpcInteraction(applied.state, {
+        speakerId: presentation.speakerId,
+        speakerName: presentation.mode === 'dialogue' ? presentation.speakerName : undefined,
+        message: dmReq.message,
+        narration: dmResp.narration,
+        actorName: applied.state.entities?.[actorId]?.name,
+      })
+    }
     finish({ ...applied, presentation })
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')

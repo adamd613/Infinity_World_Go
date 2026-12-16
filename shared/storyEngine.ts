@@ -318,6 +318,11 @@ export function applyStoryBeat(
     return `🌒 **A Twist Unfolds:** ${summary}`
   }
 
+  if (fx.action === 'add_fact') {
+    if (summary) addFact(state, summary)
+    return ''
+  }
+
   if (fx.action === 'track_npc') {
     const npcName = (fx.npcName || fx.title || '').trim()
     if (npcName) {
@@ -564,5 +569,74 @@ export function pickCompanionBanter(
     entityId: chosen.id,
     speakerName: chosen.name,
     line,
+  }
+}
+
+
+const MAX_FACTS = 30
+const MAX_NPC_INTERACTIONS = 6
+
+/** Records something the DM established as true. Near-duplicates replace the older wording. */
+export function addFact(state: GameState, fact: string): void {
+  const clean = fact.replace(/\s+/g, ' ').trim().slice(0, 220)
+  if (!clean) return
+  const facts = (state.facts ||= [])
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
+  const dup = facts.findIndex((f) => norm(f) === norm(clean))
+  if (dup >= 0) facts.splice(dup, 1)
+  facts.push(clean)
+  if (facts.length > MAX_FACTS) facts.splice(0, facts.length - MAX_FACTS)
+}
+
+function firstSentences(text: string, max: number): string {
+  const flat = (text || '').replace(/\[[^\]]{0,80}\][^\n]*/g, '').replace(/[*_#>]/g, '').replace(/\s+/g, ' ').trim()
+  // Whole sentences until there is enough to remember the gist.
+  const sentences = flat.match(/[^.!?]+[.!?]+["”']?/g) || [flat]
+  let out = ''
+  for (const sen of sentences) {
+    out = (out + ' ' + sen.trim()).trim()
+    if (out.length >= 70) break
+  }
+  return out.length > max ? out.slice(0, max - 1).trimEnd() + '…' : out
+}
+
+/**
+ * Remembers one exchange between the party and an NPC, without relying on the model to call a tool:
+ * the NPC who spoke (or was addressed) gets a short line with what the party said and how it went.
+ */
+export function recordNpcInteraction(
+  state: GameState,
+  opts: { speakerId?: string; speakerName?: string; message?: string; narration?: string; actorName?: string },
+): void {
+  ensureStoryState(state)
+  const ents = Object.values(state.entities || {})
+  const party = new Set(state.partyIds || [])
+  let npc = opts.speakerId ? state.entities?.[opts.speakerId] : undefined
+  if (!npc && opts.speakerName) {
+    const lower = opts.speakerName.toLowerCase()
+    npc = ents.find((e) => !party.has(e.id) && e.name?.toLowerCase() === lower)
+  }
+  if (!npc && opts.message) {
+    const msg = opts.message.toLowerCase()
+    npc = ents.find((e) => !party.has(e.id) && e.faction !== 'party' && e.hp > 0 && e.name && msg.includes(e.name.toLowerCase().split(/[\s-]/)[0]))
+  }
+  if (!npc || party.has(npc.id) || !npc.name) return
+  const key = slugifyKey(npc.name)
+  const prev = state.recurringNpcs![key]
+  const disp = (npc as any).disposition
+  const attitude: RecurringNpcMemory['attitude'] = prev?.attitude
+    || (disp === 'hostile' || npc.faction === 'enemy' ? 'hostile' : disp === 'friendly' ? 'warm' : 'neutral')
+  const said = (opts.message || '').replace(/\s+/g, ' ').trim()
+  const line = `${state.scene?.name ? `${state.scene.name}: ` : ''}${opts.actorName || 'The party'}${said ? ` said "${said.length > 90 ? said.slice(0, 89) + '…' : said}"` : ' spoke with them'} — ${firstSentences(opts.narration || '', 150)}`
+  const interactions = [...(prev?.interactions || []), line].slice(-MAX_NPC_INTERACTIONS)
+  state.recurringNpcs![key] = {
+    id: key,
+    name: prev?.name || npc.name,
+    role: prev?.role || (npc as any).role,
+    lastSeenScene: state.scene?.name || prev?.lastSeenScene,
+    attitude,
+    summary: prev?.summary || (npc as any).description || 'Met on the road.',
+    alive: npc.hp > 0,
+    interactions,
   }
 }

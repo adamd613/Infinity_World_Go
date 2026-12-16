@@ -1591,6 +1591,8 @@ export interface RecurringNpcMemory {
   attitude: 'hostile' | 'wary' | 'neutral' | 'warm' | 'devoted'
   summary: string
   alive: boolean
+  /** Latest exchanges with the party, oldest first (capped), so the NPC remembers what happened. */
+  interactions?: string[]
 }
 
 export type ApprovalTier = 'Rival' | 'Cold' | 'Neutral' | 'Warm' | 'Trusted' | 'Devoted'
@@ -1651,6 +1653,8 @@ export interface GameState {
   factions?: Record<string, FactionStanding>
   /** Recurring NPCs & contacts remembered across scenes. */
   recurringNpcs?: Record<string, RecurringNpcMemory>
+  /** Facts the DM has established as true (names, relationships, secrets, promises), capped. */
+  facts?: string[]
   /** Companion approval scores & tiers keyed by companion entityId. */
   companionApproval?: Record<string, CompanionApproval>
   /** Player/DM map layout & architectural preferences applied to generated scenes and re-rolls. */
@@ -1700,7 +1704,7 @@ export type Effect =
   | { type: 'companion_approval'; targetId: string; delta: number; reason: string }
   | {
       type: 'story_beat'
-      action: 'advance_act' | 'add_consequence' | 'resolve_beat' | 'set_twist' | 'track_npc'
+      action: 'advance_act' | 'add_consequence' | 'resolve_beat' | 'set_twist' | 'track_npc' | 'add_fact'
       title?: string
       summary: string
       npcName?: string

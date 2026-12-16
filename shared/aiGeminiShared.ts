@@ -837,13 +837,13 @@ export const GEMINI_TOOLS_CONFIG = [
       },
       {
         name: 'record_story_beat',
-        description: 'Persist a major story development, chapter transition, plot twist, world consequence, or recurring NPC memory into the campaign chronicle.',
+        description: 'Persist a major story development, chapter transition, plot twist, world consequence, recurring NPC memory, or a concrete fact you just established (add_fact: a name, relationship, secret revealed, promise, price or location) into the campaign chronicle.',
         parametersJsonSchema: {
           type: 'object',
           properties: {
             action: {
               type: 'string',
-              enum: ['advance_act', 'add_consequence', 'resolve_beat', 'set_twist', 'track_npc'],
+              enum: ['advance_act', 'add_consequence', 'resolve_beat', 'set_twist', 'track_npc', 'add_fact'],
               description: 'Type of campaign spine update',
             },
             title: { type: 'string', description: 'Optional beat title' },
@@ -1967,7 +1967,7 @@ export function processGeminiFunctionCalls(
         reason: String(args.reason || ''),
       })
     } else if (callName === 'record_story_beat') {
-      const validActions = new Set(['advance_act', 'add_consequence', 'resolve_beat', 'set_twist', 'track_npc'])
+      const validActions = new Set(['advance_act', 'add_consequence', 'resolve_beat', 'set_twist', 'track_npc', 'add_fact'])
       const rawAct = String(args.action || 'add_consequence')
       effects.push({
         type: 'story_beat',

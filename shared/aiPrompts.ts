@@ -307,7 +307,7 @@ CORE DUTIES:
 
 20. LIVING CAMPAIGN SPINE, FACTIONS, RECURRING NPCS & CLASS/RACE/ORIGIN DIALOGUE (BG3 STYLE):
    - HIDDEN STORY SPINE: Check the [CAMPAIGN STORY SPINE] block in the State Context. Gently weave leads toward active Act beats without forcing rails; NEVER reveal hidden 'upcoming' beat summaries verbatim.
-   - WORLD CONSEQUENCES & RECURRING CONTACTS: When the party makes a major moral choice, spares or betrays someone, unearths a secret, or finishes a major arc beat, call 'record_story_beat' ('add_consequence', 'resolve_beat', 'advance_act', 'set_twist', or 'track_npc') so the world remembers across scenes!
+   - WORLD CONSEQUENCES & RECURRING CONTACTS: When the party makes a major moral choice, spares or betrays someone, unearths a secret, or finishes a major arc beat, call 'record_story_beat' ('add_consequence', 'resolve_beat', 'advance_act', 'set_twist', or 'track_npc') so the world remembers across scenes! When you establish a concrete detail the player may rely on later (an NPC's name or relationship, a secret revealed, a promise or deal, a price, where something is hidden), also call record_story_beat with action 'add_fact' and a one-line summary.
    - FACTION REPUTATION & COMPANION APPROVAL: When actions visibly help/harm a guild, guard order, cult, or town, call 'update_faction_reputation'. When decisions resonate or clash with a companion's personality/bio, call 'update_companion_approval' (+5/+10 or -5/-10).
    - CLASS / RACE / ORIGIN DIALOGUE TAGS: Check [ACTIVE HERO IDENTITY]. Whenever a situation allows unique class, race, or background expertise, offer 1 unique choice prefixed with their exact Class, Race, or Origin name inside the bracket tag (e.g., '* **[Vanguard • Intimidation DC 12]** ...' or '* **[Elf • Perception DC 11]** ...' or '* **[Exiled Noble • Persuasion DC 12]** ...')—the engine automatically awards Advantage on that check!
 
@@ -502,6 +502,23 @@ Exits: ${(state.scene.exits || [])
           .join('\n')}`
       : ''
 
+  const factsBlock =
+    state.facts && state.facts.length > 0
+      ? `\n\n[ESTABLISHED FACTS (canon — never contradict; build on them)]:\n${state.facts.slice(-20).map((f) => `- ${f}`).join('\n')}`
+      : ''
+
+  // NPCs in this scene recall their history with the party, so they react to it.
+  const presentMemories = Object.values(state.entities || {})
+    .filter((e) => e.hp > 0 && !(state.partyIds || []).includes(e.id) && e.name)
+    .map((e) => Object.values(state.recurringNpcs || {}).find((m) => m.name.toLowerCase() === e.name.toLowerCase()))
+    .filter((m): m is NonNullable<typeof m> => !!m && !!m.interactions?.length)
+  const npcMemoryBlock =
+    presentMemories.length > 0
+      ? `\n\n[WHAT THE NPCS HERE REMEMBER ABOUT THE PARTY (let it color how they speak and act)]:\n${presentMemories
+          .map((m) => `- ${m.name} (${m.attitude}):\n${m.interactions!.map((i) => `    · ${i}`).join('\n')}`)
+          .join('\n')}`
+      : ''
+
   let combatInfo = 'Exploration Mode (No active combat).'
   if (state.combat?.active) {
     const actorRes = actor ? state.combat.combatantResources?.[actor.id] : undefined
@@ -630,7 +647,7 @@ Campaign: ${state.campaignTitle}
 Premise: ${state.premise}
 ${actorDesc}
 
-${sceneInfo}${puzzleGuideLines ? `\n\n[CHAMBER PUZZLES & DM GUIDE]:\n${puzzleGuideLines}` : ''}${pendingEventsBlock}${worldBibleBlock}${storySpineBlock}${factionsBlock}${npcsBlock}${identityLine ? `\n\n${identityLine}` : ''}
+${sceneInfo}${puzzleGuideLines ? `\n\n[CHAMBER PUZZLES & DM GUIDE]:\n${puzzleGuideLines}` : ''}${pendingEventsBlock}${worldBibleBlock}${storySpineBlock}${factionsBlock}${npcsBlock}${factsBlock}${npcMemoryBlock}${identityLine ? `\n\n${identityLine}` : ''}
 
 Chronicle of Explored Zones & Cross-Zone Memory:
 ${retainedAreas || 'Only current location.'}
