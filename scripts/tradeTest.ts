@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createStarterGameState } from '../shared/state.js'
 import { buyFromMerchant, ensureShopStock, isMerchant, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
-import { executeUEAction } from '../server/ueEngine.js'
+import { executeGameAction } from '../server/gameEngine.js'
 
 function withMerchant(role = 'Blacksmith') {
   const state: any = createStarterGameState()
@@ -43,7 +43,7 @@ test('stock is stable, and buying and selling move gold and items', () => {
 
 test('the get_shop action returns prices and sell offers', () => {
   const s = withMerchant('Traveling Alchemist')
-  const out: any = executeUEAction({ action: 'get_shop', npcId: 'npc_smith', state: s } as any)
+  const out: any = executeGameAction({ action: 'get_shop', npcId: 'npc_smith', state: s } as any)
   assert.equal(out.shop.kind, 'potions')
   assert.ok(out.shop.stock.every((i: any) => i.price > 0))
   assert.ok(typeof out.shop.sellPrices === 'object')

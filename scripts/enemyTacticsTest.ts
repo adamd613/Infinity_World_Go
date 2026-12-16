@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createStarterGameState } from '../shared/state.js'
 import { chooseTacticalEnemyPlan } from '../shared/rules.js'
-import { checkEnemyMorale } from '../server/ueEngine.js'
+import { checkEnemyMorale } from '../server/gameEngine.js'
 
 const sink = (): any => ({ systemMessages: [], combatLines: [], rolls: [], floatingTexts: [], actionAnims: [], walkedPaths: {}, sfxCues: [], xpGained: 0 })
 

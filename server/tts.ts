@@ -1,5 +1,5 @@
 /**
- * 100% Free Cross-Platform Expressive Narration Engine (Windows, Mac, Linux, UE5, Web).
+ * 100% Free Cross-Platform Expressive Narration Engine (Windows, Mac, Linux).
  *
  * Tier 1 (Optional, Free Tier): Google Gemini Flash TTS (`gemini-2.5-flash-preview-tts`)
  *   using natural-language Dark Fantasy director cues via the user's Gemini API key.
@@ -7,7 +7,7 @@
  *   running natively in Node.js across Windows, Mac, and Linux with zero API key required.
  *
  * Also splits narration vs. quoted dialogue so characters speak in distinct voices,
- * and outputs universal RIFF PCM16 Mono WAV buffers playable in both browsers and UE5.
+ * and outputs universal RIFF PCM16 Mono WAV buffers playable in Godot.
  */
 
 import { GoogleGenAI, Modality } from '@google/genai'

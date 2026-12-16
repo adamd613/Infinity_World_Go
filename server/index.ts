@@ -8,7 +8,6 @@ import { DIFFICULT_TERRAIN, type GameState, type DMRequest, type Theme } from '.
 import { askDM, getAvailableProviders, getDefaultProvider } from './ai/provider.js'
 import { geminiTierCandidates, openaiTierModel } from '../shared/modelTiers.js'
 import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
-import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
 import { classifyPresentation, extractPresentationTag } from './presentation.js'
@@ -19,7 +18,7 @@ import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember } from '../shared/rules.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
-import { spendNarrativeAction, applyDMResponseToState, executeUEAction, runUeTacticalQuery } from './ueEngine.js'
+import { spendNarrativeAction, applyDMResponseToState, executeGameAction, runTacticalQuery } from './gameEngine.js'
 import { annotateGear } from '../shared/equipment.js'
 import {
   ANTI_CLICHE_PROMPT_DIRECTIVES,
@@ -37,84 +36,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = process.env.IW_SERVER_PORT || 8791
 
-// Vercel serverless URL & body normalization middleware (MUST run before express.json)
-app.use((req, _res, next) => {
-  // 1. Check query parameter from vercel.json rewrite: /api?endpoint=chat -> /api/chat
-  if (req.query?.endpoint) {
-    const ep = Array.isArray(req.query.endpoint) ? req.query.endpoint.join('/') : req.query.endpoint
-    req.url = `/api/${ep}`
-  } else if (req.query?.path) {
-    const p = Array.isArray(req.query.path) ? req.query.path.join('/') : req.query.path
-    req.url = `/api/${p}`
-  } else {
-    try {
-      const parsed = new URL(req.url, 'http://localhost')
-      const ep = parsed.searchParams.get('endpoint') || parsed.searchParams.get('path')
-      if (ep) {
-        req.url = `/api/${ep}`
-      }
-    } catch {}
-  }
-
-  // 2. Check proxy headers
-  const matchedPath =
-    (req.headers && (req.headers['x-matched-path'] || req.headers['x-vercel-matched-path'] || req.headers['x-invoke-path'] || req.headers['x-forwarded-uri'])) ||
-    req.originalUrl
-
-  if (typeof matchedPath === 'string' && matchedPath.startsWith('/api/')) {
-    req.url = matchedPath.split('?')[0]
-  }
-
-  // 3. Parse JSON body if passed as string by serverless runtime
-  if (typeof req.body === 'string') {
-    try {
-      req.body = JSON.parse(req.body)
-      ;(req as any)._body = true
-    } catch {}
-  } else if (req.body !== undefined && req.body !== null && typeof req.body === 'object') {
-    ;(req as any)._body = true
-  }
-
-  // 4. Intelligent fallback routing if req.url is bare /api or /
-  if (req.url === '/api' || req.url === '/api/' || req.url === '/' || req.url === '') {
-    if (req.method === 'POST') {
-      const body = req.body || {}
-      if (body.kind || body.actorId || body.message !== undefined || (body.state && body.state.scene)) {
-        req.url = '/api/chat'
-      } else if (body.character || body.premisePreset) {
-        req.url = '/api/new-game'
-      } else if (body.blueprint || body.id) {
-        req.url = '/api/bake'
-      } else if (body.theme || body.tone || body.prompt) {
-        req.url = '/api/generate-premise'
-      }
-    } else if (req.method === 'GET') {
-      req.url = '/api/health'
-    }
-  }
-
-  next()
-})
-
 app.use(express.json({ limit: '10mb' }))
-
-// Serve baked GLB files
-const GENERATED_DIR = path.resolve(__dirname, '..', 'public', 'generated')
-app.use('/generated', express.static(GENERATED_DIR))
 
 // Health & configuration status
 app.get(['/api/health', '/health'], (_req, res) => {
-  const ue5ProjectReady = fs.existsSync(
-    path.resolve(__dirname, '..', 'unreal_project', 'InfinityWorldUE', 'InfinityWorldUE.uproject')
-  )
-  let pbrOverridesCount = 0
-  try {
-    const manifestPath = path.resolve(__dirname, '..', 'public', 'assets', 'manifest.json')
-    if (fs.existsSync(manifestPath)) {
-      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-      pbrOverridesCount = m?.overrides ? Object.keys(m.overrides).length : 0
-    }
-  } catch {}
   res.json({
     ok: true,
     client: 'infinity-godot',
@@ -122,9 +47,6 @@ app.get(['/api/health', '/health'], (_req, res) => {
     difficultTerrain: DIFFICULT_TERRAIN,
     providers: getAvailableProviders(),
     defaultProvider: getDefaultProvider(),
-    blender: isBlenderAvailable(),
-    ue5ProjectReady,
-    pbrOverridesCount,
     tts: getTtsEngineInfo(),
   })
 })
@@ -383,58 +305,24 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
   }
 })
 
-// Ask Dungeon Master
-app.post(['/api/chat', '/chat'], async (req, res) => {
+
+// Authoritative game engine: deterministic combat, movement, rests, camp, abilities, items & skill checks
+app.post(['/api/action', '/api/ue/action'], (req, res) => {
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const dmReq = rawBody as DMRequest
-    if (!dmReq.state) {
-      dmReq.state = createStarterGameState()
-    }
-    const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || (dmReq as any).geminiApiKey || process.env.GEMINI_API_KEY
-    const userOpenAIKey = (req.headers['x-openai-api-key'] as string) || (dmReq as any).openaiApiKey || process.env.OPENAI_API_KEY
-    const userProvider = ((req.headers['x-ai-provider'] as string) || dmReq.provider) as any
-    const geminiModel = (req.headers['x-gemini-model'] as string) || (dmReq as any).geminiModel
-    const openaiModel = (req.headers['x-openai-model'] as string) || (dmReq as any).openaiModel
-    const maxTokens = req.headers['x-max-tokens'] ? parseInt(req.headers['x-max-tokens'] as string, 10) : undefined
-    const temperature = req.headers['x-temperature'] ? parseFloat(req.headers['x-temperature'] as string) : undefined
-
-    const response = await askDM(dmReq, {
-      geminiKey: userGeminiKey,
-      openaiKey: userOpenAIKey,
-      claudeKey: req.get('x-claude-api-key'),
-      provider: userProvider,
-      geminiModel,
-      openaiModel,
-      maxTokens,
-      temperature,
-    })
-    const tag = extractPresentationTag(response.narration)
-    response.narration = tag.text
-    res.json({ ...response, presentation: classifyPresentation(dmReq, response, tag) })
-  } catch (err: any) {
-    console.warn('Infinity World request failed or was interrupted.')
-    res.status(500).json({ error: "Request could not be completed" })
-  }
-})
-
-// Authoritative UE5 RPG Engine: deterministic combat, movement, rests, camp, abilities, items & skill checks
-app.post(['/api/ue/action', '/ue/action'], (req, res) => {
-  try {
-    const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const result = executeUEAction(rawBody)
+    const result = executeGameAction(rawBody)
     res.json(result)
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
-    res.status(500).json({ ok: false, error: 'UE Engine action failed' })
+    res.status(500).json({ ok: false, error: 'Game action failed' })
   }
 })
 
-// Authoritative UE5 AI DM Chat: runs askDM AND applies all returned effects[]/rolls/XP to GameState
-// DM chat. /api/ue/chat-stream answers with server-sent events: `tag` (the reply's presentation tag),
+// Authoritative AI DM chat: runs askDM AND applies all returned effects[]/rolls/XP to GameState
+// DM chat. /api/dm-stream answers with server-sent events: `tag` (the reply's presentation tag),
 // `delta` (narration text as the model writes it), `reset` (drop the streamed text) and `done`
-// (the same JSON /api/ue/chat returns). The streamed text is a preview; `done` is authoritative.
-async function handleUeChat(req: express.Request, res: express.Response, stream: boolean) {
+// (the same JSON /api/dm returns). The streamed text is a preview; `done` is authoritative.
+async function handleDmChat(req: express.Request, res: express.Response, stream: boolean) {
   let sse: StreamSanitizer | null = null
   const send = (event: string, data: unknown) => {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -466,7 +354,7 @@ async function handleUeChat(req: express.Request, res: express.Response, stream:
 
     const check = dmReq.kind === 'action' ? detectCheckPrompt(dmReq.message || '') : null
     if (check) {
-      finish(executeUEAction({ state: dmReq.state, actorId, action: 'skill_check',
+      finish(executeGameAction({ state: dmReq.state, actorId, action: 'skill_check',
         skill: check.attr, rollLabel: check.label, rollDc: check.dc, actionTemplate: dmReq.message }))
       return
     }
@@ -521,42 +409,26 @@ async function handleUeChat(req: express.Request, res: express.Response, stream:
     finish({ ...applied, presentation })
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
-    finish({ ok: false, error: 'UE Engine AI DM chat failed' }, 500)
+    finish({ ok: false, error: 'DM chat failed' }, 500)
   }
 }
 
-app.post(['/api/ue/chat', '/ue/chat'], (req, res) => handleUeChat(req, res, false))
-app.post(['/api/ue/chat-stream', '/ue/chat-stream'], (req, res) => handleUeChat(req, res, true))
+app.post(['/api/dm', '/api/ue/chat'], (req, res) => handleDmChat(req, res, false))
+app.post(['/api/dm-stream', '/api/ue/chat-stream'], (req, res) => handleDmChat(req, res, true))
 
 
 
-// Authoritative UE5 Tactical Grid Query: reachable tiles, A* path & distance
-app.post(['/api/ue/tactical-query', '/ue/tactical-query'], (req, res) => {
+// Tactical grid query: reachable tiles, A* path & distance
+app.post(['/api/tactical-query', '/api/ue/tactical-query'], (req, res) => {
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    res.json(runUeTacticalQuery(rawBody))
+    res.json(runTacticalQuery(rawBody))
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
     res.status(500).json({ ok: false, error: 'Tactical query failed' })
   }
 })
 
-// Trigger Blender scene bake
-app.post(['/api/bake', '/bake'], async (req, res) => {
-  try {
-    const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const blueprint = rawBody
-    if (!blueprint || !blueprint.id) {
-      res.status(400).json({ ok: false, error: 'Invalid SceneBlueprint' })
-      return
-    }
-    const result = await bakeSceneGlb(blueprint)
-    res.json(result)
-  } catch (err: any) {
-    console.warn('Infinity World request failed or was interrupted.')
-    res.status(500).json({ ok: false, error: "Request could not be completed" })
-  }
-})
 
 async function generateOpeningSceneWithAI(
   premise: any,
@@ -1165,10 +1037,9 @@ app.use((req, res, next) => {
   next()
 })
 
-if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test') {
   app.listen(Number(PORT), '127.0.0.1', () => {
     console.log(`[Infinity World Server] Running at http://localhost:${PORT}`)
-    console.log(`[Infinity World Server] Blender available: ${isBlenderAvailable()}`)
     console.log(`[Infinity World Server] AI Providers:`, getAvailableProviders())
   })
   // Started by a release build of the game: shut down when the game exits, however it exits.

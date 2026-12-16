@@ -337,7 +337,7 @@ func send_action(action_name: String, extra_params: Dictionary = {}, speak_narra
 		payload["state"] = game_state
 
 	_set_busy(true)
-	_post_json("/api/ue/action", payload, func(ok: bool, code: int, data: Dictionary) -> void:
+	_post_json("/api/action", payload, func(ok: bool, code: int, data: Dictionary) -> void:
 		_set_busy(false)
 		if not ok or data.is_empty():
 			status_changed.emit("Action '%s' failed (HTTP %d)." % [action_name, code])
@@ -395,9 +395,9 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 			return
 		_apply_engine_response(data, true)
 	if stream_dm_replies:
-		_post_stream("/api/ue/chat-stream", payload, on_done)
+		_post_stream("/api/dm-stream", payload, on_done)
 	else:
-		_post_json("/api/ue/chat", payload, on_done)
+		_post_json("/api/dm", payload, on_done)
 
 
 func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
@@ -413,7 +413,7 @@ func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
 	}
 	if not pending_ability_id.is_empty():
 		payload["abilityId"] = pending_ability_id
-	_post_json("/api/ue/tactical-query", payload, func(ok: bool, _code: int, data: Dictionary) -> void:
+	_post_json("/api/tactical-query", payload, func(ok: bool, _code: int, data: Dictionary) -> void:
 		if ok and my_seq == tactical_query_seq and callback.is_valid():
 			callback.call(data)
 	)
@@ -781,7 +781,7 @@ func selected_key() -> String:
 
 func _build_headers(path: String) -> PackedStringArray:
 	var h := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
-	if path in ["/api/ue/chat", "/api/ue/chat-stream", "/api/new-game", "/api/generate-premise", "/api/tts"]:
+	if path in ["/api/dm", "/api/dm-stream", "/api/new-game", "/api/generate-premise", "/api/tts"]:
 		h.append("x-ai-provider: " + dm_provider)
 		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
 			h.append("x-" + dm_provider + "-api-key: " + selected_key())
@@ -887,7 +887,7 @@ func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void
 func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 	var req := HTTPRequest.new()
 	req.max_redirects = 0
-	req.timeout = 95.0 if path in ["/api/new-game", "/api/ue/chat", "/api/generate-premise"] else 30.0
+	req.timeout = 95.0 if path in ["/api/new-game", "/api/dm", "/api/generate-premise"] else 30.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		req.queue_free()

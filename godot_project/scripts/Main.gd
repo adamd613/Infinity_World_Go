@@ -2797,7 +2797,7 @@ func _test_local_settings() -> bool:
 	GameBridge.claude_api_key = "fixture-claude"
 	GameBridge.openai_api_key = "fixture-openai"
 	GameBridge.dm_provider = "claude"
-	var headers := GameBridge._build_headers("/api/ue/chat")
+	var headers := GameBridge._build_headers("/api/dm")
 	if not headers.has("x-claude-api-key: fixture-claude") or headers.size() != 4:
 		return false
 	if GameBridge._build_headers("/api/tts").size() != 3:

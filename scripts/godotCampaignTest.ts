@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyDMResponseToState, executeUEAction } from '../server/ueEngine.js'
+import { applyDMResponseToState, executeGameAction } from '../server/gameEngine.js'
 import { createStarterGameState, enterScene } from '../shared/state.js'
 import { defaultSpec, generateScene } from '../shared/sceneBuilder.js'
 import { detectCheckPrompt } from '../server/checks.js'
@@ -21,9 +21,9 @@ test('atlas restores the retained zone and refuses unknown locations', () => {
   const scene = state.scene!
   scene.description = 'A bell hangs over the shattered gate.'
   enterScene(state, generateScene(defaultSpec('island','Moon Reef','A salt marsh','medium',1)))
-  const blocked = executeUEAction({state, action:'return_to_zone',sceneId:'unexplored'})
+  const blocked = executeGameAction({state, action:'return_to_zone',sceneId:'unexplored'})
   assert.equal(blocked.state.scene?.name, 'Moon Reef')
-  const result = executeUEAction({state, action:'return_to_zone',sceneId:scene.id})
+  const result = executeGameAction({state, action:'return_to_zone',sceneId:scene.id})
   assert.equal(result.state.scene?.description,scene.description)
 })
 
@@ -31,7 +31,7 @@ test('choice tags preserve skill and DC through adjudication', () => {
   const request = '[Arcana DC 17] Read the glyph.'
   const check = detectCheckPrompt(request)!
   assert.equal(check.attr,'intellect')
-  const result = executeUEAction({action:'skill_check', skill:check.attr, rollDc:check.dc,
+  const result = executeGameAction({action:'skill_check', skill:check.attr, rollDc:check.dc,
     rollLabel:check.label, actionTemplate:request, state:createStarterGameState()})
   assert.equal(result.rolls?.[0].dc,17)
   assert.ok(result.dmFollowUpPrompt?.includes(request))
@@ -90,7 +90,7 @@ function movementFixture() {
 
 test('Jump is a movement segment, never a projectile, and cannot cross a wall', () => {
   const state = movementFixture()
-  const jump = (targetX: number, targetZ: number) => executeUEAction({state, action:'ability', abilityId:'jump', actorId:state.leaderId, targetX, targetZ})
+  const jump = (targetX: number, targetZ: number) => executeGameAction({state, action:'ability', abilityId:'jump', actorId:state.leaderId, targetX, targetZ})
   const blocked = jump(4,3)
   assert.equal(blocked.state.entities[state.leaderId].x, 2)
   const ok = jump(2,5)
@@ -101,7 +101,7 @@ test('Jump is a movement segment, never a projectile, and cannot cross a wall', 
 
 test('Walking takes a route around the entire wall without clipping a corner', () => {
   const state = movementFixture()
-  const move = executeUEAction({state, action:'move', actorId:state.leaderId, targetX:4, targetZ:3})
+  const move = executeGameAction({state, action:'move', actorId:state.leaderId, targetX:4, targetZ:3})
   const route = move.walkedPaths![state.leaderId]
   assert.ok(route.length > 4)
   assert.deepEqual(route.at(-1), {x:4,z:3})
@@ -110,7 +110,7 @@ test('Walking takes a route around the entire wall without clipping a corner', (
 
 test('Exit requires proximity, a valid unlocked gate and no combat', () => {
   const state = movementFixture()
-  const travel = (exitId = 'gate') => executeUEAction({state, action:'travel_exit', actorId:state.leaderId, exitId})
+  const travel = (exitId = 'gate') => executeGameAction({state, action:'travel_exit', actorId:state.leaderId, exitId})
   assert.ok(!travel().needsDmFollowUp)
   state.entities[state.leaderId].x = 5
   assert.ok(!travel('missing').needsDmFollowUp)

@@ -5,7 +5,7 @@
 import { createStarterGameState, applyEffect } from '../shared/state.js'
 import { defaultSpec, generateScene, sanitizeSpec } from '../shared/sceneBuilder.js'
 import { inferExitKind } from '../shared/sceneTransitions.js'
-import { executeUEAction } from '../server/ueEngine.js'
+import { executeGameAction } from '../server/gameEngine.js'
 import { buildGrid, flood, idx, isWalkable } from '../shared/grid.js'
 import type { GameState, SceneBlueprint } from '../shared/types.js'
 
@@ -71,7 +71,7 @@ const state = createStarterGameState({
 const start = state.scene!
 const fwd = start.exits[0]
 standNextTo(state, fwd.x, fwd.z)
-let res = executeUEAction({ action: 'travel_exit', state, exitId: fwd.id, actorId: state.leaderId })
+let res = executeGameAction({ action: 'travel_exit', state, exitId: fwd.id, actorId: state.leaderId })
 let s = res.state
 check(!!s.pendingTravel && s.pendingTravel.exitId === fwd.id, 'Travelling records which exit was used')
 check(res.needsDmFollowUp === true || (res as any).dmFollowUpPrompt !== undefined, 'Unknown destination asks the DM to build the next area')
@@ -95,7 +95,7 @@ check(fwdNow.linkedSceneId === 'grotto_1' && fwdNow.leadsTo === 'Glowworm Grotto
 
 // 4. Taking the way back returns to the retained start, arriving at the exit used.
 standNextTo(s, back!.x, back!.z)
-res = executeUEAction({ action: 'travel_exit', state: s, exitId: back!.id, actorId: s.leaderId })
+res = executeGameAction({ action: 'travel_exit', state: s, exitId: back!.id, actorId: s.leaderId })
 s = res.state
 check(s.scene!.id === start.id, 'Way back returns to the starting area without asking the DM')
 const h2 = s.entities[s.leaderId]
@@ -105,7 +105,7 @@ check(s.scene!.exits.filter((e) => e.linkedSceneId === 'grotto_1').length === 1,
 // 5. And forward again goes straight to the retained grotto.
 const fwd2 = s.scene!.exits.find((e) => e.id === fwd.id)!
 standNextTo(s, fwd2.x, fwd2.z)
-res = executeUEAction({ action: 'travel_exit', state: s, exitId: fwd2.id, actorId: s.leaderId })
+res = executeGameAction({ action: 'travel_exit', state: s, exitId: fwd2.id, actorId: s.leaderId })
 s = res.state
 check(s.scene!.id === 'grotto_1', 'Linked exit goes straight back to the grotto')
 check(s.scene!.exits.filter((e) => e.linkedSceneId === start.id).length === 1, 'Grotto still has exactly one way back')

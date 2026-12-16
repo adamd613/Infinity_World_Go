@@ -111,21 +111,21 @@ import {
   extractJsonAndSanitizeNarration,
 } from '../shared/aiGeminiShared.js'
 
-export interface UEFloatingTextEvent {
+export interface FloatingTextEvent {
   x: number
   z: number
   text: string
   color: string
 }
 
-export interface UEActionAnimEvent {
+export interface ActionAnimEvent {
   entityId: string
   actionType: 'attack' | 'cast' | 'interact' | 'heal' | 'hit' | 'death'
   targetX: number
   targetZ: number
 }
 
-export interface UEFleeAssessmentPayload {
+export interface FleeAssessmentPayload {
   canFlee: boolean
   isActorsTurn: boolean
   hasAction: boolean
@@ -140,7 +140,7 @@ export interface UEFleeAssessmentPayload {
   reason?: string
 }
 
-export interface UELevelUpOptionsPayload {
+export interface LevelUpOptionsPayload {
   heroId: string
   heroName: string
   archetype: string
@@ -172,7 +172,7 @@ export interface UELevelUpOptionsPayload {
   classUnlockAbilityId?: string
 }
 
-export interface UEEngineResponse {
+export interface GameEngineResponse {
   ok: boolean
   state: GameState
   narration?: string
@@ -180,18 +180,18 @@ export interface UEEngineResponse {
   combatLines: string[]
   choices?: string[]
   rolls: RollRecord[]
-  floatingTexts: UEFloatingTextEvent[]
-  actionAnims: UEActionAnimEvent[]
+  floatingTexts: FloatingTextEvent[]
+  actionAnims: ActionAnimEvent[]
   walkedPaths?: Record<string, (GridPoint & { jump?: boolean })[]>
   sfxCues: string[]
   selectedEntityId?: string
   combatAlert?: string
   xpGained?: number
   levelUpReadyIds?: string[]
-  levelUpOptions?: UELevelUpOptionsPayload
+  levelUpOptions?: LevelUpOptionsPayload
   /** A merchant's wares and prices, after get_shop, buy or sell. */
   shop?: Record<string, unknown>
-  fleeAssessment?: UEFleeAssessmentPayload
+  fleeAssessment?: FleeAssessmentPayload
   needsDmFollowUp?: boolean
   dmFollowUpPrompt?: string
   error?: string
@@ -201,8 +201,8 @@ interface EventSink {
   systemMessages: string[]
   combatLines: string[]
   rolls: RollRecord[]
-  floatingTexts: UEFloatingTextEvent[]
-  actionAnims: UEActionAnimEvent[]
+  floatingTexts: FloatingTextEvent[]
+  actionAnims: ActionAnimEvent[]
   walkedPaths: Record<string, (GridPoint & { jump?: boolean })[]>
   sfxCues: string[]
   selectedEntityId?: string
@@ -1722,7 +1722,7 @@ export function applyDMResponseToState(
   dmResp: DMResponse,
   reqMeta: { kind?: DMRequest['kind']; message?: string; actorId?: string },
   extraEvents?: EventSink
-): UEEngineResponse {
+): GameEngineResponse {
   const state = clone(rawState && rawState.scene ? rawState : createStarterGameState())
   const events = extraEvents || makeEventSink()
   if (reqMeta.kind === 'action') rememberAction(state, reqMeta.message, reqMeta.actorId)
@@ -1919,7 +1919,7 @@ export function applyDMResponseToState(
   }
 }
 
-export interface UEActionPayload {
+export interface GameActionPayload {
   action: string
   state?: GameState
   actorId?: string
@@ -1974,15 +1974,15 @@ function returnPartyFromCamp(state: GameState, events: EventSink): string {
   return narration
 }
 
-export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
+export function executeGameAction(payload: GameActionPayload): GameEngineResponse {
   const state = clone(payload.state && payload.state.scene ? payload.state : createStarterGameState())
   const events = makeEventSink()
   const action = (payload.action || '').toLowerCase().trim()
   let narration = ''
   let needsDmFollowUp = false
   let dmFollowUpPrompt = ''
-  let fleeAssessment: UEFleeAssessmentPayload | undefined
-  let levelUpOptions: UELevelUpOptionsPayload | undefined
+  let fleeAssessment: FleeAssessmentPayload | undefined
+  let levelUpOptions: LevelUpOptionsPayload | undefined
   let shop: Record<string, unknown> | undefined
 
   if (action === 'skill_check' && !spendNarrativeAction(state, payload.actorId)) {
@@ -2606,7 +2606,7 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
   }
 }
 
-export function runUeTacticalQuery(payload: {
+export function runTacticalQuery(payload: {
   state?: GameState
   actorId?: string
   cellX: number
