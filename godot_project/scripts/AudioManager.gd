@@ -134,12 +134,19 @@ func play_music_for_context(context_key: String) -> void:
 	if not music_enabled:
 		return
 	var resolved := context_key.to_lower()
+	if resolved in ["island", "ocean", "sky", "mountain", "glacier", "celestial", "desert", "dessert"]:
+		resolved = "forest"
+	elif resolved in ["city", "village", "steampunk"]:
+		resolved = "tavern"
+	elif resolved in ["sanguine", "abyssal", "cyberpunk", "astral", "space"]:
+		resolved = "castle"
 	if not music_tracks.has(resolved):
 		resolved = "crypt" if resolved != "main" else "main"
 	var cur_mp := music_player if active_music_slot == 0 else music_player_b
 	var next_slot := 1 - active_music_slot
 	var next_mp := music_player if next_slot == 0 else music_player_b
-	if resolved == current_track_key and cur_mp.playing:
+	if cur_mp.playing and cur_mp.stream == music_tracks.get(resolved):
+		current_track_key = resolved
 		return
 	var stream: AudioStream = music_tracks.get(resolved, null)
 	if stream == null:

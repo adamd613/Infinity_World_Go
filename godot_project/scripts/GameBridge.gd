@@ -1,5 +1,6 @@
 extends Node
 
+signal campaign_changed
 signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
 signal narration_received(text: String)
@@ -14,8 +15,8 @@ signal busy_changed(is_busy: bool)
 signal status_changed(text: String)
 signal combat_alert_received(text: String)
 
-const SERVER_URL := "http://localhost:8787"
-const CONFIG_PATH := "user://iw_settings.cfg"
+var SERVER_URL := "http://127.0.0.1:%d" % (int(OS.get_environment("IW_SERVER_PORT")) if OS.has_environment("IW_SERVER_PORT") else 8791)
+var config_path := "user://iw_settings.cfg"
 const SAVES_DIR := "user://saves"
 const HERO_VAULT_PATH := "user://hero_vault.json"
 
@@ -23,18 +24,27 @@ var game_state: Dictionary = {}
 var active_entity_id: String = ""
 var pending_action: String = "move"
 var pending_ability_id: String = ""
+const PROVIDERS := ["gemini", "openai", "claude"]
+var remember_keys := false
+var dm_provider := "gemini"
+var claude_api_key := ""
+var openai_api_key := ""
 var gemini_api_key: String = ""
 var selected_tts_voice: String = "onyx"
 var graphics_bloom: bool = true
 var graphics_fog: bool = true
 var graphics_shadows: bool = true
+var difficult_terrain: Array = []
+var abilities: Dictionary = {}
 var server_online: bool = false
 var is_busy: bool = false
-var last_narration_spoken: String = ""
+var campaign_revision := 0
+var voice_request := 0
 
 var level_up_ready_ids: Array = []
 var last_level_up_options: Dictionary = {}
 var last_roll: Dictionary = {}
+var pending_check := ""
 var tactical_query_seq: int = 0
 var last_action_sig: String = ""
 var last_action_msec: int = 0
@@ -43,14 +53,23 @@ var suppress_dm_followup: bool = false
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
-	_load_config()
+	if "--iw-autotest" in OS.get_cmdline_user_args():
+		config_path = "user://iw_settings.cfg.test-%d" % OS.get_process_id()
+	else:
+		_load_config()
 	check_health()
 
 
 func _load_config() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(CONFIG_PATH) == OK:
+	if cfg.load(config_path) == OK:
+		claude_api_key = str(cfg.get_value("settings", "claude_api_key", ""))
+		openai_api_key = str(cfg.get_value("settings", "openai_api_key", ""))
 		gemini_api_key = str(cfg.get_value("settings", "gemini_api_key", ""))
+		remember_keys = bool(cfg.get_value("settings", "remember_keys", not (gemini_api_key + openai_api_key + claude_api_key).is_empty()))
+		dm_provider = str(cfg.get_value("settings", "dm_provider", "openai" if gemini_api_key.is_empty() and not openai_api_key.is_empty() else "gemini"))
+		if not dm_provider in PROVIDERS:
+			dm_provider = "gemini"
 		selected_tts_voice = str(cfg.get_value("settings", "tts_voice", "onyx"))
 		graphics_bloom = bool(cfg.get_value("settings", "graphics_bloom", true))
 		graphics_fog = bool(cfg.get_value("settings", "graphics_fog", true))
@@ -64,9 +83,13 @@ func _load_config() -> void:
 		)
 
 
-func save_config() -> void:
+func save_config() -> bool:
 	var cfg := ConfigFile.new()
-	cfg.set_value("settings", "gemini_api_key", gemini_api_key)
+	cfg.set_value("settings", "dm_provider", dm_provider)
+	if remember_keys:
+		cfg.set_value("settings", "claude_api_key", claude_api_key)
+		cfg.set_value("settings", "openai_api_key", openai_api_key)
+		cfg.set_value("settings", "gemini_api_key", gemini_api_key)
 	cfg.set_value("settings", "tts_voice", selected_tts_voice)
 	cfg.set_value("settings", "graphics_bloom", graphics_bloom)
 	cfg.set_value("settings", "graphics_fog", graphics_fog)
@@ -76,22 +99,33 @@ func save_config() -> void:
 	cfg.set_value("settings", "music_volume", AudioManager.music_volume)
 	cfg.set_value("settings", "sfx_volume", AudioManager.sfx_volume)
 	cfg.set_value("settings", "voice_volume", AudioManager.voice_volume)
-	cfg.save(CONFIG_PATH)
+	cfg.set_value("settings", "remember_keys", remember_keys)
+	var tmp := config_path + ".tmp"
+	if cfg.save(tmp) != OK:
+		return false
+	if OS.get_name() in ["macOS", "Linux"] and FileAccess.set_unix_permissions(tmp, FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER) != OK:
+		DirAccess.remove_absolute(tmp)
+		return false
+	if DirAccess.rename_absolute(tmp, config_path) != OK:
+		DirAccess.remove_absolute(tmp)
+		return false
+	return true
 
 
-func save_gemini_api_key(key_str: String, callback: Callable = Callable()) -> void:
-	gemini_api_key = key_str.strip_edges()
-	save_config()
-	_post_json("/api/settings", {"geminiApiKey": gemini_api_key}, func(ok: bool, _code: int, data: Dictionary) -> void:
-		check_health()
-		if callback.is_valid():
-			callback.call(ok, data)
-	)
-	status_changed.emit("Saved personal Gemini API key." if not gemini_api_key.is_empty() else "Cleared personal Gemini API key.")
+func save_provider_keys(provider: String, gemini: String, openai: String, claude: String, remember: bool) -> bool:
+	remember_keys = remember
+	dm_provider = provider
+	claude_api_key = claude.strip_edges()
+	gemini_api_key = gemini.strip_edges()
+	openai_api_key = openai.strip_edges()
+	var wrote := save_config()
+	check_health()
+	return wrote
 
 
 func check_health() -> void:
 	var req := HTTPRequest.new()
+	req.max_redirects = 0
 	req.timeout = 5.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -102,22 +136,41 @@ func check_health() -> void:
 			var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 			if typeof(parsed) == TYPE_DICTIONARY:
 				info = parsed
+		ok = ok and info.get("client") == "infinity-godot"
+		difficult_terrain = info.get("difficultTerrain", [])
+		abilities = info.get("abilities", {})
 		server_online = ok
 		health_checked.emit(ok, info)
 	)
 	req.request(SERVER_URL + "/api/health")
 
 
-func quick_start_crypt() -> void:
-	game_state = {}
+func _replace_campaign(state: Dictionary) -> void:
+	campaign_revision += 1
+	tactical_query_seq += 1
+	voice_request += 1
+	AudioManager.narrator_player.stop()
+	game_state = state
 	active_entity_id = ""
 	pending_action = "move"
 	pending_ability_id = ""
 	level_up_ready_ids = []
-	send_action("starter", {}, true)
+	last_level_up_options = {}
+	last_roll = {}
+	pending_check = ""
+	last_action_sig = ""
+	campaign_changed.emit()
+
+
+func quick_start_crypt() -> void:
+	if not is_busy:
+		_replace_campaign({})
+		send_action("starter", {}, true)
 
 
 func start_custom_campaign(spec: Dictionary) -> void:
+	if is_busy:
+		return
 	var default_attrs := {
 		"might": 14, "agility": 12, "resilience": 13,
 		"intellect": 10, "awareness": 12, "presence": 12,
@@ -126,7 +179,7 @@ func start_custom_campaign(spec: Dictionary) -> void:
 	var attrs: Dictionary = raw_attrs if typeof(raw_attrs) == TYPE_DICTIONARY else default_attrs
 	var character := {
 		"name": str(spec.get("name", "Brannoc Ironvow")),
-		"pronouns": "they/them",
+		"pronouns": spec.get("pronouns", "they/them"),
 		"archetype": str(spec.get("archetype", "vanguard")).to_lower(),
 		"race": str(spec.get("race", "human")).to_lower(),
 		"origin": str(spec.get("origin", "exiled_noble")).to_lower(),
@@ -134,8 +187,10 @@ func start_custom_campaign(spec: Dictionary) -> void:
 		"attributes": attrs,
 		"appearance": {
 			"armorTheme": "medieval",
-			"bodyType": "average",
-			"weaponStyle": "sword_shield",
+			"bodyType": spec.get("bodyType", "average"),
+			"cloth": spec.get("tint", "#ffffff"),
+			"accent": "#d3ac62", "skin": "#cb956c", "hair": "#402d22",
+			"weaponStyle": {"arcanist":"staff", "shadowblade":"dual_daggers", "ranger":"bow", "bard":"lute", "monk":"unarmed", "warlock":"grimoire_wand"}.get(spec.get("archetype"), "sword_shield"),
 			"headgear": "none",
 		},
 	}
@@ -156,19 +211,25 @@ func start_custom_campaign(spec: Dictionary) -> void:
 			system_message_received.emit(err_msg)
 			return
 		if data.has("scene"):
-			game_state = data
+			_replace_campaign(data)
 		elif data.has("state"):
-			game_state = data["state"]
+			_replace_campaign(data["state"])
+		else:
+			return
 		_sync_active_entity(data)
 		state_updated.emit(game_state, {})
 		AudioManager.play_sfx("SFX_UiClick")
 		var scene_dict: Dictionary = game_state.get("scene", {})
 		AudioManager.play_music_for_context(str(scene_dict.get("theme", "crypt")))
 		_speak_latest_dm_log(game_state)
+		_autosave()
 	)
 
 
 func send_action(action_name: String, extra_params: Dictionary = {}, speak_narration: bool = true) -> void:
+	if is_busy or (not pending_check.is_empty() and action_name != "reroll_inspiration"):
+		status_changed.emit("Finish the current action first.")
+		return
 	var sig := action_name + "|" + JSON.stringify(extra_params)
 	var now := Time.get_ticks_msec()
 	if sig == last_action_sig and (now - last_action_msec) < 120:
@@ -189,11 +250,25 @@ func send_action(action_name: String, extra_params: Dictionary = {}, speak_narra
 		if not ok or data.is_empty():
 			status_changed.emit("Action '%s' failed (HTTP %d)." % [action_name, code])
 			return
+		if action_name in ["skill_check", "reroll_inspiration"] and data.get("needsDmFollowUp", false) and not suppress_dm_followup:
+			pending_check = str(data.get("dmFollowUpPrompt", ""))
+			data["needsDmFollowUp"] = false
 		_apply_engine_response(data, speak_narration)
 	)
 
 
+func accept_check() -> void:
+	if pending_check.is_empty():
+		return
+	var prompt := pending_check
+	pending_check = ""
+	send_dm_chat(prompt, "system")
+
+
 func send_dm_chat(message: String, kind: String = "action") -> void:
+	if is_busy or not pending_check.is_empty():
+		status_changed.emit("Finish the current action first.")
+		return
 	var clean_msg := message.strip_edges()
 	if clean_msg.is_empty():
 		return
@@ -208,7 +283,13 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 	_post_json("/api/ue/chat", payload, func(ok: bool, code: int, data: Dictionary) -> void:
 		_set_busy(false)
 		if not ok or data.is_empty():
-			status_changed.emit("AI DM request failed (HTTP %d) — check Gemini API key." % code)
+			system_message_received.emit("AI DM request failed (HTTP %d) — check your DM settings." % code)
+			return
+		if data.get("needsDmFollowUp", false) and not suppress_dm_followup:
+			pending_check = str(data.get("dmFollowUpPrompt", ""))
+			data["needsDmFollowUp"] = false
+		if data.get("error"):
+			system_message_received.emit(str(data.get("narration", "The DM could not respond. Check Settings and try again.")))
 			return
 		_apply_engine_response(data, true)
 	)
@@ -242,17 +323,27 @@ func request_tts(text: String) -> void:
 	if clean.length() > 420:
 		clean = clean.substr(0, 420)
 
+	voice_request += 1
+	var ticket := voice_request
 	var req := HTTPRequest.new()
-	req.timeout = 20.0
+	req.max_redirects = 0
+	req.timeout = 65.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		req.queue_free()
-		if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+		if ticket == voice_request and result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
 			AudioManager.play_narrator_wav(body)
 	)
-	var headers := _build_headers()
+	var headers := _build_headers("/api/tts")
 	var body_str := JSON.stringify({"text": clean, "voice": selected_tts_voice})
 	req.request(SERVER_URL + "/api/tts", headers, HTTPClient.METHOD_POST, body_str)
+
+
+func _autosave() -> void:
+	if suppress_dm_followup:
+		return
+	if not save_to_slot(0):
+		system_message_received.emit("Autosave failed. Try a manual save before leaving.")
 
 
 func save_to_slot(slot_idx: int) -> bool:
@@ -266,16 +357,27 @@ func save_to_slot(slot_idx: int) -> bool:
 		leader_name = str(entities[active_entity_id].get("name", "Hero"))
 	var payload := {
 		"slot": slot_idx,
+		"activeId": active_entity_id,
+		"checkPrompt": pending_check,
+		"checkRoll": last_roll if not pending_check.is_empty() else {},
+		"levelUpReadyIds": level_up_ready_ids,
 		"savedAt": Time.get_datetime_string_from_system(false, true),
 		"zone": str(scene.get("name", "Realm")),
 		"leader": leader_name,
 		"state": game_state,
 	}
-	var f := FileAccess.open("%s/slot_%d.json" % [SAVES_DIR, slot_idx], FileAccess.WRITE)
+	var path := "%s/slot_%d.json" % [SAVES_DIR, slot_idx]
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify(payload))
+	var written := f.store_string(JSON.stringify(payload))
+	f.flush()
+	var complete := written and f.get_error() == OK
 	f.close()
+	if not complete or DirAccess.rename_absolute(path + ".tmp", path) != OK:
+		return false
+	if slot_idx == 0:
+		return true
 	AudioManager.play_sfx("SFX_UiClick")
 	system_message_received.emit("Saved adventure to Slot %d (%s)." % [slot_idx, str(scene.get("name", "Realm"))])
 	return true
@@ -291,26 +393,37 @@ func load_from_slot(slot_idx: int) -> bool:
 	var txt := f.get_as_text()
 	f.close()
 	var parsed: Variant = JSON.parse_string(txt)
-	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("state"):
+	if is_busy or typeof(parsed) != TYPE_DICTIONARY or not _valid_save(parsed):
 		return false
-	game_state = parsed["state"]
-	_sync_active_entity({})
+	_replace_campaign(parsed["state"])
+	level_up_ready_ids = parsed.get("levelUpReadyIds", [])
+	_sync_active_entity({"selectedEntityId": parsed.get("activeId", "")})
+	_sync_music()
 	state_updated.emit(game_state, {})
 	AudioManager.play_sfx("SFX_UiClick")
-	system_message_received.emit("Loaded adventure from Slot %d." % slot_idx)
+	if parsed.get("checkRoll") is Dictionary and not parsed["checkRoll"].is_empty():
+		last_roll = parsed["checkRoll"]
+		pending_check = str(parsed.get("checkPrompt", ""))
+		dice_roll_received.emit(last_roll)
+	system_message_received.emit("Resumed autosave." if slot_idx == 0 else "Loaded adventure from Slot %d." % slot_idx)
 	return true
+
+
+func _valid_save(payload: Dictionary) -> bool:
+	var state: Variant = payload.get("state")
+	return state is Dictionary and state.get("scene") is Dictionary and state.get("entities") is Dictionary and state.get("combat") is Dictionary and state.get("partyIds") is Array and payload.get("levelUpReadyIds", []) is Array
 
 
 func list_save_slots() -> Array:
 	var out: Array = []
-	for i in range(1, 6):
+	for i in range(0, 6):
 		var p := "%s/slot_%d.json" % [SAVES_DIR, i]
 		if FileAccess.file_exists(p):
 			var f := FileAccess.open(p, FileAccess.READ)
 			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else null
 			if f:
 				f.close()
-			if typeof(parsed) == TYPE_DICTIONARY:
+			if typeof(parsed) == TYPE_DICTIONARY and _valid_save(parsed):
 				out.append({
 					"slot": i,
 					"empty": false,
@@ -378,6 +491,7 @@ func delete_hero_from_vault(idx: int) -> Array:
 
 
 func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
+	var opening := game_state.is_empty()
 	if data.has("state") and typeof(data["state"]) == TYPE_DICTIONARY:
 		game_state = data["state"]
 	_sync_active_entity(data)
@@ -407,8 +521,15 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	var rolls: Variant = data.get("rolls", [])
 	if typeof(rolls) == TYPE_ARRAY and not rolls.is_empty():
-		last_roll = rolls[-1]
-		dice_roll_received.emit(last_roll)
+		for i in range(rolls.size() - 1, -1, -1):
+			var roll: Dictionary = rolls[i]
+			if int(roll.get("sides", 0)) == 20 and roll.has("dc"):
+				last_roll = roll
+				dice_roll_received.emit(roll)
+				break
+
+	if data.has("state") and not data.has("levelUpOptions") and not data.has("fleeAssessment"):
+		_autosave()
 
 	if data.has("combatLines") and typeof(data["combatLines"]) == TYPE_ARRAY:
 		for cline in data["combatLines"]:
@@ -424,24 +545,35 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	var nar := str(data.get("narration", "")).strip_edges()
 	if not nar.is_empty():
-		narration_received.emit(nar)
+		if not opening:
+			narration_received.emit(nar)
 		if speak_narration:
 			request_tts(nar)
-	elif speak_narration:
+	elif opening and speak_narration:
 		_speak_latest_dm_log(game_state)
 
 	var follow_prompt := str(data.get("dmFollowUpPrompt", "")).strip_edges()
 	if bool(data.get("needsDmFollowUp", false)) and not follow_prompt.is_empty() and not suppress_dm_followup:
+		var revision := campaign_revision
 		get_tree().create_timer(0.35).timeout.connect(func() -> void:
-			if not is_busy:
+			if not is_busy and revision == campaign_revision:
 				send_dm_chat(follow_prompt, "system")
 		)
 
+	_sync_music()
+
+
+func _sync_music() -> void:
 	var scene_dict: Dictionary = game_state.get("scene", {})
 	if bool(scene_dict.get("isCamp", false)):
 		AudioManager.play_music_for_context("camp")
 	elif bool(game_state.get("combat", {}).get("active", false)):
-		AudioManager.play_music_for_context("combat")
+		var boss := false
+		for entity in game_state.get("entities", {}).values():
+			if entity.get("isBoss", false) and int(entity.get("hp", 0)) > 0:
+				boss = true
+				break
+		AudioManager.play_music_for_context("boss" if boss else "combat")
 	else:
 		AudioManager.play_music_for_context(str(scene_dict.get("theme", "crypt")))
 
@@ -449,10 +581,10 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 func _sync_active_entity(data: Dictionary) -> void:
 	var sel := str(data.get("selectedEntityId", ""))
 	var entities: Dictionary = game_state.get("entities", {})
-	if not sel.is_empty() and entities.has(sel):
+	if sel in game_state.get("partyIds", []) and entities.has(sel):
 		active_entity_id = sel
 		return
-	if not active_entity_id.is_empty() and entities.has(active_entity_id):
+	if active_entity_id in game_state.get("partyIds", []) and entities.has(active_entity_id):
 		return
 	var leader := str(game_state.get("leaderId", ""))
 	if not leader.is_empty() and entities.has(leader):
@@ -464,30 +596,40 @@ func _sync_active_entity(data: Dictionary) -> void:
 
 
 func _speak_latest_dm_log(state: Dictionary) -> void:
-	var logs: Variant = state.get("logs", [])
+	var logs: Variant = state.get("log", state.get("logs", []))
 	if typeof(logs) != TYPE_ARRAY or logs.is_empty():
 		return
 	for i in range(logs.size() - 1, -1, -1):
 		var entry: Variant = logs[i]
 		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("kind", "")) == "dm":
 			var txt := str(entry.get("text", "")).strip_edges()
-			if not txt.is_empty() and txt != last_narration_spoken:
-				last_narration_spoken = txt
-				narration_received.emit(txt)
+			if not txt.is_empty():
 				request_tts(txt)
 			return
 
 
-func _build_headers() -> PackedStringArray:
+func selected_key() -> String:
+	match dm_provider:
+		"openai":
+			return openai_api_key
+		"claude":
+			return claude_api_key
+	return gemini_api_key
+
+
+func _build_headers(path: String) -> PackedStringArray:
 	var h := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
-	if not gemini_api_key.is_empty():
-		h.append("x-gemini-api-key: " + gemini_api_key)
+	if path in ["/api/ue/chat", "/api/new-game", "/api/generate-premise", "/api/tts"]:
+		h.append("x-ai-provider: " + dm_provider)
+		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
+			h.append("x-" + dm_provider + "-api-key: " + selected_key())
 	return h
 
 
 func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 	var req := HTTPRequest.new()
-	req.timeout = 30.0
+	req.max_redirects = 0
+	req.timeout = 95.0 if path in ["/api/new-game", "/api/ue/chat", "/api/generate-premise"] else 30.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		req.queue_free()
@@ -501,7 +643,7 @@ func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 		if callback.is_valid():
 			callback.call(ok, code, parsed_dict)
 	)
-	var err := req.request(SERVER_URL + path, _build_headers(), HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := req.request(SERVER_URL + path, _build_headers(path), HTTPClient.METHOD_POST, JSON.stringify(payload))
 	if err != OK:
 		req.queue_free()
 		if callback.is_valid():

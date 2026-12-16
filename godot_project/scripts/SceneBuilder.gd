@@ -21,6 +21,16 @@ var biome_mat_cache: Dictionary = {}
 var weathered_stone_mat: StandardMaterial3D
 var weathered_wood_mat: StandardMaterial3D
 var kits_loaded: bool = false
+var terrain_heights: Array = []
+var static_signature := 0
+
+func ground_y(x: int, z: int) -> float:
+	var i := z * scene_width + x
+	if x < 0 or x >= scene_width or i < 0 or i >= terrain_heights.size():
+		return 0.0
+	return float(terrain_heights[i]) * 0.45
+
+
 var current_scene_id: String = ""
 var scene_width: int = 18
 var scene_depth: int = 18
@@ -269,10 +279,13 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 
 	var sid := str(scene.get("id", ""))
 	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
+	var signature := hash([scene.get("obstacles"), scene.get("interactables"), scene.get("heights"), scene.get("exits"), scene.get("theme")])
 	if changed_scene:
 		current_scene_id = sid
 		_clear_children(unit_scene_container)
 		units_by_id.clear()
+	if changed_scene or static_signature != signature:
+		static_signature = signature
 		_rebuild_static_world(scene)
 
 	_rebuild_surfaces(scene)
@@ -316,25 +329,29 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	sun_light.light_energy = 1.35 if is_camp else 1.15
 
 	# Pick Poly Haven PBR material for floor & wall
-	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"])
+	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"]).duplicate()
+	if not is_camp:
+		floor_pbr.albedo_color = floor_pbr.albedo_color.lerp(Color.from_string(str(scene.get("floorColor", "")), pal["sun"]), 0.26)
+		_add_weather(theme, w, d)
 	var wall_pbr: StandardMaterial3D = biome_mat_cache.get(pal["wall_mat"], biome_mat_cache["crypt_wall"])
 
 	var tile_mm := MultiMesh.new()
 	tile_mm.transform_format = MultiMesh.TRANSFORM_3D
 	var box := BoxMesh.new()
-	box.size = Vector3(tile_size * 0.99, 0.22, tile_size * 0.99)
+	box.size = Vector3(tile_size * 0.999, 1.2, tile_size * 0.99)
 	box.material = floor_pbr
 	tile_mm.mesh = box
 	tile_mm.instance_count = w * d
 
 	var heights: Variant = scene.get("heights", [])
+	terrain_heights = heights if heights is Array else []
 	var idx_counter := 0
 	for z in range(d):
 		for x in range(w):
 			var elev := 0
 			if typeof(heights) == TYPE_ARRAY and idx_counter < heights.size():
 				elev = int(heights[idx_counter])
-			var y_top := elev * 0.45 - 0.11
+			var y_top := elev * 0.45 - 0.6
 			var xf := Transform3D(Basis(), Vector3((x + 0.5) * tile_size, y_top, (z + 0.5) * tile_size))
 			tile_mm.set_instance_transform(idx_counter, xf)
 			idx_counter += 1
@@ -353,18 +370,28 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			var oz := int(obs.get("z", 0))
 			var ow := maxi(1, int(obs.get("w", 1)))
 			var od := maxi(1, int(obs.get("d", 1)))
+			var kind := str(obs.get("type", "wall"))
+			var difficult := kind in GameBridge.difficult_terrain
+			var passable := difficult or kind in ["stairs", "climbable_ladder", "archway", "ancient_root_arch"]
 			for dx in range(ow):
 				for dz in range(od):
 					var cell := Vector2i(ox + dx, oz + dz)
 					if nav_grid.is_in_boundsv(cell):
-						nav_grid.set_point_solid(cell, true)
-			_spawn_obstacle(obs, wall_pbr)
+						if not passable:
+							nav_grid.set_point_solid(cell, true)
+						elif difficult:
+							nav_grid.set_point_weight_scale(cell, 2.0)
+			_spawn_obstacle(obs, wall_pbr, passable)
 
 	# Interactables
 	var interactables: Variant = scene.get("interactables", [])
 	if typeof(interactables) == TYPE_ARRAY:
 		for it in interactables:
 			if typeof(it) != TYPE_DICTIONARY or bool(it.get("hidden", false)):
+				continue
+			var kind := str(it.get("type", ""))
+			var status := str(it.get("state", ""))
+			if kind == "cracked_wall" and status in ["used", "open"]:
 				continue
 			_spawn_interactable(it)
 
@@ -397,12 +424,12 @@ func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h
 	if aabb.size.y > 0.05:
 		var s := clampf(target_h / aabb.size.y, 0.5, 2.6)
 		mi.scale = Vector3.ONE * s
-		mi.position.y = -aabb.position.y * s
+		mi.position.y = pos.y - aabb.position.y * s
 	static_scene_container.add_child(mi)
 	return true
 
 
-func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D) -> void:
+func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bool) -> void:
 	var kind := str(obs.get("type", "wall")).to_lower()
 	var ox := float(obs.get("x", 0))
 	var oz := float(obs.get("z", 0))
@@ -411,9 +438,9 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D) -> void:
 	var oh := float(obs.get("h", 0.0))
 	var rot_deg := float(obs.get("rot", 0.0))
 
-	var pos := Vector3((ox + ow * 0.5) * tile_size, 0.0, (oz + od * 0.5) * tile_size)
+	var pos := Vector3((ox + ow * 0.5) * tile_size, ground_y(int(ox), int(oz)), (oz + od * 0.5) * tile_size)
 	var mesh_key: String = OBSTACLE_MESH_MAP.get(kind, "")
-	if not mesh_key.is_empty() and ow <= 2.0 and od <= 2.0:
+	if not passable and not mesh_key.is_empty() and ow <= 2.0 and od <= 2.0:
 		var tgt_h := oh if oh > 0.2 else (2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35)
 		var mat: Material = weathered_wood_mat if kind in ["table", "crate", "barrel", "bookshelf", "tent", "barricade"] else weathered_stone_mat
 		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, mat):
@@ -422,10 +449,17 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D) -> void:
 	var wall := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	var h := oh if oh > 0.2 else (2.5 if kind == "wall" else 1.2)
+	if passable:
+		h = 0.08
+		if kind in ["archway", "ancient_root_arch"]:
+			if _place_cached_prop("it_portal_arch", pos, rot_deg, 2.8, weathered_stone_mat):
+				return
+			pos.y += 2.7
+			h = 0.35
 	bm.size = Vector3(ow * tile_size * 0.98, h, od * tile_size * 0.98)
 	bm.material = wall_mat
 	wall.mesh = bm
-	wall.position = Vector3(pos.x, h * 0.5, pos.z)
+	wall.position = Vector3(pos.x, pos.y + h * 0.5, pos.z)
 	static_scene_container.add_child(wall)
 
 
@@ -435,7 +469,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 	var ix := float(it.get("x", 0))
 	var iz := float(it.get("z", 0))
 	var rot_deg := float(it.get("rot", 0))
-	var pos := Vector3((ix + 0.5) * tile_size, 0.0, (iz + 0.5) * tile_size)
+	var pos := Vector3((ix + 0.5) * tile_size, ground_y(int(ix), int(iz)), (iz + 0.5) * tile_size)
 
 	var holder := Node3D.new()
 	holder.position = pos
@@ -488,7 +522,7 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 	var side := str(ex.get("side", "north")).to_lower()
 	var gx := int(ex.get("x", w / 2 if side in ["north", "south"] else (w - 2 if side == "east" else 1)))
 	var gz := int(ex.get("z", 1 if side == "north" else (d - 2 if side == "south" else d / 2)))
-	var pos := Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
+	var pos := Vector3((gx + 0.5) * tile_size, ground_y(int(gx), int(gz)), (gz + 0.5) * tile_size)
 
 	_place_cached_prop("it_portal_arch", pos, 0.0, 2.4, weathered_stone_mat)
 	_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
@@ -528,14 +562,14 @@ func _rebuild_surfaces(scene: Dictionary) -> void:
 		var kind := str(s.get("type", "fire"))
 		if kind.to_lower() in ["fire", "poison", "oil", "electrified_water", "acid"]:
 			hazard_cells["%d,%d" % [sx, sz]] = kind.to_lower()
-		var pos := Vector3((float(sx) + 0.5) * tile_size, 0.0, (float(sz) + 0.5) * tile_size)
+		var pos := Vector3((float(sx) + 0.5) * tile_size, ground_y(int(sx), int(sz)), (float(sz) + 0.5) * tile_size)
 		surface_container.add_child(vfx_manager.create_surface_patch(pos, kind, tile_size))
 
 
 func compute_local_path(from_cell: Vector2i, to_cell: Vector2i) -> Dictionary:
 	if not nav_grid.is_in_boundsv(from_cell) or not nav_grid.is_in_boundsv(to_cell):
 		return {"cells": [], "dist_ft": 0, "hazard": ""}
-	var pts: PackedVector2Array = nav_grid.get_id_path(from_cell, to_cell, true)
+	var pts: PackedVector2Array = nav_grid.get_id_path(from_cell, to_cell, false)
 	var cells: Array[Dictionary] = []
 	var hazard_hit := ""
 	for p: Vector2 in pts:
@@ -585,6 +619,8 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 		var ent: Dictionary = entities[eid]
 		if is_camp and str(ent.get("faction", "")) != "party":
 			continue
+		if not is_camp and eid in state.get("campPartyIds", []):
+			continue
 		keep_ids[eid] = true
 
 	for existing_id in units_by_id.keys().duplicate():
@@ -605,6 +641,7 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			u.set_selected(eid == active_id)
 		else:
 			var nu := UnitController.new()
+			nu.terrain = self
 			unit_scene_container.add_child(nu)
 			nu.setup(ent, tile_size)
 			nu.set_selected(eid == active_id)
@@ -700,7 +737,65 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		)
 
 
+func _add_weather(theme: String, w: int, depth: int) -> void:
+	var snow := theme in ["glacier", "mountain"]
+	var sparks := theme in ["volcano", "abyssal", "sanguine"]
+	var rain := theme in ["swamp", "ocean", "cyberpunk", "sewer"]
+	if not snow and not sparks and not rain and theme not in ["forest", "astral", "celestial", "sky", "space", "island", "plains"]:
+		return
+	var motes := CPUParticles3D.new()
+	motes.position = Vector3(w * tile_size / 2, 0.1 if sparks else (8.0 if rain or snow else 2.0), depth * tile_size / 2)
+	motes.amount = mini(w * depth * (4 if rain else 1), 2600)
+	motes.lifetime = 1.1 if rain else 6.5
+	motes.preprocess = motes.lifetime
+	motes.visibility_aabb = AABB(Vector3(-w, -10, -depth), Vector3(2*w, 20, 2*depth))
+	var flow := motes
+	flow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	flow.emission_box_extents = Vector3(w, 0.5, depth)
+	flow.direction = Vector3(0.12, -1 if rain or snow else 1, 0.1)
+	flow.spread = 4 if rain else 26
+	flow.initial_velocity_min = 9.0 if rain else (1.4 if snow else 0.35)
+	flow.initial_velocity_max = flow.initial_velocity_min * 1.45
+	flow.gravity = Vector3.ZERO
+	flow.scale_amount_min = 0.45
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(0.014, 0.32) if rain else Vector2(0.045, 0.045)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_color = Color("98cbff60") if rain else (Color("ff8439dc") if sparks else Color("edfffbb0"))
+	mesh.material = mat
+	motes.mesh = mesh
+	static_scene_container.add_child(motes)
+
+
 func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:
+	var palette := _base_palette(theme, is_camp)
+	if is_camp:
+		return palette
+	var hues := {
+		"ocean":"60cce7", "island":"70e5c4", "glacier":"b5dfff", "mountain":"a7bcd6",
+		"astral":"bb85fe", "celestial":"ffe1a4", "space":"7169ff", "sky":"b5efff",
+		"cyberpunk":"ed58c6", "steampunk":"e79555", "city":"c4cde6", "sewer":"8aa750",
+		"sanguine":"ef414d", "castle":"c784b8", "volcano":"ff5827", "abyssal":"a855ff",
+		"forest":"86c66a", "swamp":"93a94b", "plains":"dbdb80", "desert":"ffbe76",
+		"dessert":"f4a8c1", "village":"f2c887", "ruins":"adbd98", "temple":"f9d47e",
+		"cavern":"599ace", "tavern":"ffb761", "crypt":"7b93bf"
+	}
+	var light := Color.from_string(hues.get(theme, "8795ad"), Color.WHITE)
+	palette.sun = palette.sun.lerp(light, 0.44)
+	palette.ambient = palette.ambient.lerp(light * 0.40, 0.42)
+	palette.fog = light.darkened(0.83)
+	palette.sky = light.darkened(0.91)
+	if theme in ["island", "village", "mountain", "desert", "dessert"]:
+		palette.floor_mat = "forest_ground"
+	elif theme in ["astral", "space", "cyberpunk", "sanguine"]:
+		palette.floor_mat = "abyss_floor"
+	return palette
+
+
+func _base_palette(theme: String, is_camp: bool) -> Dictionary:
 	if is_camp or "tavern" in theme:
 		return {
 			"sky": Color(0.05, 0.04, 0.04),

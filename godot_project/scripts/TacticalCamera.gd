@@ -15,6 +15,7 @@ signal right_click_pressed()
 @export var zoom_min: float = 7.0
 @export var zoom_max: float = 34.0
 
+@onready var terrain: SceneBuilder = $"../SceneBuilder"
 var cam: Camera3D
 var hover_ring: MeshInstance3D
 var hover_mat: StandardMaterial3D
@@ -126,7 +127,7 @@ func set_targeting_visuals(active: bool, origin_world: Vector3, range_m: float, 
 	var rm := MeshInstance3D.new()
 	rm.mesh = ring_mesh
 	rm.material_override = line_mat
-	rm.position = Vector3(origin_world.x, 0.0, origin_world.z)
+	rm.position = Vector3(origin_world.x, origin_world.y, origin_world.z)
 	targeting_root.add_child(rm)
 
 	if hover_world != Vector3.INF and origin_world.distance_to(hover_world) > 0.6:
@@ -165,7 +166,7 @@ func set_combat_move_ring(active: bool, origin_world: Vector3, radius_m: float) 
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = line_mat
-	mi.position = Vector3(origin_world.x, 0.0, origin_world.z)
+	mi.position = Vector3(origin_world.x, origin_world.y, origin_world.z)
 	move_ring_root.add_child(mi)
 
 
@@ -193,7 +194,7 @@ func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false) -> void
 		cm.height = 0.03
 		cm.material = mat
 		dot.mesh = cm
-		dot.position = Vector3((gx + 0.5) * tile_size, 0.04, (gz + 0.5) * tile_size)
+		dot.position = Vector3((gx + 0.5) * tile_size, terrain.ground_y(int(gx), int(gz)) + 0.04, (gz + 0.5) * tile_size)
 		breadcrumb_root.add_child(dot)
 
 
@@ -241,6 +242,16 @@ func _process(delta: float) -> void:
 	_apply_transform(minf(1.0, delta * 12.0))
 
 
+func _terrain_hit(origin: Vector3, direction: Vector3, distance_to_plane: float) -> Vector3:
+	var hit := origin + direction * distance_to_plane
+	for i in range(3):
+		var elevation := terrain.ground_y(floori(hit.x / tile_size), floori(hit.z / tile_size))
+		if absf(hit.y - elevation) < 0.001:
+			break
+		hit = origin + direction * ((elevation - origin.y) / direction.y)
+	return hit
+
+
 func _update_hover_ring() -> void:
 	var mp := get_viewport().get_mouse_position()
 	var from := cam.project_ray_origin(mp)
@@ -274,10 +285,10 @@ func _update_hover_ring() -> void:
 	if t <= 0.0:
 		hover_ring.visible = false
 		return
-	var world_hit := from + dir * t
+	var world_hit := _terrain_hit(from, dir, t)
 	var cx := int(floorf(world_hit.x / tile_size))
 	var cz := int(floorf(world_hit.z / tile_size))
-	hover_ring.global_position = Vector3((cx + 0.5) * tile_size, 0.035, (cz + 0.5) * tile_size)
+	hover_ring.global_position = Vector3((cx + 0.5) * tile_size, terrain.ground_y(cx, cz) + 0.035, (cz + 0.5) * tile_size)
 	hover_ring.visible = true
 
 	var cur_cell := Vector2i(cx, cz)
@@ -359,7 +370,7 @@ func _pick_screen_point(screen_pos: Vector2) -> void:
 	if absf(dir.y) > 0.001:
 		var t := -from.y / dir.y
 		if t > 0.0:
-			var world_hit := from + dir * t
+			var world_hit := _terrain_hit(from, dir, t)
 			var cx := int(floorf(world_hit.x / tile_size))
 			var cz := int(floorf(world_hit.z / tile_size))
 			ground_clicked.emit(cx, cz)

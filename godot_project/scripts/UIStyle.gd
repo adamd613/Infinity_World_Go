@@ -385,3 +385,47 @@ void fragment() {
 	sm.shader = _vignette_shader
 	rect.material = sm
 	return rect
+
+
+# Small line illustrations for the core actions. Cache textures across dock refreshes.
+const ACTION_ART := {
+	"Attack": "M3 21l5-5m-3-4 7 7M8 14 16 4l5-1-1 5-10 8z",
+	"Cleaving Strike": "M3 21 17 4M10 4q7 1 11 8l-6 5-4-6-5-3zM3 14q1-9 10-12",
+	"Javelin": "M3 21 17 7M13 6l9-4-4 9zM2 17l4-4M7 22l4-4",
+	"Second Wind": "M12 21 3 12C-2 4 8 0 12 7 16 0 26 4 21 12zM8 12h8M12 8v8",
+	"Shove": "M2 7h6l5 5-5 5H2M16 4l5 8-5 8M2 12h10",
+	"Dash": "M2 6h9M1 12h6M3 18h8M11 9l3 3-3 3M15 5l7 7-7 7",
+	"Riposte": "M3 21l5-5m-3-4 7 7M8 14 16 4l5-1-1 5-10 8zM3 9V4h6M3 4l5 5",
+	"Jump": "M2 19h5m10 0h5M4 15Q11-6 20 13M14 11l6 3 1-7",
+	"Hide": "M2 12Q12-1 22 12 12 25 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 3l18 18",
+	"Help": "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",
+	"Dip Weapon": "M4 21h16M6 17h12M7 3l8 10-1 3-3-1L3 6M4 11l7-6M18 11q5-5 2-8-5 5-2 8z",
+	"Disengage": "M11 3H4v18h7M8 12h13m-6-6 6 6-6 6",
+	"Throw": "M2 17Q6 3 14 6M15 8a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M6 20l5-7m0 8 3-5",
+	"Dodge": "M12 2 3 6q0 12 9 16 9-4 9-16zM7 13l5-5 5 5M9 17l3-3 3 3",
+	"End Turn": "M4 3h16M4 21h16M6 3v4l10 10v4M18 3v4L8 17v4M8 18h8",
+	"Cast Bolt": "M14 2 4 14h7l-1 8 10-13h-7z",
+	"Inspect": "M2 10a8 8 0 1 0 16 0 8 8 0 1 0-16 0M16 16l6 6",
+	"Parley": "M3 4h18v13h-8l-6 4v-4H3zM7 9h10M7 13h6",
+	"Open Bag": "M4 8h16l1 13H3zM8 8V6a4 4 0 0 1 8 0v2M4 12h16M11 12v3h2v-3",
+}
+static var action_textures: Dictionary = {}
+
+
+static func action_texture(caption: String) -> Texture2D:
+	if not ACTION_ART.has(caption):
+		return null
+	if not action_textures.has(caption):
+		var color := "#ffab83"
+		if caption in ["Help", "Second Wind"]:
+			color = "#87edb1"
+		elif caption in ["Dash", "Jump", "Dodge", "Disengage", "Cast Bolt"]:
+			color = "#83d9fe"
+		elif caption in ["Hide", "Parley", "Inspect", "Open Bag", "End Turn"]:
+			color = "#ffdf91"
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="%s"/></svg>' % [color, ACTION_ART[caption]]
+		var image := Image.new()
+		if image.load_svg_from_string(svg, 2.0) != OK:
+			return null
+		action_textures[caption] = ImageTexture.create_from_image(image)
+	return action_textures[caption]

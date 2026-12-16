@@ -14,7 +14,6 @@ var current_journal_tab: String = "quests"
 var current_settings_tab: String = "ai"
 var current_bag_filter: String = "all"
 var bag_search_query: String = ""
-var selected_asi_attr: String = "might"
 
 
 func _ready() -> void:
@@ -83,10 +82,6 @@ func _ready() -> void:
 	content_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(content_box)
 
-	GameBridge.level_up_options_received.connect(func(_opts: Dictionary) -> void:
-		if visible and current_mode == "level_up":
-			_render_level_up()
-	)
 	GameBridge.state_updated.connect(func(_st: Dictionary, _wp: Dictionary) -> void:
 		if visible:
 			refresh()
@@ -94,15 +89,12 @@ func _ready() -> void:
 
 
 func open_mode(mode: String) -> void:
-	if mode == "api_key":
-		current_mode = "settings"
-		current_settings_tab = "ai"
-	else:
-		current_mode = mode
+	current_mode = mode
 	toast_lbl.visible = false
 	visible = true
 	AudioManager.play_sfx("SFX_UiClick")
 	if current_mode == "level_up":
+		GameBridge.last_level_up_options = {}
 		GameBridge.send_action("get_level_up_options", {}, false)
 	refresh()
 
@@ -135,6 +127,8 @@ func refresh() -> void:
 			_render_map()
 		"saves":
 			_render_saves()
+		"api_key":
+			_render_api_guide()
 		"settings":
 			_render_settings()
 		"codex":
@@ -491,7 +485,7 @@ func _render_inventory_rows() -> void:
 			if not (q in iname.to_lower()) and not (q in desc.to_lower()):
 				continue
 		shown += 1
-		var qty := int(it.get("qty", 1))
+		var qty := int(it.get("quantity", 1))
 		var rarity := str(it.get("rarity", "common"))
 		var item_card := _make_card_box(UIStyle.rarity_color(rarity))
 		var row := HBoxContainer.new()
@@ -505,11 +499,13 @@ func _render_inventory_rows() -> void:
 
 		var eq_btn := Button.new()
 		eq_btn.text = "Equip"
+		eq_btn.visible = it.has("slot") or kind in ["weapon", "armor"]
 		eq_btn.pressed.connect(func() -> void: GameBridge.send_action("equip", {"itemName": iname}, false))
 		row.add_child(eq_btn)
 
 		var use_btn := Button.new()
 		use_btn.text = "Use"
+		use_btn.visible = kind in ["potion", "scroll", "misc"]
 		UIStyle.style_button_emerald(use_btn)
 		use_btn.pressed.connect(func() -> void: GameBridge.send_action("use_item", {"itemName": iname}, false))
 		row.add_child(use_btn)
@@ -540,7 +536,11 @@ func _render_journal() -> void:
 				if typeof(q) == TYPE_DICTIONARY:
 					var qcard := _make_card_box(UIStyle.GOLD_BORDER)
 					var l := Label.new()
-					l.text = "[%s]  %s\n%s" % [str(q.get("status", "active")).to_upper(), str(q.get("title", "Quest")), str(q.get("summary", ""))]
+					l.text = "[%s]  %s\n%s" % [str(q.get("status", "active")).to_upper(), str(q.get("title", "Quest")), str(q.get("note", q.get("description", "")))]
+					for objective in q.get("objectives", []):
+						l.text += "\n%s %s" % ["✓" if objective.get("completed", false) else "○", objective.get("text", "")]
+					if q.has("result"):
+						l.text += "\n" + str(q.result)
 					l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					qcard.add_child(l)
 					content_box.add_child(qcard)
@@ -556,7 +556,15 @@ func _render_journal() -> void:
 				ncard.add_child(l)
 				content_box.add_child(ncard)
 	elif current_journal_tab == "lore":
-		var lore_arr: Variant = GameBridge.game_state.get("lore", GameBridge.game_state.get("worldLore", []))
+		var lore_arr := []
+		for faction in GameBridge.game_state.get("factions", {}).values():
+			lore_arr.append("%s · %s (%+d)" % [faction.name, faction.tier, int(faction.reputation)])
+		for contact in GameBridge.game_state.get("recurringNpcs", {}).values():
+			lore_arr.append("%s · %s\n%s" % [contact.name, contact.attitude if contact.alive else "Deceased", contact.summary])
+		for key in ["premise", "summary"]:
+			var memory := str(GameBridge.game_state.get(key, "")).strip_edges()
+			if not memory.is_empty():
+				lore_arr.append(memory)
 		if typeof(lore_arr) != TYPE_ARRAY or lore_arr.is_empty():
 			_add_section_label("Discover ancient inscriptions and parley with locals to unlock realm lore.")
 		else:
@@ -574,10 +582,12 @@ func _render_journal() -> void:
 func _render_camp_roster() -> void:
 	title_lbl.text = "CAMP & PARTY ROSTER"
 	_add_section_label("Active Adventuring Party")
+	if not GameBridge.game_state.get("scene", {}).get("isCamp", false):
+		_add_section_label("Visit camp to change the party.")
 	var ents: Dictionary = GameBridge.game_state.get("entities", {})
-	for eid in ents.keys():
-		var e: Dictionary = ents[eid]
-		if str(e.get("faction", "")) != "party":
+	for eid in GameBridge.game_state.get("partyIds", []):
+		var e: Dictionary = ents.get(eid, {})
+		if e.is_empty():
 			continue
 		var pcard := _make_card_box(UIStyle.GOLD_BORDER)
 		var row := HBoxContainer.new()
@@ -593,27 +603,42 @@ func _render_camp_roster() -> void:
 		var hp := int(e.get("hp", 0))
 		var mhp := maxi(1, int(e.get("maxHp", 1)))
 		info_v.add_child(UIStyle.make_hp_bar(hp, mhp, Color(0.75, 0.16, 0.18), 11, "HP %d/%d" % [hp, mhp]))
-		var appr := int(e.get("approval", 55))
-		info_v.add_child(UIStyle.make_hp_bar(appr, 100, Color(0.28, 0.72, 0.92), 8, ""))
+		var rapport: Dictionary = GameBridge.game_state.get("companionApproval", {}).get(eid, {})
+		if not rapport.is_empty():
+			var attitude := Label.new()
+			attitude.text = "%s (%+d)" % [rapport.get("tier", "Neutral"), int(rapport.get("score", 0))]
+			attitude.tooltip_text = str(rapport.get("recentReason", ""))
+			info_v.add_child(attitude)
 		row.add_child(info_v)
 
 		var btn := Button.new()
+		if not e.get("isPlayer", false):
+			var talk := Button.new()
+			talk.text = "Talk"
+			var companion := str(e.name)
+			talk.pressed.connect(func() -> void:
+				visible = false
+				GameBridge.send_dm_chat("I ask %s privately how they feel about our recent choices and what they want to do next." % companion)
+			)
+			row.add_child(talk)
 		btn.text = "Send to Camp"
+		btn.disabled = bool(e.get("isPlayer", false)) or eid == GameBridge.game_state.get("leaderId") or not GameBridge.game_state.scene.get("isCamp", false)
 		var cid := str(eid)
 		btn.pressed.connect(func() -> void: GameBridge.send_action("send_to_camp", {"memberId": cid}, false))
 		row.add_child(btn)
 		content_box.add_child(pcard)
 
 	_add_section_label("Bench Companions in Camp")
-	var bench: Variant = GameBridge.game_state.get("campRoster", [])
+	var bench: Variant = GameBridge.game_state.get("campPartyIds", [])
 	if typeof(bench) != TYPE_ARRAY or bench.is_empty():
 		var empty_l := Label.new()
 		empty_l.text = "No companions currently resting at camp."
 		empty_l.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 		content_box.add_child(empty_l)
 	else:
-		for m in bench:
-			if typeof(m) != TYPE_DICTIONARY:
+		for bench_id in bench:
+			var m: Dictionary = ents.get(bench_id, {})
+			if m.is_empty():
 				continue
 			var bcard := _make_card_box(UIStyle.GOLD_DIM)
 			var row := HBoxContainer.new()
@@ -624,6 +649,7 @@ func _render_camp_roster() -> void:
 			row.add_child(lbl)
 			var btn := Button.new()
 			btn.text = "Bring to Party"
+			btn.disabled = not GameBridge.game_state.scene.get("isCamp", false)
 			UIStyle.style_button_gold(btn)
 			var cid := str(m.get("id", ""))
 			btn.pressed.connect(func() -> void: GameBridge.send_action("bring_to_party", {"memberId": cid}, false))
@@ -638,30 +664,70 @@ func _render_level_up() -> void:
 		_add_section_label("Summoning advancement options from rules engine...")
 		return
 	var next_lv := int(opts.get("nextLevel", 2))
-	var hp_gain := int(opts.get("hpGain", 6))
-	_add_section_label("Advancing to Level %d (+%d Max HP)" % [next_lv, hp_gain])
+	_add_section_label("%s · Level %d" % [opts.get("heroName", "Hero"), next_lv])
+	var subclasses: Array = opts.get("subclasses", [])
+	var specialization := OptionButton.new()
+	content_box.add_child(specialization)
+	specialization.visible = bool(opts.get("needsSubclass", false))
+	for sc in subclasses:
+		specialization.add_item(str(sc.name))
+		specialization.set_item_tooltip(specialization.item_count - 1, str(sc.get("passiveDesc", "")))
+	var detail := Label.new()
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content_box.add_child(detail)
+	var update_detail := func(index: int) -> void:
+		var sc: Dictionary = {}
+		if index >= 0 and index < subclasses.size():
+			sc = subclasses[index]
+		detail.text = "%s  %s\n%s  %s" % [sc.get("passiveName", ""), sc.get("passiveDesc", ""), sc.get("nextUnlockTitle", opts.get("classUnlockTitle", "")), sc.get("nextUnlockDesc", opts.get("classUnlockDesc", ""))]
+	specialization.item_selected.connect(update_detail)
+	var current := -1
+	for i in range(subclasses.size()):
+		if subclasses[i].id == opts.get("currentSubclassId"):
+			current = i
+	update_detail.call(specialization.selected if specialization.visible else current)
 
-	var asi_row := HFlowContainer.new()
-	asi_row.add_theme_constant_override("h_separation", 8)
-	for ak: String in ["might", "agility", "resilience", "intellect", "awareness", "presence"]:
-		var ab := Button.new()
-		ab.text = "+2 %s" % ak.capitalize()
-		if selected_asi_attr == ak:
-			UIStyle.style_button_gold(ab)
-		var ak_copy := ak
-		ab.pressed.connect(func() -> void:
-			selected_asi_attr = ak_copy
-			refresh()
-		)
-		asi_row.add_child(ab)
-	content_box.add_child(asi_row)
-
+	_add_section_label("Choose two attribute points or a feat")
+	var feats: Array = opts.get("feats", [])
+	var growth := OptionButton.new()
+	growth.add_item("Attribute improvement")
+	for feat in feats:
+		growth.add_item(str(feat.name))
+	content_box.add_child(growth)
+	var points := HBoxContainer.new()
+	content_box.add_child(points)
+	var attrs := ["might", "agility", "resilience", "intellect", "awareness", "presence"]
+	for i in range(2):
+		var pick := OptionButton.new()
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for attr in attrs:
+			pick.add_item("+1 " + str(attr).capitalize())
+		points.add_child(pick)
+	var effect := Label.new()
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content_box.add_child(effect)
+	growth.item_selected.connect(func(index: int) -> void:
+		points.visible = index == 0
+		effect.text = "" if index == 0 else str(feats[index - 1].get("effectSummary", feats[index - 1].get("description", "")))
+	)
 	var btn := Button.new()
-	btn.text = "✦ Confirm Level %d (+2 %s)" % [next_lv, selected_asi_attr.capitalize()]
+	btn.text = "Confirm Level %d" % next_lv
 	UIStyle.style_button_primary_crimson(btn)
-	btn.custom_minimum_size = Vector2(0, 40)
 	btn.pressed.connect(func() -> void:
-		GameBridge.send_action("level_up", {"heroId": GameBridge.active_entity_id, "asiChoices": [selected_asi_attr, selected_asi_attr]}, false)
+		if GameBridge.is_busy:
+			return
+		var choices := {}
+		if specialization.visible and specialization.selected >= 0:
+			choices["chosenSubclassId"] = subclasses[specialization.selected].id
+		if growth.selected > 0:
+			choices["chosenFeatId"] = feats[growth.selected - 1].id
+		else:
+			var boosts := {}
+			for pick in points.get_children():
+				var key := str(attrs[pick.selected])
+				boosts[key] = int(boosts.get(key, 0)) + 1
+			choices["attributeBoosts"] = boosts
+		GameBridge.send_action("level_up", {"actorId": opts.heroId, "choices": choices}, false)
 		visible = false
 	)
 	content_box.add_child(btn)
@@ -669,30 +735,62 @@ func _render_level_up() -> void:
 
 func _render_map() -> void:
 	title_lbl.text = "WORLD ATLAS & EXPLORED REALMS"
+	if not GameBridge.game_state.get("combat", {}).get("active", false) and not GameBridge.game_state.get("scene", {}).get("isCamp", false):
+		var row := HBoxContainer.new()
+		content_box.add_child(row)
+		var request := LineEdit.new()
+		request.placeholder_text = "Describe an uncharted place to seek out…"
+		request.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(request)
+		var depart := Button.new()
+		depart.text = "Ask the DM to travel"
+		UIStyle.style_button_gold(depart)
+		depart.pressed.connect(func() -> void:
+			if not request.text.strip_edges().is_empty() and not GameBridge.is_busy:
+				visible = false
+				GameBridge.send_dm_chat("I journey to an uncharted realm: " + request.text.strip_edges())
+		)
+		row.add_child(depart)
 	_render_map_rows()
 
 
 func _render_map_rows() -> void:
-	var zones: Variant = GameBridge.game_state.get("exploredZones", GameBridge.game_state.get("zones", {}))
-	var cur_id := str(GameBridge.game_state.get("scene", {}).get("id", ""))
-	if typeof(zones) == TYPE_DICTIONARY and not zones.is_empty():
-		for zid in zones.keys():
-			var z: Dictionary = zones[zid]
-			var is_cur := (str(zid) == cur_id)
-			var zcard := _make_card_box(UIStyle.GOLD_LIGHT if is_cur else UIStyle.GOLD_DIM)
-			var l := Label.new()
-			var prefix := "★ [CURRENT REALM] " if is_cur else "◆ "
-			l.text = "%s%s  (%s)\n%s" % [prefix, str(z.get("name", zid)), str(z.get("theme", "")).capitalize(), str(z.get("summary", ""))]
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			zcard.add_child(l)
-			content_box.add_child(zcard)
-	else:
-		var s: Dictionary = GameBridge.game_state.get("scene", {})
-		var zcard := _make_card_box(UIStyle.GOLD_LIGHT)
-		var l := Label.new()
-		l.text = "★ [CURRENT REALM] %s (%s)" % [str(s.get("name", "Realm")), str(s.get("theme", "crypt")).capitalize()]
-		zcard.add_child(l)
-		content_box.add_child(zcard)
+	var state := GameBridge.game_state
+	var current: Dictionary = state.get("scene", {})
+	var archive: Dictionary = state.get("scenes", {})
+	var summaries: Dictionary = state.get("zoneSummaries", {})
+	var can_travel := not bool(state.get("combat", {}).get("active", false)) and not bool(current.get("isCamp", false))
+	if not can_travel:
+		_add_section_label("Finish combat or leave camp to travel.")
+	var destinations := [current]
+	for place in state.get("visited", []):
+		destinations.append(archive.get(str(place).strip_edges().to_lower(), {}))
+	var shown := {}
+	for zone in destinations:
+		var zid := str(zone.get("id", ""))
+		if zid.is_empty() or shown.has(zid) or zone.get("isCamp", false):
+			continue
+		shown[zid] = true
+		var here: bool = zid == current.get("id")
+		var summary: Dictionary = summaries.get(zid, {})
+		var card := _make_card_box(UIStyle.GOLD_LIGHT if here else UIStyle.GOLD_DIM)
+		var col := VBoxContainer.new()
+		card.add_child(col)
+		var label := Label.new()
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.text = "%s%s · %s\n%s" % ["★ Current · " if here else "", zone.get("name", zid), str(zone.get("theme", "")).capitalize(), summary.get("narrativeSummary", zone.get("description", ""))]
+		col.add_child(label)
+		if not here and can_travel:
+			var travel := Button.new()
+			travel.text = "Return to " + str(zone.get("name", "realm"))
+			UIStyle.style_button_gold(travel)
+			travel.pressed.connect(func() -> void:
+				if not GameBridge.is_busy:
+					GameBridge.send_action("return_to_zone", {"sceneId": zid})
+					visible = false
+			)
+			col.add_child(travel)
+		content_box.add_child(card)
 
 
 func _render_saves() -> void:
@@ -712,16 +810,21 @@ func _render_saves() -> void:
 			lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 		else:
 			lbl.text = "Slot %d — %s (%s)\nSaved %s" % [idx, str(slot_info.get("zone", "")), str(slot_info.get("leader", "")), str(slot_info.get("savedAt", ""))]
+		if idx == 0:
+			lbl.text = "Autosave — Empty" if is_empty else lbl.text.replace("Slot 0", "Autosave")
 		row.add_child(lbl)
 
 		var save_btn := Button.new()
 		save_btn.text = "Save Here"
 		save_btn.disabled = GameBridge.game_state.is_empty()
 		save_btn.pressed.connect(func() -> void:
-			GameBridge.save_to_slot(idx)
+			if not GameBridge.save_to_slot(idx):
+				show_toast("Could not write this save.", true)
+				return
 			show_toast("Saved chronicle to Slot %d." % idx)
 			refresh()
 		)
+		save_btn.visible = idx != 0
 		row.add_child(save_btn)
 
 		var load_btn := Button.new()
@@ -730,15 +833,54 @@ func _render_saves() -> void:
 		if not is_empty:
 			UIStyle.style_button_gold(load_btn)
 		load_btn.pressed.connect(func() -> void:
-			GameBridge.load_from_slot(idx)
-			visible = false
+			if GameBridge.load_from_slot(idx):
+				visible = false
+			else:
+				show_toast("Wait for the current action to finish or choose another save.", true)
 		)
 		row.add_child(load_btn)
 		content_box.add_child(scard)
 
 
+func _render_api_guide() -> void:
+	title_lbl.text = "FREE API KEY GUIDE"
+	var steps := [
+		["1   Open Google AI Studio", "Sign in with Google. Check that your project has access to the Gemini free tier. Usage limits apply, and a paid project can incur charges."],
+		["2   Create a Gemini API key", "Choose Create API key, select or create a project, then copy the key. Keep it private."],
+		["3   Connect your Dungeon Master", "Open AI settings below. Select Google Gemini, paste your key in the Gemini field and save. Leave Remember off to keep it only for this session."],
+	]
+	for step in steps:
+		_add_section_label(step[0])
+		var card_box := _make_card_box()
+		content_box.add_child(card_box)
+		var body := Label.new()
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.text = step[1]
+		card_box.add_child(body)
+	var studio := Button.new()
+	studio.text = "Open Google AI Studio ↗"
+	UIStyle.style_button_gold(studio)
+	studio.pressed.connect(func() -> void:
+		if OS.shell_open("https://aistudio.google.com/apikey") != OK:
+			show_toast("Visit aistudio.google.com/apikey in your browser.", true)
+	)
+	content_box.add_child(studio)
+	var settings := Button.new()
+	settings.text = "Open AI Settings"
+	UIStyle.style_button_primary_crimson(settings)
+	settings.pressed.connect(func() -> void:
+		current_settings_tab = "ai"
+		open_mode("settings")
+	)
+	content_box.add_child(settings)
+	var hint := Label.new()
+	hint.text = "Prefer to play without a key? Close this guide and choose Quick Start."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content_box.add_child(hint)
+
+
 func _render_settings() -> void:
-	title_lbl.text = "SETTINGS & FREE GEMINI API KEY"
+	title_lbl.text = "SETTINGS"
 	tab_bar.visible = true
 	for t in [["ai", "AI & API Key"], ["audio", "Audio & Voice"], ["graphics", "Graphics & World"]]:
 		var tk: String = t[0]
@@ -751,7 +893,7 @@ func _render_settings() -> void:
 		"ai":
 			var status_c := _make_card_box(Color(0.24, 0.80, 0.48, 0.70) if GameBridge.server_online else Color(0.90, 0.32, 0.32, 0.70))
 			var st_lbl := Label.new()
-			st_lbl.text = "● Backend Server (:8787) Connected — Gemini AI DM Ready" if GameBridge.server_online else "● Backend Server Offline — Run npm run dev:server in Infinity_World_Go"
+			st_lbl.text = "● Local game server connected" if GameBridge.server_online else "● Reopen the game using the launcher to connect."
 			status_c.add_child(st_lbl)
 			content_box.add_child(status_c)
 
@@ -761,41 +903,50 @@ func _render_settings() -> void:
 			guide_c.add_child(gv)
 
 			var gtitle := Label.new()
-			gtitle.text = "HOW TO GET A FREE GOOGLE GEMINI API KEY ($0)"
+			gtitle.text = "Dungeon Master"
 			UIStyle.apply_cinzel_heading(gtitle, 14, UIStyle.GOLD_LIGHT)
 			gv.add_child(gtitle)
-
 			var steps := Label.new()
 			steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			steps.text = "1. Click 'Open Google AI Studio' below and sign in with any Google account.\n2. Click 'Create API Key' (no credit card required on the free tier).\n3. Paste your AIza... key below and click 'Save & Test Key'."
+			steps.text = "Select your narrator and enter their API key. API usage is billed separately from chat subscriptions. Leave Remember off to keep keys in memory for this session. Turning it off and saving removes stored keys."
 			gv.add_child(steps)
-
-			var aistudio_btn := Button.new()
-			aistudio_btn.text = "↗ Open Google AI Studio (Free API Key)"
-			UIStyle.style_button_arcane(aistudio_btn)
-			aistudio_btn.pressed.connect(func() -> void: OS.shell_open("https://aistudio.google.com/apikey"))
-			gv.add_child(aistudio_btn)
-
-			var krow := HBoxContainer.new()
-			krow.add_theme_constant_override("separation", 8)
-			var key_le := LineEdit.new()
-			key_le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			key_le.placeholder_text = "Paste your free Gemini API key (AIza...)"
-			key_le.secret = true
-			key_le.text = GameBridge.gemini_api_key
-			krow.add_child(key_le)
-
+			var provider_picker := OptionButton.new()
+			var names := ["Google Gemini", "OpenAI (ChatGPT)", "Anthropic Claude"]
+			for provider_name in names:
+				provider_picker.add_item(provider_name)
+			provider_picker.select(GameBridge.PROVIDERS.find(GameBridge.dm_provider))
+			gv.add_child(provider_picker)
+			var fields: Array[LineEdit] = []
+			var saved_keys := [GameBridge.gemini_api_key, GameBridge.openai_api_key, GameBridge.claude_api_key]
+			for i in range(names.size()):
+				var row := HBoxContainer.new()
+				gv.add_child(row)
+				var caption := Label.new()
+				caption.custom_minimum_size.x = 175
+				caption.text = names[i]
+				row.add_child(caption)
+				var field := LineEdit.new()
+				field.placeholder_text = "Paste API key"
+				field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				field.secret = true
+				field.text = saved_keys[i]
+				row.add_child(field)
+				fields.append(field)
+			var remember := CheckBox.new()
+			remember.text = "Remember keys on this device (local plain text)"
+			remember.button_pressed = GameBridge.remember_keys
+			gv.add_child(remember)
 			var save_k := Button.new()
-			save_k.text = "✦ Save & Test Key"
+			save_k.text = "Save Dungeon Master settings"
 			UIStyle.style_button_primary_crimson(save_k)
 			save_k.pressed.connect(func() -> void:
-				show_toast("Testing connection with AI DM server...")
-				GameBridge.save_gemini_api_key(key_le.text, func(ok: bool, _d: Dictionary) -> void:
-					show_toast("Gemini API key saved and verified!" if ok else "Could not reach backend (:8787).", not ok)
-				)
+				var saved := GameBridge.save_provider_keys(GameBridge.PROVIDERS[provider_picker.selected], fields[0].text, fields[1].text, fields[2].text, remember.button_pressed)
+				if saved:
+					show_toast(("Saved locally · " if remember.button_pressed else "Session only · ") + str(names[provider_picker.selected]))
+				else:
+					show_toast("Could not update the local settings file. Previous saved keys may remain.", true)
 			)
-			krow.add_child(save_k)
-			gv.add_child(krow)
+			gv.add_child(save_k)
 			content_box.add_child(guide_c)
 
 		"audio":

@@ -82,7 +82,7 @@ extends Node3D
 @onready var hover_hud_lbl: RichTextLabel = $CanvasLayer/GameHud/HoverHudPanel/Margin/HoverLbl
 
 var is_autotest: bool = false
-var log_filter: String = "all"
+var log_filter: String = "story"
 var log_entries: Array[Dictionary] = []
 var action_bar_tab: String = "combat"
 var roster_collapsed: bool = false
@@ -108,7 +108,16 @@ var flee_dialog: ConfirmationDialog
 func _ready() -> void:
 	is_autotest = "--iw-autotest" in OS.get_cmdline_user_args()
 	GameBridge.suppress_dm_followup = is_autotest
+	if is_autotest:
+		AudioManager.voice_enabled = false
 	_apply_dark_fantasy_theme()
+	dm_panel.offset_left = -394.0
+	_update_bottom_bar_margins()
+	party_list.minimum_size_changed.connect(_fit_roster)
+	tiles_flow.minimum_size_changed.connect(_fit_dock)
+	bottom_action_bar.resized.connect(_place_hints)
+	log_cards_vbox.resized.connect(_scroll_logs_bottom)
+	hero_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_landing_atmosphere()
 	_build_xp_banner()
 	_build_targeting_banner()
@@ -142,7 +151,7 @@ func _ready() -> void:
 
 	# Landing actions
 	continue_btn.pressed.connect(func() -> void:
-		if latest_save_slot > 0:
+		if latest_save_slot >= 0:
 			AudioManager.play_sfx("SFX_UiClick")
 			GameBridge.load_from_slot(latest_save_slot)
 	)
@@ -217,6 +226,7 @@ func _ready() -> void:
 	tab_skills_btn.pressed.connect(func() -> void: _set_action_bar_tab("skills"))
 	_refresh_action_tab_styles()
 
+	_style_log_filters()
 	# DM Chronicle tabs & input
 	all_tab_btn.pressed.connect(func() -> void: _set_log_filter("all"))
 	story_tab_btn.pressed.connect(func() -> void: _set_log_filter("story"))
@@ -245,9 +255,7 @@ func _ready() -> void:
 	tactical_cam.ground_clicked.connect(_on_ground_clicked)
 	tactical_cam.entity_clicked.connect(_on_entity_clicked)
 	tactical_cam.interactable_clicked.connect(_on_interactable_clicked)
-	tactical_cam.exit_clicked.connect(func(ex_id: String) -> void:
-		GameBridge.send_action("travel_exit", {"exitId": ex_id}, true)
-	)
+	tactical_cam.exit_clicked.connect(_on_exit_clicked)
 	tactical_cam.cell_hovered.connect(_on_cell_hovered)
 	tactical_cam.entity_hovered.connect(_on_entity_hovered)
 	tactical_cam.context_menu_requested.connect(_on_context_menu_requested)
@@ -259,11 +267,29 @@ func _ready() -> void:
 
 	# Bridge signals
 	GameBridge.health_checked.connect(_on_health_checked)
+	GameBridge.campaign_changed.connect(func() -> void:
+		log_entries.clear()
+		log_filter = "story"
+		_style_log_filters()
+		for container in [log_cards_vbox, quick_chips_row]:
+			for child in container.get_children():
+				container.remove_child(child)
+				child.queue_free()
+		last_party_xp = -1
+		was_combat_active = false
+		last_turn_owner_id = ""
+		scene_builder.current_scene_id = ""
+		d20_overlay.visible = false
+	)
 	GameBridge.state_updated.connect(_on_state_updated)
 	GameBridge.combat_alert_received.connect(func(msg: String) -> void:
 		_show_xp_banner("✦ %s" % msg.to_upper())
 	)
 	GameBridge.busy_changed.connect(func(b: bool) -> void:
+		menu_btn.disabled = b
+		level_up_btn.disabled = b
+		forge_btn.disabled = b
+		continue_btn.disabled = b
 		if dm_weaving_card:
 			dm_weaving_card.visible = b and game_hud.visible and not GameBridge.game_state.is_empty()
 	)
@@ -279,6 +305,8 @@ func _ready() -> void:
 	)
 	GameBridge.system_message_received.connect(func(txt: String) -> void:
 		_append_log("system", txt)
+		if log_filter != "all" and game_hud.visible:
+			_show_xp_banner(txt.left(70))
 	)
 	GameBridge.dice_roll_received.connect(func(r: Dictionary) -> void:
 		d20_overlay.show_roll(r)
@@ -349,6 +377,7 @@ func _build_xp_banner() -> void:
 	m.add_theme_constant_override("margin_bottom", 6)
 	xp_banner.add_child(m)
 	xp_banner_lbl = Label.new()
+	xp_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	xp_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UIStyle.apply_cinzel_heading(xp_banner_lbl, 14, UIStyle.GOLD_LIGHT)
 	m.add_child(xp_banner_lbl)
@@ -422,7 +451,9 @@ func _show_xp_banner(msg: String) -> void:
 
 func _refresh_continue_button() -> void:
 	latest_save_slot = -1
-	for s_v: Variant in GameBridge.list_save_slots():
+	var slots := GameBridge.list_save_slots()
+	slots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("savedAt", "")) > str(b.get("savedAt", "")))
+	for s_v: Variant in slots:
 		if typeof(s_v) == TYPE_DICTIONARY and not bool(s_v.get("empty", true)):
 			latest_save_slot = int(s_v.get("slot", 1))
 			continue_btn.text = "▶ CONTINUE: %s (%s)" % [str(s_v.get("leader", "Hero")), str(s_v.get("zone", "Realm"))]
@@ -455,26 +486,44 @@ func _toggle_dm_collapse() -> void:
 	combat_tab_btn.visible = not dm_collapsed
 	voice_icon_btn.visible = not dm_collapsed
 	log_scroll.visible = not dm_collapsed
-	quick_chips_row.visible = not dm_collapsed
+	quick_chips_row.visible = not dm_collapsed and not GameBridge.game_state.get("combat", {}).get("active", false) and log_filter != "combat"
 	prompt_row.visible = not dm_collapsed
 	if dm_collapsed:
 		dm_panel.offset_left = -168.0
 		dm_panel.anchor_bottom = 0.0
 		dm_panel.offset_bottom = 104.0
 	else:
-		dm_panel.offset_left = -352.0
+		dm_panel.offset_left = -394.0
 		dm_panel.anchor_bottom = 1.0
 		dm_panel.offset_bottom = -12.0
 	_update_bottom_bar_margins()
 
 
 func _update_bottom_bar_margins() -> void:
-	var left_edge := 92.0 if roster_collapsed else 262.0
-	var right_edge := -24.0 if dm_collapsed else -364.0
+	var left_edge := 14.0
+	var right_edge := -14.0 if dm_collapsed else -406.0
 	bottom_action_bar.offset_left = left_edge
 	bottom_action_bar.offset_right = right_edge
-	hover_hud_panel.offset_left = left_edge
-	hover_hud_panel.offset_right = left_edge + 248.0
+	hover_hud_panel.offset_left = 262
+	hover_hud_panel.offset_right = 530
+
+
+func _place_hints() -> void:
+	var edge := bottom_action_bar.offset_top - 8.0
+	hover_hud_panel.offset_top = edge - 44.0
+	hover_hud_panel.offset_bottom = edge
+	if targeting_banner:
+		targeting_banner.offset_left = 540
+		targeting_banner.offset_right = -406
+		targeting_banner.offset_top = edge - 36.0
+		targeting_banner.offset_bottom = edge
+
+
+func _fit_dock() -> void:
+	var tiles := tiles_flow.get_parent() as ScrollContainer
+	tiles.custom_minimum_size.y = clampf(tiles_flow.get_combined_minimum_size().y + 2, 100, 190)
+	bottom_action_bar.offset_top = -12.0 - maxf(138, bottom_action_bar.get_combined_minimum_size().y)
+	_place_hints()
 
 
 func _set_action_bar_tab(t: String) -> void:
@@ -485,20 +534,18 @@ func _set_action_bar_tab(t: String) -> void:
 
 
 func _refresh_action_tab_styles() -> void:
-	var default_sb := UIStyle.make_button_box(Color(0.115, 0.145, 0.215, 0.95), Color(0.83, 0.69, 0.22, 0.45))
-	for pair in [
-		[tab_combat_btn, "combat"],
-		[tab_spells_btn, "spells"],
-		[tab_common_btn, "common"],
-		[tab_skills_btn, "skills"],
-	]:
+	for pair in [[tab_combat_btn, "combat"], [tab_spells_btn, "spells"], [tab_common_btn, "common"], [tab_skills_btn, "skills"]]:
 		var btn: Button = pair[0]
-		var key: String = pair[1]
-		if action_bar_tab == key:
-			UIStyle.style_button_gold(btn)
-		else:
-			btn.add_theme_stylebox_override("normal", default_sb)
-			btn.add_theme_color_override("font_color", Color(0.92, 0.87, 0.72))
+		var active := action_bar_tab == str(pair[1])
+		btn.text = str(pair[1]).to_upper()
+		btn.custom_minimum_size = Vector2(116, 32)
+		btn.add_theme_font_size_override("font_size", 13)
+		for mode in ["normal", "hover", "pressed", "focus"]:
+			var lit: bool = active or mode == "hover"
+			var sb := UIStyle.make_panel_box(Color("efd184") if active else Color("24344e" if lit else "111928"), Color("ffdc86") if lit else Color("627388"), 2, 0, 0)
+			sb.border_width_bottom = 3
+			btn.add_theme_stylebox_override(mode, sb)
+			btn.add_theme_color_override("font_color" if mode == "normal" else "font_" + mode + "_color", Color("241a12") if active else Color("efdfbf"))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -508,6 +555,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc := (event as InputEventKey).keycode
+		if d20_overlay.visible:
+			if kc == KEY_ESCAPE:
+				d20_overlay.accept_result()
+			return
 		match kc:
 			KEY_C:
 				modals_overlay.open_mode("sheet")
@@ -530,8 +581,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				if GameBridge.pending_action != "move":
 					_cancel_targeting()
-				elif d20_overlay.visible:
-					d20_overlay.visible = false
 				elif hero_studio.visible:
 					hero_studio.close_studio()
 				elif modals_overlay.visible:
@@ -551,7 +600,7 @@ func _cycle_active_party_member() -> void:
 	for eid_v: Variant in entities.keys():
 		var eid := str(eid_v)
 		var ent: Dictionary = entities[eid]
-		if str(ent.get("faction", "")) == "party" and int(ent.get("hp", 0)) > 0:
+		if eid in GameBridge.game_state.get("partyIds", []) and int(ent.get("hp", 0)) > 0:
 			pids.append(eid)
 	if pids.size() <= 1:
 		return
@@ -564,12 +613,12 @@ func _cycle_active_party_member() -> void:
 	_on_state_updated(GameBridge.game_state, {})
 
 
-func _on_health_checked(ok: bool, _info: Dictionary) -> void:
+func _on_health_checked(ok: bool, info: Dictionary) -> void:
 	if ok:
-		server_badge.text = "● Live Gemini AI DM + Free Kokoro Neural Voice Ready (:8787)"
+		server_badge.text = "● %s DM configured" % GameBridge.dm_provider.capitalize() if info.get("providers", {}).get(GameBridge.dm_provider, false) or not GameBridge.selected_key().is_empty() else "● Quick Start ready · Set up AI in Settings"
 		server_badge.modulate = Color(0.45, 0.90, 0.62)
 	else:
-		server_badge.text = "● Backend Server Offline — Run npm run dev:server (:8787)"
+		server_badge.text = "● Backend Server Offline — Run npm run dev:server (:8791)"
 		server_badge.modulate = Color(0.95, 0.45, 0.45)
 
 
@@ -584,7 +633,7 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	var scene: Dictionary = state.get("scene", {})
 	var is_camp := bool(scene.get("isCamp", false))
 	var gold := int(state.get("gold", 50))
-	var insp := int(state.get("heroicInspiration", 0))
+	var insp := int(state.get("inspiration", 0))
 	var loc_name := str(scene.get("name", "Unknown Realm")).to_upper()
 	var theme := str(scene.get("theme", "crypt")).to_upper()
 	location_lbl.text = "%s · %s   |   %d GP · ★ %d Insp" % [loc_name, theme, gold, insp]
@@ -616,7 +665,7 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	if in_combat and not was_combat_active:
 		_show_xp_banner("✦ COMBAT BEGINS!")
 	elif not in_combat and was_combat_active:
-		_show_xp_banner("★ VICTORY! ENCOUNTER CLEARED")
+		_show_xp_banner("Encounter ended")
 	was_combat_active = in_combat
 
 	if in_combat:
@@ -638,8 +687,8 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	_sync_targeting_ui()
 
 	# Sync initial Chronicle entries cleanly so it is never blank
-	if log_cards_vbox.get_child_count() == 0:
-		var logs: Variant = state.get("logs", [])
+	if log_entries.is_empty():
+		var logs: Variant = state.get("log", state.get("logs", []))
 		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
 			var start_idx := maxi(0, logs.size() - 12)
 			for i in range(start_idx, logs.size()):
@@ -650,7 +699,7 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 				var txt := str(item.get("text", "")).strip_edges()
 				if txt.is_empty():
 					continue
-				var cat := "story" if k == "dm" else ("combat" if k == "combat" else ("player" if k == "player" else "system"))
+				var cat := "story" if k == "dm" else ("combat" if k == "combat" or item.get("isCombat", false) else ("player" if k == "player" else "system"))
 				_append_log(cat, txt)
 		else:
 			var sc_desc := str(scene.get("description", scene.get("premise", ""))).strip_edges()
@@ -667,14 +716,15 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 			_show_xp_banner("★ +%d XP GAINED!" % (cur_xp - last_party_xp))
 		last_party_xp = cur_xp
 
+	quick_chips_row.visible = not dm_collapsed and not in_combat and log_filter != "combat"
 	if quick_chips_row.get_child_count() == 0:
 		var found_dm := false
-		var logs: Variant = state.get("logs", [])
+		var logs: Variant = state.get("log", state.get("logs", []))
 		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
 			for i in range(logs.size() - 1, -1, -1):
 				var item: Variant = logs[i]
 				if typeof(item) == TYPE_DICTIONARY and str(item.get("kind", "")) == "dm":
-					_refresh_quick_chips(str(item.get("text", "")))
+					_refresh_quick_chips("" if item.get("choicesLocked", false) else str(item.get("text", "")))
 					found_dm = true
 					break
 		if not found_dm:
@@ -743,7 +793,8 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 		var ent: Dictionary = entities[eid]
 		var f := str(ent.get("faction", ""))
 		if f == "party":
-			party_ids.append(eid)
+			if eid in state.get("partyIds", []):
+				party_ids.append(eid)
 		elif not is_camp:
 			other_ids.append(eid)
 
@@ -759,12 +810,12 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 		for eid: String in other_ids:
 			_add_roster_card(eid, entities[eid], false)
 
-	# Auto-size LeftRoster height tightly around its cards (no giant opaque void)
-	var total_cards := party_ids.size() + other_ids.size()
-	var est_h := float(total_cards) * 58.0 + (22.0 if not other_ids.is_empty() and not roster_collapsed else 0.0)
-	roster_scroll.custom_minimum_size.y = clampf(est_h, 64.0, 420.0)
-	var panel_h := roster_scroll.custom_minimum_size.y + (44.0 if roster_collapsed else 84.0)
-	left_roster.offset_bottom = 56.0 + panel_h
+	_fit_roster()
+
+
+func _fit_roster() -> void:
+	roster_scroll.custom_minimum_size.y = clampf(party_list.get_combined_minimum_size().y + 2, 56, 420)
+	left_roster.offset_bottom = left_roster.offset_top + left_roster.get_combined_minimum_size().y
 
 
 func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
@@ -796,7 +847,8 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 		var nl := Label.new()
 		nl.text = str(ent.get("name", "Unit"))
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nl.clip_text = true
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nl.tooltip_text = nl.text
 		nl.add_theme_font_size_override("font_size", 12)
 		nl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if is_party else (Color(0.96, 0.54, 0.54) if is_enemy else UIStyle.TEXT_PARCHMENT))
 		top_r.add_child(nl)
@@ -858,8 +910,8 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	var in_combat := bool(combat.get("active", false))
 	var res_map: Dictionary = combat.get("combatantResources", {})
 	var cur_res: Dictionary = res_map.get(GameBridge.active_entity_id, combat)
-	var action_used := in_combat and bool(cur_res.get("actionUsed", false))
-	var bonus_used := in_combat and bool(cur_res.get("bonusUsed", false))
+	var action_used := in_combat and not bool(cur_res.get("actionAvailable", true)) and not bool(cur_res.get("extraActionAvailable", false))
+	var bonus_used := in_combat and not bool(cur_res.get("bonusAvailable", true))
 	var move_cells := int(cur_res.get("movementLeft", ent.get("speed", 6)))
 
 	action_badge.text = "△ ACT SPENT" if action_used else "▲ ACT"
@@ -869,6 +921,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	move_badge.text = "→ %d FT" % ((move_cells * 5) if in_combat else (int(ent.get("speed", 6)) * 5))
 
 	for c in tiles_flow.get_children():
+		tiles_flow.remove_child(c)
 		c.queue_free()
 
 	if action_bar_tab == "combat":
@@ -937,6 +990,12 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 
 	elif action_bar_tab == "skills":
 		var attrs: Dictionary = ent.get("attributes", {})
+		var skill_icons := {
+			"Athletics":"💪", "Acrobatics":"🤸", "Stealth":"👣", "Sleight of Hand":"🃏",
+			"Arcana":"🔮", "History":"📜", "Investigation":"🔍", "Nature":"🌿",
+			"Religion":"🕯️", "Perception":"👁️", "Insight":"🧠", "Medicine":"🩹",
+			"Survival":"🧭", "Persuasion":"💬", "Deception":"🎭", "Intimidation":"💀", "Performance":"🎵"
+		}
 		for sk_spec in [
 			["Athletics", "might"], ["Acrobatics", "agility"], ["Stealth", "agility"], ["Sleight of Hand", "agility"],
 			["Arcana", "intellect"], ["History", "intellect"], ["Investigation", "intellect"], ["Nature", "awareness"],
@@ -948,8 +1007,8 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 			var ak: String = sk_spec[1]
 			var mod := floori((int(attrs.get(ak, 10)) - 10) / 2.0)
 			var btn := Button.new()
-			btn.text = "%s\n%s%d" % [sk_name, "+" if mod >= 0 else "", mod]
-			btn.custom_minimum_size = Vector2(96, 44)
+			_set_tile_content(btn, "%s %+d" % [sk_name, mod], skill_icons[sk_name])
+			btn.custom_minimum_size.y = 50
 			btn.tooltip_text = "Roll %s (%s modifier)" % [sk_name, ak.capitalize()]
 			UIStyle.style_ability_tile(btn, false, false)
 			btn.pressed.connect(func() -> void:
@@ -1002,7 +1061,7 @@ func _sync_targeting_ui() -> void:
 		range_m = 3.0
 	elif mode == "cast" or mode == "ability":
 		hcol = Color(0.32, 0.72, 1.0, 0.34)
-		range_m = 12.0 if not ("cleav" in GameBridge.pending_ability_id or "shove" in GameBridge.pending_ability_id) else 3.0
+		range_m = float(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)) * scene_builder.tile_size
 	elif mode in ["interact", "inspect", "parley"]:
 		hcol = Color(0.32, 0.88, 0.62, 0.32)
 		range_m = 4.0
@@ -1015,11 +1074,47 @@ func _sync_targeting_ui() -> void:
 		tactical_cam.set_targeting_visuals(false, Vector3.ZERO, 0.0, Color.WHITE)
 
 
+func _set_tile_content(btn: Button, caption: String, icon: String) -> void:
+	# Match the icon from the shared ability catalogue, independent of the UI font.
+	btn.accessibility_name = caption
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 0)
+	btn.add_child(column)
+	var art := UIStyle.action_texture(caption)
+	if art:
+		var graphic := TextureRect.new()
+		graphic.texture = art
+		graphic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		graphic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		graphic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		graphic.custom_minimum_size.y = 24
+		column.add_child(graphic)
+	for is_icon in [true, false]:
+		if is_icon and art:
+			continue
+		var label := Label.new()
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.text = icon if is_icon else caption
+		label.add_theme_font_size_override("font_size", 19 if is_icon else 11)
+		if not is_icon:
+			label.add_theme_font_override("font", UIStyle.font_body())
+			label.add_theme_color_override("font_color", UIStyle.TEXT_PARCHMENT)
+			var width := label.get_theme_font("font").get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			btn.custom_minimum_size.x = maxf(94, ceilf(width) + 12)
+		column.add_child(label)
+
+
 func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> Button:
 	var btn := Button.new()
-	btn.text = label_txt
+	var caption := label_txt.split("\n")[-1]
+	var icons := {"Attack":"⚔️", "Dodge":"🛡️", "Dash":"💨", "End Turn":"⏳", "Cast Bolt":"⚡", "Inspect":"🔍", "Interact":"🖐️", "Parley":"💬", "Short Rest":"🏕️", "Long Rest":"🌙", "Open Bag":"🎒"}
+	_set_tile_content(btn, caption, icons.get(caption, "✦"))
 	btn.tooltip_text = tip
-	btn.custom_minimum_size = Vector2(72, 38)
+	btn.custom_minimum_size.y = 50
 	UIStyle.style_ability_tile(btn, false, false)
 	btn.pressed.connect(on_press)
 	tiles_flow.add_child(btn)
@@ -1027,16 +1122,16 @@ func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> But
 
 
 func _add_ability_tile(ab_id: String, spent: bool) -> void:
-	var pretty := ab_id.replace("_", " ").capitalize()
-	var glyph := "❖" if _is_spell_ability(ab_id) else "✦"
+	var spec: Dictionary = GameBridge.abilities.get(ab_id, {})
+	var pretty := str(spec.get("name", ab_id.replace("_", " ").capitalize()))
 	var btn := Button.new()
-	btn.text = "%s %s" % [glyph, pretty.substr(0, 12)]
-	btn.tooltip_text = "%s — Click to activate or target" % pretty
-	btn.custom_minimum_size = Vector2(88, 38)
+	_set_tile_content(btn, pretty, str(spec.get("icon", "✦")))
+	btn.tooltip_text = "%s · %s · %d ft\n%s" % [pretty, str(spec.get("cost", "action")).capitalize(), int(spec.get("range", 1)) * 5, spec.get("description", "")]
+	btn.custom_minimum_size.y = 50
 	UIStyle.style_ability_tile(btn, GameBridge.pending_ability_id == ab_id, spent)
 	btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		if ab_id in ["second_wind", "dash", "dodge", "bardic_inspiration"]:
+		if spec.get("target") == "self" or ab_id in ["second_wind", "dash", "dodge"]:
 			GameBridge.send_action("ability", {"abilityId": ab_id, "targetId": GameBridge.active_entity_id}, true)
 		else:
 			GameBridge.pending_action = "ability"
@@ -1091,7 +1186,7 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 			hover_hud_lbl.text = "\n".join(lines)
 			hover_hud_panel.visible = not lines.is_empty()
 			if hover_hud_panel.visible:
-				hover_hud_panel.call_deferred("reset_size")
+				_place_hints()
 		elif hovered_entity_id.is_empty():
 			hover_hud_panel.visible = false
 	else:
@@ -1130,7 +1225,7 @@ func _fire_debounced_tactical_query() -> void:
 		hover_hud_lbl.text = "\n".join(lines)
 		hover_hud_panel.visible = (has_preview or in_combat or not surf_warn.is_empty()) and not lines.is_empty()
 		if hover_hud_panel.visible:
-			hover_hud_panel.call_deferred("reset_size")
+			_place_hints()
 	)
 
 
@@ -1168,44 +1263,60 @@ func _on_context_menu_selected(id: int) -> void:
 			GameBridge.send_dm_chat("Inspect the object %s closely." % context_target_it, "action")
 
 
+func _split_choices(text: String) -> Dictionary:
+	var story := PackedStringArray()
+	var options: Array[Dictionary] = []
+	var tagged := RegEx.new()
+	tagged.compile(r"^(?:[-•*]|\d+[.)])?\s*\[([^\]]{1,75})\]\s*[:—-]?\s*(.+)$")
+	var numbered := RegEx.new()
+	numbered.compile(r"^(\d+)[.)]\s+(.+)$")
+	for line in text.split("\n"):
+		var clean := line.strip_edges().replace("*", "")
+		var found := tagged.search(clean)
+		if not found:
+			found = numbered.search(clean)
+		if found and options.size() < 5:
+			var tag := found.get_string(1)
+			var desc := found.get_string(2).strip_edges().trim_prefix("*").trim_suffix("*")
+			options.append({"tag": "Choice " + tag if tag.is_valid_int() else tag, "desc": desc})
+		else:
+			story.append(line)
+	return {"body": "\n".join(story).strip_edges(), "options": options}
+
+
 func _refresh_quick_chips(text: String) -> void:
 	for c in quick_chips_row.get_children():
+		quick_chips_row.remove_child(c)
 		c.queue_free()
-	var rx := RegEx.new()
-	rx.compile("\\[([A-Za-z ]+)\\]\\*?\\*?\\s*([^\\n]+)")
-	var matches := rx.search_all(text)
-	var added := 0
-	for m in matches:
-		if added >= 3:
-			break
-		var tag := m.get_string(1).strip_edges()
-		var desc := m.get_string(2).strip_edges().trim_prefix("*").trim_suffix("*")
-		if tag.is_empty() or desc.is_empty():
-			continue
+	var options: Array = _split_choices(text).options
+	if options.is_empty():
+		options = [{"tag":"Explore", "desc":"Search the surrounding area carefully."}, {"tag":"Prepare", "desc":"Ready weapons and advance cautiously."}]
+	for opt in options:
+		var tag := str(opt.tag)
+		var desc := str(opt.desc)
+		var message := "[%s] %s" % [tag, desc]
 		var chip := Button.new()
 		chip.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		chip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var short_desc := desc.substr(0, 48) + ("..." if desc.length() > 48 else "")
-		chip.text = "[%s]  %s" % [tag.to_upper(), short_desc]
+		chip.add_theme_font_override("font", UIStyle.font_body())
+		chip.add_theme_font_size_override("font_size", 12)
+		chip.text = tag + "   ›   " + (desc.left(110) + "…" if desc.length() > 110 else desc)
+		chip.tooltip_text = message
+		var accent := Color("f0bc66") if "DC" in tag else Color("78bdbd")
+		var frame := UIStyle.make_panel_box(Color("182434"), accent, 4, 0, 0)
+		frame.border_width_left = 3
+		frame.content_margin_left = 10
+		frame.content_margin_right = 8
+		frame.content_margin_top = 7
+		frame.content_margin_bottom = 7
+		chip.add_theme_stylebox_override("normal", frame)
 		chip.pressed.connect(func() -> void:
+			if GameBridge.is_busy or not GameBridge.pending_check.is_empty() or GameBridge.game_state.get("combat", {}).get("active", false):
+				return
 			AudioManager.play_sfx("SFX_UiClick")
-			_append_log("player", "[%s] %s" % [tag, desc])
-			GameBridge.send_dm_chat("[%s] %s" % [tag, desc], "action")
+			_send_player_message(message)
 		)
 		quick_chips_row.add_child(chip)
-		added += 1
-
-	if added == 0:
-		for fallback_act: String in ["[EXPLORE] Search the surrounding area carefully", "[COMBAT] Ready weapons & advance cautiously"]:
-			var b := Button.new()
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.text = fallback_act
-			var act_str := fallback_act
-			b.pressed.connect(func() -> void:
-				_append_log("player", act_str)
-				GameBridge.send_dm_chat(act_str, "action")
-			)
-			quick_chips_row.add_child(b)
 
 
 func _load_portrait_tex(ent: Dictionary) -> Texture2D:
@@ -1239,8 +1350,63 @@ func _guess_portrait_key(ent: Dictionary) -> String:
 	return "skeleton_warrior" if str(ent.get("faction", "")) == "enemy" else "brannoc_ironvow"
 
 
+func _on_exit_clicked(exit_id: String) -> void:
+	if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
+		return
+	_cancel_targeting()
+	var state := GameBridge.game_state
+	var hero: Dictionary = state.entities.get(GameBridge.active_entity_id, {})
+	if hero.is_empty() or int(hero.hp) <= 0:
+		_show_xp_banner("Choose a conscious hero")
+		return
+	if state.get("combat", {}).get("active", false):
+		_show_xp_banner("Finish combat or flee first")
+		return
+	for gate in state.scene.get("exits", []):
+		if str(gate.id) != exit_id:
+			continue
+		if gate.get("locked", false):
+			_show_xp_banner(str(gate.get("lockReason", "The passage is sealed")))
+			return
+		var unit := scene_builder.units_by_id.get(GameBridge.active_entity_id) as UnitController
+		if unit and (not unit.path_queue.is_empty() or unit.jump_duration > 0):
+			_show_xp_banner("Wait for your hero to arrive")
+			return
+		var distance := maxi(absi(int(hero.x) - int(gate.x)), absi(int(hero.z) - int(gate.z)))
+		if distance > 1:
+			_show_xp_banner("Approaching · Click again on arrival")
+			GameBridge.send_action("move", {"targetX": gate.x, "targetZ": gate.z}, false)
+			return
+		var dialog := ConfirmationDialog.new()
+		dialog.title = "Leave " + str(state.scene.name)
+		dialog.dialog_text = "Take the party through %s?" % str(gate.label)
+		dialog.ok_button_text = "Travel"
+		dialog.cancel_button_text = "Stay"
+		dialog.exclusive = true
+		add_child(dialog)
+		dialog.confirmed.connect(func() -> void:
+			if GameBridge.game_state.scene.id == state.scene.id:
+				GameBridge.send_action("travel_exit", {"exitId": exit_id}, true)
+		)
+		dialog.visibility_changed.connect(func() -> void:
+			if not dialog.visible:
+				dialog.queue_free()
+		)
+		dialog.popup_centered(Vector2i(380, 150))
+		return
+
+
 func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.game_state.is_empty():
+		return
+	if GameBridge.pending_action == "ability":
+		var ability := GameBridge.pending_ability_id
+		var spec: Dictionary = GameBridge.abilities.get(ability, {})
+		if spec.get("target") == "tile" or int(spec.get("radius", 0)) > 0:
+			_cancel_targeting()
+			GameBridge.send_action("ability", {"abilityId": ability, "targetX": cx, "targetZ": cz})
+		else:
+			_show_xp_banner("Choose a character")
 		return
 	if GameBridge.pending_action != "move":
 		_cancel_targeting()
@@ -1258,7 +1424,7 @@ func _on_entity_clicked(eid: String) -> void:
 	if not entities.has(eid):
 		return
 	var ent: Dictionary = entities[eid]
-	if str(ent.get("faction", "")) == "party" and GameBridge.pending_action in ["move", "attack"]:
+	if eid in GameBridge.game_state.get("partyIds", []) and GameBridge.pending_action in ["move", "attack"]:
 		GameBridge.active_entity_id = eid
 		if scene_builder.units_by_id.has(eid) and is_instance_valid(scene_builder.units_by_id[eid]):
 			tactical_cam.set_follow_target(scene_builder.units_by_id[eid] as Node3D, true)
@@ -1276,7 +1442,7 @@ func _on_entity_clicked(eid: String) -> void:
 	var cheb := maxi(absi(int(hero.get("x", 0)) - int(ent.get("x", 0))), absi(int(hero.get("z", 0)) - int(ent.get("z", 0))))
 	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
 
-	if mode == "parley":
+	if mode == "parley" or (mode == "move" and ent.get("faction") == "npc" and ent.get("disposition") != "hostile"):
 		_cancel_targeting()
 		GameBridge.send_dm_chat("Parley with %s." % str(ent.get("name", eid)), "action")
 	elif mode == "inspect":
@@ -1320,28 +1486,50 @@ func _on_interactable_clicked(it_id: String) -> void:
 
 func _submit_dm_prompt() -> void:
 	var txt := dm_input.text.strip_edges()
-	if txt.is_empty():
+	if txt.is_empty() or GameBridge.is_busy or not GameBridge.pending_check.is_empty():
 		return
 	dm_input.text = ""
+	_send_player_message(txt)
+
+
+func _send_player_message(txt: String) -> void:
+	for chip in quick_chips_row.get_children():
+		chip.disabled = true
 	_append_log("player", txt)
 	GameBridge.send_dm_chat(txt, "action")
 
 
+func _style_log_filters() -> void:
+	for pair in [[all_tab_btn, "all"], [story_tab_btn, "story"], [combat_tab_btn, "combat"]]:
+		var btn: Button = pair[0]
+		var active := log_filter == str(pair[1])
+		btn.add_theme_stylebox_override("normal", UIStyle.make_button_box(Color("564120") if active else Color("141d2b"), UIStyle.GOLD_LIGHT if active else Color("37465c")))
+		btn.add_theme_font_override("font", UIStyle.font_body())
+
+
+func _log_matches(cat: String) -> bool:
+	return log_filter == "all" or cat == log_filter or (log_filter == "story" and cat == "player")
+
+
 func _set_log_filter(f: String) -> void:
 	log_filter = f
+	_style_log_filters()
+	quick_chips_row.visible = f != "combat" and not dm_collapsed and not GameBridge.game_state.get("combat", {}).get("active", false)
 	for c in log_cards_vbox.get_children():
 		c.queue_free()
 	for entry: Dictionary in log_entries:
-		if log_filter == "all" or str(entry.get("cat", "")) == log_filter:
+		if _log_matches(str(entry.get("cat", ""))):
 			_spawn_log_card(entry)
 
 
 func _append_log(cat: String, raw_line: String) -> void:
 	var entry := {"cat": cat, "raw": raw_line}
+	if not log_entries.is_empty() and log_entries.back() == entry and cat != "player":
+		return
 	log_entries.append(entry)
 	if log_entries.size() > 70:
 		log_entries.remove_at(0)
-	if log_filter == "all" or cat == log_filter:
+	if _log_matches(cat):
 		_spawn_log_card(entry)
 
 
@@ -1349,9 +1537,13 @@ func _spawn_log_card(entry: Dictionary) -> void:
 	var cat := str(entry.get("cat", "story"))
 	var raw_txt := str(entry.get("raw", ""))
 
+	if cat == "story":
+		var body: String = _split_choices(raw_txt).body
+		if not body.is_empty():
+			raw_txt = body
 	var rx_h := RegEx.new()
 	rx_h.compile("(?m)^#{1,4}\\s+(.+)$")
-	var formatted := rx_h.sub(raw_txt, "[color=#f3d678][b]$1[/b][/color]", true)
+	var formatted := rx_h.sub(raw_txt.replace("\n\n\n", "\n\n"), "[color=#f3d678][b]$1[/b][/color]", true)
 	var rx_b := RegEx.new()
 	rx_b.compile("\\*\\*([^*]+)\\*\\*")
 	formatted = rx_b.sub(formatted, "[b]$1[/b]", true)
@@ -1382,26 +1574,36 @@ func _spawn_log_card(entry: Dictionary) -> void:
 		sb.border_color = Color(0.45, 0.52, 0.65)
 	card.add_theme_stylebox_override("panel", sb)
 
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 6)
+	var h := VBoxContainer.new()
+	h.add_theme_constant_override("separation", 5)
 	card.add_child(h)
-
+	var header := HBoxContainer.new()
+	h.add_child(header)
+	var author := Label.new()
+	author.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	author.text = {"story":"DUNGEON MASTER", "player":"YOU", "combat":"COMBAT", "system":"WORLD"}.get(cat, "WORLD")
+	author.add_theme_font_size_override("font_size", 10)
+	author.add_theme_color_override("font_color", sb.border_color.lightened(0.25))
+	header.add_child(author)
 	var rtl := RichTextLabel.new()
 	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rtl.bbcode_enabled = true
 	rtl.fit_content = true
 	rtl.scroll_active = false
 	rtl.text = formatted
+	rtl.add_theme_constant_override("line_separation", 3)
 	rtl.add_theme_font_size_override("normal_font_size", 12)
 	h.add_child(rtl)
 
 	if cat == "story":
 		var spk := Button.new()
-		spk.text = "♪"
+		spk.text = "♪ Replay"
+		spk.add_theme_font_size_override("font_size", 10)
+		spk.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		spk.tooltip_text = "Replay Narrator Voice"
-		spk.custom_minimum_size = Vector2(28, 26)
+		spk.custom_minimum_size = Vector2(68, 20)
 		spk.pressed.connect(func() -> void: GameBridge.request_tts(raw_txt))
-		h.add_child(spk)
+		header.add_child(spk)
 
 	log_cards_vbox.add_child(card)
 	call_deferred("_scroll_logs_bottom")
@@ -1416,9 +1618,11 @@ func _scroll_logs_bottom() -> void:
 
 # ─── Automated Visual & Functional Self-Test (9 Shots) ──────────────────────
 func _capture_shot(filename: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	var repo_shot_dir := "/Users/adamdamore/Desktop/Vibes/Infinity_World_Go/autotest_screenshots"
+	var repo_shot_dir := OS.get_environment("IW_SHOTS") if OS.has_environment("IW_SHOTS") else ProjectSettings.globalize_path("res://../autotest_screenshots")
 	DirAccess.make_dir_recursive_absolute(repo_shot_dir)
 	var out_path := repo_shot_dir + "/" + filename
 	img.save_png(out_path)
@@ -1430,6 +1634,13 @@ func _run_autotest_sequence() -> void:
 	await get_tree().create_timer(1.5).timeout
 	await _capture_shot("autotest_01_landing.png")
 
+	api_key_landing_btn.pressed.emit()
+	await get_tree().create_timer(0.25).timeout
+	await _capture_shot("autotest_01_guide.png")
+	if modals_overlay.current_mode != "api_key":
+		get_tree().quit(1)
+		return
+	modals_overlay.visible = false
 	GameBridge.quick_start_crypt()
 	await get_tree().create_timer(1.8).timeout
 
@@ -1448,6 +1659,19 @@ func _run_autotest_sequence() -> void:
 		])
 	print("[IWAutoTest] AUDIT Units=%d Upright=%d" % [total_units, upright_count])
 	await _capture_shot("autotest_02_playing.png")
+	if log_filter != "story" or bottom_action_bar.get_global_rect().intersects(dm_panel.get_global_rect()):
+		push_error("HUD overlap or incorrect default filter")
+		get_tree().quit(1)
+		return
+	var sample := "A lock clicks.\n• [Investigation Check • DC 12] Inspect it.\n• [Persuasion (Presence DC 12)] Ask the guide.\n• [Travel] Leave."
+	if _split_choices(sample).options.size() != 3:
+		push_error("A tagged Chronicle choice was lost")
+		get_tree().quit(1)
+		return
+	if not await _test_movement_and_portal():
+		push_error("Jump, path queue or travel prompt failed")
+		get_tree().quit(1)
+		return
 
 	var entities: Dictionary = GameBridge.game_state.get("entities", {})
 	if entities.has(GameBridge.active_entity_id):
@@ -1495,15 +1719,139 @@ func _run_autotest_sequence() -> void:
 	await _capture_shot("autotest_07_settings_modal.png")
 
 	modals_overlay.visible = false
-	d20_overlay.show_roll({"roller": "Brannoc Ironvow", "skill": "Perception", "die": 17, "modifier": 3, "total": 20, "dc": 14, "success": true}, true)
+	d20_overlay.show_roll({"actorName": "Brannoc Ironvow", "label": "Perception", "dice": [17], "modifier": 3, "total": 20, "dc": 14, "success": true}, true)
 	await get_tree().create_timer(0.45).timeout
 	await _capture_shot("autotest_08_d20_roll.png")
 
 	d20_overlay.visible = false
 	hero_studio.open_studio()
-	hero_studio.select_class_by_name("Shadowblade")
+	for cls in HeroStudioModal.CLASS_MODELS:
+		hero_studio.select_class_by_name(cls)
+		await get_tree().process_frame
+		var model := hero_studio.preview_pivot.get_child(-1)
+		var player := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+		if player.current_animation != str(HeroStudioModal.CLASS_MODELS[cls]) + "_idle":
+			push_error("Incorrect standing pose for " + cls)
+			get_tree().quit(1)
+			return
+	hero_studio.select_class_by_name("Warlock")
 	await get_tree().create_timer(0.55).timeout
 	await _capture_shot("autotest_09_hero_studio.png")
 
+	hero_studio.close_studio()
+	if not is_camp or total_units == 0 or upright_count != total_units or GameBridge.game_state.is_empty():
+		push_error("Campaign walkthrough failed")
+		get_tree().quit(1)
+		return
+	var original := GameBridge.game_state.duplicate(true)
+	var scene: Dictionary = GameBridge.game_state.scene
+	var hero: Dictionary = GameBridge.game_state.entities[GameBridge.active_entity_id]
+	var index := int(hero.z) * int(scene.width) + int(hero.x)
+	var elevations := []
+	elevations.resize(int(scene.width) * int(scene.depth))
+	elevations.fill(0)
+	elevations[index] = 1
+	scene.heights = elevations
+	scene.surfaces = [{"x": hero.x, "z": hero.z, "type": "water"}]
+	for biome in ["glacier", "forest", "island", "volcano", "cyberpunk"]:
+		scene.theme = biome
+		scene.id = "preview_" + biome
+		_on_state_updated(GameBridge.game_state, {})
+		await get_tree().create_timer(0.22).timeout
+		var unit := scene_builder.units_by_id[GameBridge.active_entity_id] as UnitController
+		if not is_equal_approx(unit.global_position.y, 0.45) or scene_builder.surface_container.get_child_count() == 0:
+			push_error("Incorrect terrain alignment in " + biome)
+			get_tree().quit(1)
+			return
+	GameBridge.game_state = original
+	_on_state_updated(original, {})
+	for panel in ["bag", "journal", "map", "camp_roster", "level_up"]:
+		modals_overlay.open_mode(panel)
+		await get_tree().create_timer(0.35).timeout
+	modals_overlay.visible = false
+	var saved_id := str(original.scene.id)
+	if not GameBridge.save_to_slot(-1) or not GameBridge.load_from_slot(-1) or GameBridge.game_state.scene.id != saved_id:
+		push_error("Save round trip failed")
+		get_tree().quit(1)
+		return
+	print("[IWAutoTest] SAVE_RESTORED")
+	scene_builder.queue_free()
+	tactical_cam.set_process(false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.25).timeout
+	AudioManager.set_music_enabled(false)
+	var settings_ok := _test_local_settings()
+	if GameBridge.config_path.begins_with("user://iw_settings.cfg.test-"):
+		DirAccess.remove_absolute(GameBridge.config_path)
+	print("[AutoTest] Local key storage and provider isolation: ", settings_ok)
+	await get_tree().create_timer(0.35).timeout
 	print("[IWAutoTest] COMPLETE")
-	get_tree().quit(0)
+	get_tree().quit(0 if settings_ok else 1)
+
+
+func _test_movement_and_portal() -> bool:
+	var state := GameBridge.game_state
+	var hero: Dictionary = state.entities[GameBridge.active_entity_id]
+	var unit := scene_builder.units_by_id[GameBridge.active_entity_id] as UnitController
+	var origin := unit.global_position
+	var start := {"x": int(hero.x), "z": int(hero.z)}
+	var turn := {"x": start.x + 1, "z": start.z}
+	var end := {"x": turn.x, "z": turn.z + 1}
+	var simulated := hero.duplicate()
+	simulated.merge(turn, true)
+	unit.update_from_state(simulated, [start, turn], false)
+	simulated.merge(end, true)
+	unit.update_from_state(simulated, [turn, end], false)
+	if unit.path_queue.size() != 2:
+		return false
+	unit.snap_to_grid(start.x, start.z)
+	turn.jump = true
+	simulated.merge(turn, true)
+	unit.update_from_state(simulated, [start, turn], false)
+	await get_tree().create_timer(0.28).timeout
+	if unit.global_position.y < (origin.y + unit.jump_to.y) / 2 + 0.3:
+		return false
+	await _capture_shot("autotest_02_jump.png")
+	await get_tree().create_timer(0.55).timeout
+	if unit.jump_duration > 0 or not unit.global_position.is_equal_approx(unit.jump_to):
+		return false
+	unit.snap_to_grid(start.x, start.z)
+	var exits: Array = state.scene.get("exits", [])
+	var combat_active: bool = state.combat.active
+	state.combat.active = false
+	state.scene.exits = [{"id":"fixture", "x":start.x, "z":start.z, "label":"Test Gate"}]
+	_on_exit_clicked("fixture")
+	state.scene.exits = exits
+	state.combat.active = combat_active
+	for child in get_children():
+		if child is ConfirmationDialog and child.visible and child.ok_button_text == "Travel":
+			child.hide()
+			print("[IWAutoTest] ROUTE_QUEUE JUMP_ARC TRAVEL_PROMPT passed")
+			return true
+	return false
+
+
+func _test_local_settings() -> bool:
+	if not GameBridge.config_path.begins_with("user://iw_settings.cfg.test-"):
+		return false
+	GameBridge.claude_api_key = "fixture-claude"
+	GameBridge.openai_api_key = "fixture-openai"
+	GameBridge.dm_provider = "claude"
+	var headers := GameBridge._build_headers("/api/ue/chat")
+	if not headers.has("x-claude-api-key: fixture-claude") or headers.size() != 4:
+		return false
+	if GameBridge._build_headers("/api/tts").size() != 3:
+		return false
+	for remember in [false, true, false]:
+		GameBridge.remember_keys = remember
+		if not GameBridge.save_config():
+			return false
+		GameBridge._load_config()
+		if GameBridge.claude_api_key != ("fixture-claude" if remember else ""):
+			return false
+		if GameBridge.openai_api_key != ("fixture-openai" if remember else ""):
+			return false
+		GameBridge.claude_api_key = "fixture-claude"
+		GameBridge.openai_api_key = "fixture-openai"
+	return true

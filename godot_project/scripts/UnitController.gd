@@ -20,7 +20,11 @@ var one_shot_timer: float = 0.0
 var nameplate: Label3D
 var selection_ring: MeshInstance3D
 
-var path_queue: Array[Vector3] = []
+var jump_time := 0.0
+var jump_duration := 0.0
+var jump_from := Vector3.ZERO
+var jump_to := Vector3.ZERO
+var path_queue: Array[Dictionary] = []
 var walk_speed: float = 4.2
 var current_speed: float = 0.0
 var speed_blend: float = 0.0
@@ -40,6 +44,13 @@ var hit_alt: bool = false
 var punch_alt: bool = false
 
 
+var terrain: SceneBuilder
+
+
+func _height(x: int, z: int) -> float:
+	return terrain.ground_y(x, z) if terrain else 0.0
+
+
 func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	tile_size = in_tile_size
 	entity_id = str(ent.get("id", ""))
@@ -48,7 +59,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	archetype_key = str(ent.get("archetype", "")).to_lower()
 	grid_x = int(ent.get("x", 0))
 	grid_z = int(ent.get("z", 0))
-	global_position = Vector3((grid_x + 0.5) * tile_size, 0.0, (grid_z + 0.5) * tile_size)
+	global_position = Vector3((grid_x + 0.5) * tile_size, _height(grid_x, grid_z), (grid_z + 0.5) * tile_size)
 
 	# Clickable physics capsule
 	var body := StaticBody3D.new()
@@ -106,6 +117,10 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			if "/assets/characters/" in asset_path:
 				_apply_legacy_tunic_tint(ent)
 			_normalize_model(ent)
+			if ent.get("isPlayer", false):
+				var look: Dictionary = ent.get("appearance", {})
+				model_root.scale *= body_scale(str(look.get("bodyType", "average")))
+				apply_tint(model_root, Color.from_string(str(look.get("cloth", "#ffffff")), Color.WHITE))
 			base_model_pos = model_root.position
 			_bind_animations()
 
@@ -120,6 +135,26 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 
 	idle_fidget_timer = randf_range(4.5, 9.0)
 	update_from_state(ent, [], false)
+
+
+static func body_scale(shape: String) -> Vector3:
+	var width := float({"slender": 0.88, "muscular": 1.1, "bulky": 1.22}.get(shape, 1.0))
+	return Vector3(width, 1, width)
+
+
+static func apply_tint(root: Node, color: Color) -> void:
+	if color == Color.WHITE:
+		return
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if part.mesh == null:
+			continue
+		for i in range(part.mesh.get_surface_count()):
+			var source := part.get_active_material(i) as BaseMaterial3D
+			if source:
+				var custom := source.duplicate() as BaseMaterial3D
+				custom.albedo_color *= Color.WHITE.lerp(color, 0.48)
+				part.set_surface_override_material(i, custom)
 
 
 func _apply_legacy_tunic_tint(ent: Dictionary) -> void:
@@ -145,7 +180,9 @@ func _resolve_model_path(ent: Dictionary) -> String:
 
 	var override_key := ""
 	var combined := n + " " + aid + " " + tmpl
-	if "brannoc" in combined:
+	if ent.get("isPlayer", false) and arch in HeroStudioModal.CLASS_MODELS:
+		override_key = HeroStudioModal.CLASS_MODELS[arch]
+	elif "brannoc" in combined:
 		override_key = "brannoc_ironvow"
 	elif "sable" in combined:
 		override_key = "sable_wren"
@@ -221,7 +258,7 @@ func _normalize_model(ent: Dictionary) -> void:
 		target_h = 1.25
 	elif "troll" in comb or "owlbear" in comb or "demon" in comb:
 		target_h = 2.45
-	elif "dragon" in comb:
+	elif "dragon" in comb and not ent.get("isPlayer", false):
 		target_h = 2.85
 
 	var min_y := 99999.0
@@ -532,14 +569,30 @@ func trigger_hit_impact(from_world: Vector3, is_crit: bool = false) -> void:
 	)
 
 
+func start_jump(destination: Vector3) -> void:
+	jump_from = global_position
+	jump_to = destination
+	var travel := jump_to - jump_from
+	if travel.length_squared() < 0.01:
+		return
+	one_shot_timer = 0.0
+	current_speed = 0.0
+	jump_time = 0.0
+	jump_duration = clampf(0.44 + travel.length() * 0.05, 0.55, 1.05)
+	rotation.y = atan2(-travel.x, -travel.z)
+	selection_ring.visible = false
+	_set_gait("run", 0.65)
+
+
 func snap_to_grid(gx: int, gz: int) -> void:
+	jump_duration = 0.0
 	grid_x = gx
 	grid_z = gz
 	path_queue.clear()
 	current_speed = 0.0
 	speed_blend = 0.0
 	one_shot_timer = 0.0
-	global_position = Vector3((gx + 0.5) * tile_size, 0.0, (gz + 0.5) * tile_size)
+	global_position = Vector3((gx + 0.5) * tile_size, _height(gx, gz), (gz + 0.5) * tile_size)
 	_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
 	_play_canonical("idle_combat" if is_in_combat else "idle")
 
@@ -559,23 +612,21 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 
 	var new_x := int(ent.get("x", grid_x))
 	var new_z := int(ent.get("z", grid_z))
+	# The server advances logical positions before visual movement finishes.
+	# Append consecutive routes so a second click never cuts through a wall.
+	if path_cells.size() >= 2:
+		var start: Dictionary = path_cells[0]
+		if int(start.x) != grid_x or int(start.z) != grid_z:
+			snap_to_grid(int(start.x), int(start.z))
+		for i in range(1, path_cells.size()):
+			var cell: Dictionary = path_cells[i]
+			var point := Vector3((float(cell.x) + 0.5) * tile_size, _height(int(cell.x), int(cell.z)), (float(cell.z) + 0.5) * tile_size)
+			path_queue.append({"point": point, "jump": cell.get("jump", false)})
+	elif new_x != grid_x or new_z != grid_z:
+		# State corrections and teleports have no validated walking route.
+		snap_to_grid(new_x, new_z)
 	grid_x = new_x
 	grid_z = new_z
-
-	if path_cells.size() >= 2:
-		path_queue.clear()
-		for i in range(1, path_cells.size()):
-			var cell: Variant = path_cells[i]
-			if typeof(cell) == TYPE_DICTIONARY:
-				var wx := (int(cell.get("x", new_x)) + 0.5) * tile_size
-				var wz := (int(cell.get("z", new_z)) + 0.5) * tile_size
-				path_queue.append(Vector3(wx, 0.0, wz))
-	elif path_queue.is_empty():
-		var dest := Vector3((new_x + 0.5) * tile_size, 0.0, (new_z + 0.5) * tile_size)
-		if global_position.distance_to(dest) > 0.15 and global_position.distance_to(dest) < tile_size * 8.0:
-			path_queue = [dest]
-		else:
-			global_position = dest
 
 	if is_downed:
 		_play_canonical("downed")
@@ -596,7 +647,7 @@ func set_hovered(hovered: bool) -> void:
 func _refresh_selection_ring() -> void:
 	if not selection_ring:
 		return
-	selection_ring.visible = is_selected_unit or is_hovered_unit
+	selection_ring.visible = jump_duration <= 0.0 and (is_selected_unit or is_hovered_unit)
 	var s := 1.12 if is_hovered_unit else 1.0
 	selection_ring.scale = Vector3(s, 1.0, s)
 
@@ -638,13 +689,25 @@ func get_visual_bounds_summary() -> Dictionary:
 func _remaining_path_distance() -> float:
 	if path_queue.is_empty():
 		return 0.0
-	var total := global_position.distance_to(path_queue[0])
+	var total := global_position.distance_to(path_queue[0].point)
 	for i in range(path_queue.size() - 1):
-		total += path_queue[i].distance_to(path_queue[i + 1])
+		total += path_queue[i].point.distance_to(path_queue[i + 1].point)
 	return total
 
 
 func _physics_process(delta: float) -> void:
+	if jump_duration > 0.0:
+		jump_time += delta
+		var t := minf(jump_time / jump_duration, 1.0)
+		global_position = jump_from.lerp(jump_to, t)
+		global_position.y += 0.5 * 14.0 * jump_duration * jump_duration * t * (1.0 - t)
+		if t >= 1.0:
+			global_position = jump_to
+			jump_duration = 0.0
+			_refresh_selection_ring()
+			AudioManager.play_sfx("SFX_Footstep")
+			_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
+		return
 	if is_downed:
 		current_speed = 0.0
 		speed_blend = move_toward(speed_blend, 0.0, delta * 8.0)
@@ -661,11 +724,15 @@ func _physics_process(delta: float) -> void:
 
 	var target_bank := 0.0
 	if not path_queue.is_empty():
-		var target := path_queue[0]
-		var to_target := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+		var target: Vector3 = path_queue[0].point
+		if path_queue[0].jump:
+			path_queue.remove_at(0)
+			start_jump(target)
+			return
+		var to_target := target - global_position
 		var dist := to_target.length()
 		if dist < 0.08:
-			global_position = Vector3(target.x, 0.0, target.z)
+			global_position = target
 			path_queue.remove_at(0)
 			if path_queue.is_empty():
 				current_speed = 0.0

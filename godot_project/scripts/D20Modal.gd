@@ -115,7 +115,13 @@ func _ready() -> void:
 	UIStyle.style_button_gold(reroll_btn)
 	reroll_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		GameBridge.send_action("reroll_inspiration")
+		var prior := GameBridge.last_roll
+		GameBridge.send_action("reroll_inspiration", {
+			"rollLabel": prior.get("label", "Check"),
+			"rollModifier": prior.get("modifier", 0),
+			"rollDc": prior.get("dc", 12),
+			"rollKind": prior.get("kind", "check"),
+		})
 	)
 	vbox.add_child(reroll_btn)
 
@@ -125,9 +131,16 @@ func _ready() -> void:
 	UIStyle.style_button_primary_crimson(continue_btn)
 	continue_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		visible = false
+		accept_result()
 	)
 	vbox.add_child(continue_btn)
+
+
+func accept_result() -> void:
+	if GameBridge.is_busy:
+		return
+	visible = false
+	GameBridge.accept_check()
 
 
 func _build_3d_icosahedron_scene() -> void:
@@ -226,11 +239,11 @@ func _build_3d_icosahedron_scene() -> void:
 
 
 func show_roll(roll: Dictionary, instant: bool = false) -> void:
-	var who := str(roll.get("roller", roll.get("rollerName", "Hero"))).to_upper()
-	var skill := str(roll.get("skill", roll.get("kind", "Check"))).to_upper()
-	final_die = int(roll.get("die", roll.get("raw", 17)))
-	var modifier := int(roll.get("modifier", int(roll.get("total", final_die)) - final_die))
-	final_total = int(roll.get("total", final_die + modifier))
+	var who := str(roll.get("actorName", "Hero")).to_upper()
+	var skill := str(roll.get("label", roll.get("kind", "Check"))).to_upper()
+	var modifier := int(roll.get("modifier", 0))
+	final_total = int(roll.get("total", 0))
+	final_die = final_total - modifier
 	final_dc = int(roll.get("dc", 12))
 	final_success = bool(roll.get("success", final_total >= final_dc))
 
@@ -240,8 +253,8 @@ func show_roll(roll: Dictionary, instant: bool = false) -> void:
 	outcome_lbl.text = "FATE CASTING..."
 	outcome_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
-	var insp := int(GameBridge.game_state.get("heroicInspiration", 0))
-	reroll_btn.visible = (insp > 0)
+	var insp := int(GameBridge.game_state.get("inspiration", 0))
+	reroll_btn.visible = not GameBridge.pending_check.is_empty() and insp > 0 and not final_success and roll.get("kind") == "check"
 	reroll_btn.text = "★ Spend Inspiration to Reroll (%d Left)" % insp
 
 	start_rot = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)

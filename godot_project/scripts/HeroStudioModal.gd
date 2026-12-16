@@ -37,6 +37,11 @@ var drag_preview: bool = false
 var summary_lbl: Label
 var vault_opt: OptionButton
 
+var bio_edit := LineEdit.new()
+var pronouns := LineEdit.new()
+var livery := ColorPickerButton.new()
+var frame := OptionButton.new()
+const FRAMES := ["average", "slender", "muscular", "bulky"]
 var name_edit: LineEdit
 var class_opt: OptionButton
 var race_opt: OptionButton
@@ -187,7 +192,7 @@ func _ready() -> void:
 	race_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for rc: String in ["Human", "Elf", "Dwarf", "Halfling", "Tiefling", "Dragonborn", "Orc", "Gnome"]:
 		race_opt.add_item(rc)
-	race_opt.item_selected.connect(func(_idx: int) -> void: _update_summary())
+	race_opt.item_selected.connect(func(_idx: int) -> void: _reload_preview_model())
 	cr_row.add_child(race_opt)
 
 	origin_opt = OptionButton.new()
@@ -196,6 +201,26 @@ func _ready() -> void:
 		origin_opt.add_item(orig.replace("_", " ").capitalize())
 	origin_opt.item_selected.connect(func(_idx: int) -> void: _update_summary())
 	cr_row.add_child(origin_opt)
+
+	var story := HBoxContainer.new()
+	right_v.add_child(story)
+	pronouns.text = "they/them"
+	pronouns.custom_minimum_size.x = 104
+	pronouns.placeholder_text = "Pronouns"
+	story.add_child(pronouns)
+	bio_edit.placeholder_text = "Backstory, ideals or a secret for the DM"
+	bio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	story.add_child(bio_edit)
+	for shape in FRAMES:
+		frame.add_item(str(shape).capitalize())
+	frame.item_selected.connect(func(_i: int) -> void: _reload_preview_model())
+	story.add_child(frame)
+	livery.color = Color.WHITE
+	livery.edit_alpha = false
+	livery.custom_minimum_size.x = 46
+	livery.tooltip_text = "Choose a character tint"
+	livery.popup_closed.connect(_reload_preview_model)
+	story.add_child(livery)
 
 	# 27-Point-Buy Attributes
 	var attr_hdr := HBoxContainer.new()
@@ -286,6 +311,10 @@ func _ready() -> void:
 	premise_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	premise_edit.text = PRESETS[0]["text"]
 	right_v.add_child(premise_edit)
+	premise_edit.text_changed.connect(func() -> void:
+		selected_theme = "premise_driven"
+		theme_label.text = "DM chooses biome"
+	)
 
 	status_lbl = Label.new()
 	status_lbl.add_theme_color_override("font_color", Color(0.65, 0.85, 0.95))
@@ -310,7 +339,20 @@ func _ready() -> void:
 	begin_btn.pressed.connect(_on_begin_pressed)
 	foot.add_child(begin_btn)
 
+	GameBridge.busy_changed.connect(func(busy: bool) -> void:
+		begin_btn.disabled = busy
+		spark_btn.disabled = busy
+		silly_btn.disabled = busy
+	)
+	GameBridge.status_changed.connect(func(message: String) -> void:
+		if visible:
+			status_lbl.text = message
+	)
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameBridge.premise_generated.connect(func(d: Dictionary) -> void:
+		if d.has("protagonistName"):
+			name_edit.text = str(d.protagonistName)
+			_update_summary()
 		if d.has("title"):
 			title_edit.text = str(d.get("title", ""))
 		if d.has("theme"):
@@ -348,14 +390,14 @@ func select_class_by_name(cls_name: String) -> void:
 func _build_3d_studio_stage() -> void:
 	var cam := Camera3D.new()
 	cam.position = Vector3(0.0, 1.25, 3.15)
-	cam.look_at_from_position(Vector3(0.0, 1.25, 3.15), Vector3(0.0, 0.92, 0.0), Vector3.UP)
-	cam.fov = 38.0
+	cam.look_at_from_position(Vector3(0.0, 1.25, 3.15), Vector3(0.0, 0.87, 0.0), Vector3.UP)
+	cam.fov = 41.0
 	vp.add_child(cam)
 
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.04, 0.045, 0.07)
+	e.background_color = Color(0.15, 0.18, 0.235)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.32, 0.35, 0.45)
 	e.ambient_light_energy = 1.05
@@ -405,6 +447,7 @@ func _reload_preview_model() -> void:
 		var packed: Variant = load(path)
 		if packed is PackedScene:
 			var inst := (packed as PackedScene).instantiate()
+			preview_pivot.rotation.y = 0.0
 			preview_pivot.add_child(inst)
 			# Normalize model cleanly to 1.75m centered on pedestal
 			var min_y := 99999.0
@@ -421,20 +464,18 @@ func _reload_preview_model() -> void:
 			var raw_h := max_y - min_y
 			if raw_h > 0.1 and raw_h < 50.0:
 				var sf := 1.78 / raw_h
-				inst.scale = Vector3.ONE * sf
+				inst.scale = UnitController.body_scale(FRAMES[frame.selected]) * sf
+				UnitController.apply_tint(inst, livery.color)
 				inst.position.y = -min_y * sf
 
 			var players := inst.find_children("*", "AnimationPlayer", true, false)
 			if not players.is_empty():
 				var ap := players[0] as AnimationPlayer
-				for raw_name in ap.get_animation_list():
-					var low := String(raw_name).to_lower()
-					if low.ends_with("_idle") or (low.contains("idle") and not low.contains("glance") and not low.contains("shift")):
-						var anim := ap.get_animation(raw_name)
-						if anim:
-							anim.loop_mode = Animation.LOOP_LINEAR
-						ap.play(raw_name)
-						break
+				var standing := model_id + "_idle"
+				if ap.has_animation(standing):
+					ap.get_animation(standing).loop_mode = Animation.LOOP_LINEAR
+					ap.play(standing)
+					ap.advance(0.0)
 	_update_summary()
 
 
@@ -505,6 +546,10 @@ func _build_current_spec() -> Dictionary:
 		"origin": ORIGIN_KEYS[origin_opt.selected],
 		"level": int(level_spin.value),
 		"attributes": attrs.duplicate(true),
+		"bio": bio_edit.text.strip_edges(),
+		"pronouns": pronouns.text.strip_edges(),
+		"bodyType": FRAMES[frame.selected],
+		"tint": "#" + livery.color.to_html(false),
 		"title": title_edit.text.strip_edges(),
 		"theme": selected_theme,
 		"premise": premise_edit.text.strip_edges(),
@@ -513,7 +558,9 @@ func _build_current_spec() -> Dictionary:
 
 func _on_begin_pressed() -> void:
 	AudioManager.play_sfx("SFX_UiClick")
-	visible = false
+	if premise_edit.text.strip_edges().is_empty():
+		status_lbl.text = "Describe your adventure or choose a starting realm."
+		return
 	GameBridge.start_custom_campaign(_build_current_spec())
 
 
@@ -542,6 +589,15 @@ func _on_load_vault_hero() -> void:
 		return
 	var h: Dictionary = vault[idx]
 	name_edit.text = str(h.get("name", "Hero"))
+	bio_edit.text = str(h.get("bio", ""))
+	pronouns.text = str(h.get("pronouns", "they/them"))
+	level_spin.value = int(h.get("level", 1))
+	frame.select(maxi(0, FRAMES.find(h.get("bodyType", "average"))))
+	livery.color = Color.from_string(str(h.get("tint", "#ffffff")), Color.WHITE)
+	origin_opt.select(maxi(0, ORIGIN_KEYS.find(h.get("origin", ""))))
+	for i in range(race_opt.item_count):
+		if race_opt.get_item_text(i).to_lower() == h.get("race", "human"):
+			race_opt.select(i)
 	select_class_by_name(str(h.get("archetype", "vanguard")))
 	var loaded_attrs: Variant = h.get("attributes", {})
 	if typeof(loaded_attrs) == TYPE_DICTIONARY:
