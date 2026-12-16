@@ -29,6 +29,7 @@ var distance: float = 14.5
 var target_position: Vector3 = Vector3(0.0, 0.0, 0.0)
 var dragging_orbit: bool = false
 var orbit_demo_mode: bool = false
+var left_demo_orbit: bool = false
 
 var follow_target: Node3D = null
 var follow_enabled: bool = true
@@ -279,10 +280,18 @@ func _process(delta: float) -> void:
 		shake_trauma = maxf(0.0, shake_trauma - delta * 2.4)
 		shake_time += delta * 42.0
 	if orbit_demo_mode:
-		yaw_deg += 8.5 * delta
+		# Landing screen: a slow, low orbit, with the scene framed right of the menu card.
+		yaw_deg += 3.2 * delta
+		pitch_deg = lerpf(pitch_deg, -21.0, minf(1.0, delta * 3.0))
 		hover_ring.visible = false
 		_apply_transform(minf(1.0, delta * 8.0))
+		cam.h_offset = -2.3
+		cam.v_offset = 0.35
+		left_demo_orbit = true
 		return
+	if left_demo_orbit:
+		left_demo_orbit = false
+		pitch_deg = -44.0
 
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):

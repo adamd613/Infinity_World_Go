@@ -202,7 +202,7 @@ func _ready() -> void:
 	# Live 3D crypt diorama behind landing screen
 	var diorama_focus := scene_builder.build_landing_diorama()
 	tactical_cam.snap_world_point(diorama_focus)
-	tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 8.8
+	tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 9.6
 	tactical_cam.orbit_demo_mode = true
 
 	_refresh_continue_button()
@@ -263,7 +263,7 @@ func _ready() -> void:
 		tactical_cam.render_path_breadcrumbs([], false)
 		var focus_p := scene_builder.build_landing_diorama()
 		tactical_cam.snap_world_point(focus_p)
-		tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 8.8
+		tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 9.6
 		tactical_cam.orbit_demo_mode = true
 		AudioManager.play_music_for_context("main")
 	)
@@ -2338,6 +2338,11 @@ func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] START")
 	await get_tree().create_timer(1.5).timeout
 	await _capture_shot("autotest_01_landing.png")
+	if "--iw-landing-only" in OS.get_cmdline_user_args():
+		await get_tree().create_timer(6.0).timeout
+		await _capture_shot("autotest_01b_landing_later.png")
+		get_tree().quit()
+		return
 
 	api_key_landing_btn.pressed.emit()
 	await get_tree().create_timer(0.25).timeout

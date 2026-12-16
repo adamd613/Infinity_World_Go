@@ -249,36 +249,73 @@ func build_landing_diorama() -> Vector3:
 	hovered_interactable_id = ""
 	dynamic_torch_lights.clear()
 
-	# Stylized PBR crypt platform centered at origin
-	var floor_mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(11.0, 0.4, 11.0)
-	bm.material = biome_mat_cache.get("crypt_floor")
-	floor_mi.mesh = bm
-	floor_mi.position = Vector3(0.0, -0.2, 0.0)
-	static_scene_container.add_child(floor_mi)
+	# A forest clearing at night: moonlight, thick fog swallowing the edges, one campfire.
+	var env := env_node.environment
+	env.background_color = Color(0.015, 0.02, 0.04)
+	env.ambient_light_color = Color(0.11, 0.14, 0.24)
+	env.fog_light_color = Color(0.035, 0.045, 0.08)
+	env.fog_density = 0.075
+	env.volumetric_fog_albedo = Color(0.10, 0.12, 0.20)
+	sun_light.light_color = Color(0.52, 0.62, 0.92)
+	sun_light.light_energy = 0.32
 
-	# 4 Gothic corner pillars + central glowing brazier
-	for offset in [Vector3(-3.8, 0, -3.8), Vector3(3.8, 0, -3.8), Vector3(-3.8, 0, 3.8), Vector3(3.8, 0, 3.8)]:
-		_place_cached_prop("prop_pillar_gothic", offset, 0.0, 3.1, weathered_stone_mat)
-	_place_cached_prop("it_brazier", Vector3(0.0, 0.0, -1.6), 0.0, 1.25, null)
-	_add_torch_light(Vector3(0.0, 1.5, -1.6), Color(1.0, 0.60, 0.24), 5.6, 14.0, true)
+	var ground := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 26.0
+	gm.bottom_radius = 26.0
+	gm.height = 0.2
+	gm.radial_segments = 48
+	var gmat: StandardMaterial3D = (biome_mat_cache.get("forest_ground", biome_mat_cache["crypt_floor"]) as StandardMaterial3D).duplicate()
+	gmat.uv1_scale = Vector3(14.0, 14.0, 14.0)
+	gm.material = gmat
+	ground.mesh = gm
+	ground.position = Vector3(0.0, -0.1, 0.0)
+	static_scene_container.add_child(ground)
 
-	# Heroic guards (Brannoc Ironvow & Sable Wren)
-	for guard in [
-		{"id": "diorama_brannoc", "name": "Brannoc Ironvow", "faction": "party", "archetype": "vanguard", "x": 0, "z": 0, "hp": 16, "maxHp": 16, "world": Vector3(-1.35, 0.0, 0.65), "rot": -0.32},
-		{"id": "diorama_sable", "name": "Sable Wren", "faction": "party", "archetype": "shadowblade", "x": 1, "z": 0, "hp": 13, "maxHp": 13, "world": Vector3(1.45, 0.0, 0.45), "rot": 0.35},
-	]:
+	# The camp: fire in the middle, a tent and supplies to one side.
+	_place_cached_prop("it_campfire", Vector3.ZERO, 0.0, 0.55, null)
+	_add_torch_light(Vector3(0.0, 0.9, 0.0), Color(1.0, 0.56, 0.22), 5.2, 9.5, true)
+	_place_cached_prop("prop_tent", Vector3(-2.9, 0.0, -2.4), 40.0, 2.0, null)
+	_place_cached_prop("prop_crate", Vector3(-1.2, 0.0, -3.3), 15.0, 0.6, null)
+	_place_cached_prop("prop_barrel", Vector3(-0.5, 0.0, -3.6), 0.0, 0.8, null)
+	_place_cached_prop("prop_rock_crag", Vector3(2.6, 0.0, -2.2), 70.0, 0.7, null)
+
+	# A ring of dead trees, rocks and brush that fades into the fog.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7741
+	for i in 34:
+		var ang := float(i) / 34.0 * TAU + rng.randf_range(-0.08, 0.08)
+		var r := rng.randf_range(6.0, 14.0)
+		var pos := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+		var roll := rng.randf()
+		if roll < 0.55:
+			_place_cached_prop("prop_tree_dead", pos, rng.randf_range(0.0, 360.0), rng.randf_range(3.6, 5.6), null)
+		elif roll < 0.78:
+			_place_cached_prop("prop_bush", pos, rng.randf_range(0.0, 360.0), rng.randf_range(0.7, 1.2), null)
+		else:
+			_place_cached_prop("prop_rock_crag", pos, rng.randf_range(0.0, 360.0), rng.randf_range(0.6, 1.4), null)
+
+	# The company resting around the fire, each turned toward it.
+	var heroes := [
+		{"id": "diorama_brannoc", "name": "Brannoc Ironvow", "archetype": "vanguard", "ang": 2.35},
+		{"id": "diorama_sable", "name": "Sable Wren", "archetype": "shadowblade", "ang": 0.55},
+		{"id": "diorama_ilyra", "name": "Ilyra Vey", "archetype": "mage", "ang": 4.15},
+		{"id": "diorama_kaelan", "name": "Kaelan Bramblethorne", "archetype": "ranger", "ang": 5.35},
+	]
+	for h: Dictionary in heroes:
+		var ang: float = h["ang"]
+		var ent := {"id": h["id"], "name": h["name"], "faction": "party", "archetype": h["archetype"], "x": 0, "z": 0, "hp": 12, "maxHp": 12}
 		var u := UnitController.new()
 		unit_scene_container.add_child(u)
-		u.setup(guard, tile_size)
-		u.global_position = guard["world"]
-		u.rotation.y = guard["rot"]
+		u.setup(ent, tile_size)
+		u.global_position = Vector3(cos(ang) * 1.75, 0.0, sin(ang) * 1.75)
+		u.look_at(Vector3.ZERO, Vector3.UP)
 		u.set_overhead_enabled(false)
 		u.set_selected(false)
-		units_by_id[guard["id"]] = u
+		units_by_id[h["id"]] = u
 
-	_spawn_ambient_motes(6, 6, "crypt", true)
+	_spawn_ambient_motes(8, 8, "camp", true)
+	(light_container.get_child(light_container.get_child_count() - 1) as Node3D).position = Vector3(0.0, 1.35, 0.0)
 	return Vector3(0.0, 0.0, 0.0)
 
 
@@ -333,6 +370,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	var is_camp := bool(scene.get("isCamp", false))
 
 	var pal := _palette_for_theme(theme, is_camp)
+	env_node.environment.fog_density = 0.011
 	env_node.environment.background_color = pal["sky"]
 	env_node.environment.ambient_light_color = pal["ambient"]
 	env_node.environment.fog_light_color = pal["fog"]
