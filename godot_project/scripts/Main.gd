@@ -2529,6 +2529,29 @@ func _run_autotest_sequence() -> void:
 	await get_tree().create_timer(0.4).timeout
 	await _capture_shot("autotest_06_sheet_modal.png")
 
+	# Pack: equip the first wearable item by "dropping" it on its slot, then take it off again.
+	modals_overlay.open_mode("bag")
+	await get_tree().create_timer(0.5).timeout
+	await _capture_shot("autotest_06b_pack.png")
+	var pack_item: Dictionary = {}
+	for it_v: Variant in GameBridge.game_state.get("inventory", []):
+		if typeof(it_v) == TYPE_DICTIONARY and (it_v as Dictionary).has("slot"):
+			pack_item = it_v
+			break
+	if pack_item.is_empty():
+		print("[IWAutoTest] PACK no wearable item in pack")
+	else:
+		var hid := GameBridge.active_entity_id
+		var slot_key := str(pack_item.get("slot"))
+		modals_overlay._equip_from_pack(hid, {"type": "pack", "item": pack_item}, slot_key)
+		await get_tree().create_timer(1.2).timeout
+		var worn: Variant = GameBridge.game_state.get("entities", {}).get(hid, {}).get("equipment", {}).get(slot_key)
+		var equipped := typeof(worn) == TYPE_DICTIONARY and str(worn.get("name")) == str(pack_item.get("name"))
+		await _capture_shot("autotest_06c_pack_equipped.png")
+		GameBridge.send_action("unequip", {"slot": slot_key, "actorId": hid}, false)
+		await get_tree().create_timer(1.0).timeout
+		print("[IWAutoTest] PACK Item=%s Slot=%s Equipped=%s Tip=%s" % [pack_item.get("name"), slot_key, equipped, modals_overlay._item_tooltip(pack_item, {}).replace("\n", " | ")])
+
 	modals_overlay.open_mode("settings")
 	await get_tree().create_timer(0.35).timeout
 	await _capture_shot("autotest_07_settings_modal.png")

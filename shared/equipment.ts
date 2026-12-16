@@ -124,6 +124,11 @@ export function isItemEquipable(item: Item): boolean {
   if (name.includes('potion') || name.includes('draught') || name.includes('ration') || name.includes('food') || name.includes('key')) {
     return false
   }
+  // Coins, gems and other valuables are carried, not worn.
+  if (/\b(coins?|gold pieces?|gp|gems?|gemstones?|ingots?|nuggets?|pearls?|jewels?|trinket|coffer|pouch)\b/.test(name) &&
+    !/\b(ring|amulet|pendant|necklace|circlet|crown|brooch|talisman)\b/.test(name)) {
+    return false
+  }
   return true
 }
 
@@ -587,3 +592,34 @@ export function rollProceduralLoot(level = 1, isBoss = false, rng: () => number 
   const chosen = pool[idx] || PROCEDURAL_LOOT_TABLE[0]
   return JSON.parse(JSON.stringify(chosen))
 }
+
+/**
+ * Writes each equippable item's slot and stat bonuses onto it, so the client's bag can show
+ * where it goes and compare it with what is worn. Idempotent: an item's own slot and bonuses win.
+ */
+export function annotateGear(state: { inventory?: Item[]; entities?: Record<string, Entity> }): void {
+  const mark = (it: Item | undefined) => {
+    if (!it) return
+    if (!isItemEquipable(it)) {
+      delete it.slot // clears a slot an older build wrongly gave coins or valuables
+      return
+    }
+    if (!it.slot) it.slot = inferItemSlot(it)
+    if (!it.bonuses || Object.keys(it.bonuses).length === 0) {
+      const b = getItemBonuses(it)
+      if (Object.keys(b).length > 0) it.bonuses = b
+    }
+    if (!it.rarity) {
+      // Unrated gear gets a rarity from its power: magic names ("of Crushing") are at least uncommon.
+      const power = Object.values(it.bonuses || {}).reduce((s, v) => s + Math.max(0, Number(v) || 0), 0)
+      const named = /\bof\s+[A-Z]/.test(it.name) || /\+\d/.test(it.name)
+      it.rarity = power >= 5 ? 'epic' : power >= 3 ? 'rare' : power >= 2 || named ? 'uncommon' : 'common'
+    }
+  }
+  for (const it of state.inventory || []) mark(it)
+  for (const e of Object.values(state.entities || {})) {
+    if (e.faction !== 'party' || !e.equipment) continue
+    for (const it of Object.values(e.equipment)) mark(it as Item)
+  }
+}
+

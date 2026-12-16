@@ -20,6 +20,7 @@ import { ABILITIES, createPartyMember } from '../shared/rules.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
 import { spendNarrativeAction, applyDMResponseToState, executeUEAction, runUeTacticalQuery } from './ueEngine.js'
+import { annotateGear } from '../shared/equipment.js'
 import {
   ANTI_CLICHE_PROMPT_DIRECTIVES,
   getCreativeInspirationSpark,
@@ -507,6 +508,7 @@ async function handleUeChat(req: express.Request, res: express.Response, stream:
       message: dmReq.message,
       actorId,
     })
+    if (applied.state) annotateGear(applied.state)
     if (applied.state && !dmResp.error) {
       recordNpcInteraction(applied.state, {
         speakerId: presentation.speakerId,

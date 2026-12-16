@@ -414,48 +414,172 @@ func _render_sheet_abilities(h: Dictionary) -> void:
 
 
 func _render_sheet_equipment(h: Dictionary) -> void:
-	_add_section_label("Equipped Paperdoll (5 Slots)")
-	var eq: Dictionary = h.get("equipment", {})
-	var paper_grid := GridContainer.new()
-	paper_grid.columns = 2
-	paper_grid.add_theme_constant_override("h_separation", 10)
-	paper_grid.add_theme_constant_override("v_separation", 8)
-	content_box.add_child(paper_grid)
-
-	for slot_info in [
-		["mainHand", "Main Hand"],
-		["offHand", "Off Hand"],
-		["armor", "Armor"],
-		["head", "Headgear"],
-		["accessory", "Accessory"],
-	]:
-		var slot_key: String = slot_info[0]
-		var slot_label: String = slot_info[1]
-		var item_obj: Variant = eq.get(slot_key, null)
-		var rarity := str(item_obj.get("rarity", "common")) if typeof(item_obj) == TYPE_DICTIONARY else "common"
-		var b_col := UIStyle.rarity_color(rarity) if typeof(item_obj) == TYPE_DICTIONARY and not item_obj.is_empty() else UIStyle.GOLD_DIM
-		var slot_card := _make_card_box(b_col, UIStyle.OBSIDIAN_DEEP)
-		slot_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var row := HBoxContainer.new()
-		slot_card.add_child(row)
-
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if typeof(item_obj) == TYPE_DICTIONARY and not item_obj.is_empty():
-			lbl.text = "%s\n%s" % [slot_label.to_upper(), str(item_obj.get("name", "Equipped Item"))]
-			row.add_child(lbl)
-			var ubtn := Button.new()
-			ubtn.text = "Unequip"
-			ubtn.pressed.connect(func() -> void: GameBridge.send_action("unequip", {"slot": slot_key}, false))
-			row.add_child(ubtn)
-		else:
-			lbl.text = "%s\n— Empty Slot —" % slot_label.to_upper()
-			lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-			row.add_child(lbl)
-		paper_grid.add_child(slot_card)
-
-	_add_section_label("Party Pack Quick-Equip")
+	_render_paperdoll(h)
 	_render_inventory_rows()
+
+
+const GEAR_SLOTS := [["mainHand", "Main Hand", "⚔"], ["offHand", "Off Hand", "🛡"], ["armor", "Armor", "🥋"], ["head", "Head", "⛑"], ["accessory", "Accessory", "💍"]]
+const ATTR_SHORT := {"defense": "AC", "speed": "Speed", "maxHp": "Max HP", "might": "MIG", "agility": "AGI", "resilience": "RES", "intellect": "INT", "awareness": "AWA", "presence": "PRE"}
+
+
+## The active hero's worn gear as five slots. Drag an item from the pack onto a slot to equip it;
+## drag a worn item back onto the pack to take it off.
+func _render_paperdoll(h: Dictionary) -> void:
+	_add_section_label("%s · Equipment  (drag items to equip)" % str(h.get("name", "Hero")))
+	var eq: Dictionary = h.get("equipment", {}) if typeof(h.get("equipment")) == TYPE_DICTIONARY else {}
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	content_box.add_child(row)
+	var hid := str(h.get("id", GameBridge.active_entity_id))
+	for slot_info: Array in GEAR_SLOTS:
+		var slot_key: String = slot_info[0]
+		var item: Dictionary = eq.get(slot_key, {}) if typeof(eq.get(slot_key)) == TYPE_DICTIONARY else {}
+		var tile := _make_item_tile(item, str(slot_info[2]), str(slot_info[1]))
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile.tooltip_text = ("%s\n%s" % [str(slot_info[1]).to_upper(), _item_tooltip(item, {})]) if not item.is_empty() else "%s\nEmpty. Drag an item here." % str(slot_info[1])
+		tile.set_drag_forwarding(
+			func(_at: Vector2) -> Variant:
+				if item.is_empty():
+					return null
+				set_drag_preview(_make_item_tile(item, str(slot_info[2]), ""))
+				return {"type": "worn", "slot": slot_key, "actorId": hid},
+			func(_at: Vector2, data: Variant) -> bool:
+				return typeof(data) == TYPE_DICTIONARY and data.get("type") == "pack",
+			func(_at: Vector2, data: Variant) -> void:
+				_equip_from_pack(hid, data, slot_key)
+		)
+		if not item.is_empty():
+			tile.gui_input.connect(func(ev: InputEvent) -> void:
+				if ev is InputEventMouseButton and (ev as InputEventMouseButton).double_click:
+					GameBridge.send_action("unequip", {"slot": slot_key, "actorId": hid}, false)
+			)
+		row.add_child(tile)
+
+
+func _equip_from_pack(hid: String, data: Dictionary, slot_key: String) -> void:
+	var item: Dictionary = data.get("item", {})
+	var target := str(item.get("slot", ""))
+	var payload := {"itemName": str(item.get("name", "")), "actorId": hid}
+	# Weapons may go in either hand; anything else goes to its own slot whichever one it was dropped on.
+	if str(item.get("kind", "")) == "weapon" and slot_key in ["mainHand", "offHand"]:
+		payload["slot"] = slot_key
+	elif not target.is_empty() and target != slot_key:
+		toast_lbl.text = "That goes in the %s slot. Equipped it there." % target.capitalize()
+		toast_lbl.visible = true
+	GameBridge.send_action("equip", payload, false)
+
+
+## A square item tile: glyph by kind, border and wash in its rarity color, quantity badge.
+func _make_item_tile(item: Dictionary, empty_glyph: String, caption: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(78, 78)
+	b.clip_text = true
+	var rarity := str(item.get("rarity", "common"))
+	var col := UIStyle.rarity_color(rarity) if not item.is_empty() else Color(0.4, 0.42, 0.48)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.07, 0.10, 0.92).lerp(col, 0.14 if not item.is_empty() else 0.0)
+	sb.border_color = Color(col.r, col.g, col.b, 0.9 if not item.is_empty() else 0.35)
+	sb.set_border_width_all(2 if rarity in ["rare", "epic", "legendary"] else 1)
+	sb.set_corner_radius_all(6)
+	if rarity in ["epic", "legendary"]:
+		sb.shadow_color = Color(col.r, col.g, col.b, 0.35)
+		sb.shadow_size = 6
+	var hov := sb.duplicate() as StyleBoxFlat
+	hov.border_color = UIStyle.GOLD_LIGHT
+	for st in ["normal", "focus", "disabled"]:
+		b.add_theme_stylebox_override(st, sb)
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("pressed", hov)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var g := Label.new()
+	g.text = _item_glyph(item) if not item.is_empty() else empty_glyph
+	g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.add_theme_font_size_override("font_size", 26)
+	g.modulate.a = 1.0 if not item.is_empty() else 0.35
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(g)
+	var cap := Label.new()
+	cap.text = str(item.get("name", caption)) if not item.is_empty() else caption
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	cap.custom_minimum_size.x = 70
+	cap.add_theme_font_size_override("font_size", 10)
+	cap.add_theme_color_override("font_color", col.lightened(0.25) if not item.is_empty() else UIStyle.TEXT_MUTED)
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(cap)
+	var qty := int(item.get("quantity", 1))
+	if qty > 1:
+		var q := Label.new()
+		q.text = "×%d" % qty
+		q.add_theme_font_size_override("font_size", 11)
+		q.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+		q.position = Vector2(6, 3)
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(q)
+	return b
+
+
+func _item_glyph(item: Dictionary) -> String:
+	var n := str(item.get("name", "")).to_lower()
+	match str(item.get("slot", "")):
+		"offHand":
+			return "🛡"
+		"head":
+			return "⛑"
+		"armor":
+			return "🥋"
+		"accessory":
+			return "💍" if ("ring" in n or "amulet" in n) else "🧣"
+	match str(item.get("kind", "")):
+		"weapon":
+			return "🏹" if "bow" in n else ("🪄" if ("wand" in n or "staff" in n) else ("🗡" if "dagger" in n else "⚔"))
+		"armor":
+			return "🥋"
+		"potion":
+			return "🧪"
+		"scroll":
+			return "📜"
+		"key":
+			return "🗝"
+		"treasure":
+			return "💎"
+	return "✦"
+
+
+## Name, rarity and kind, stat bonuses, and how it compares with what the hero wears in that slot.
+func _item_tooltip(item: Dictionary, worn: Dictionary) -> String:
+	if item.is_empty():
+		return ""
+	var lines: Array[String] = [str(item.get("name", "Item")).to_upper(), "%s %s%s" % [str(item.get("rarity", "common")).capitalize(), str(item.get("kind", "item")),
+		(" · %s" % str(item.get("slot", "")).capitalize()) if item.has("slot") else ""]]
+	var bon: Dictionary = item.get("bonuses", {}) if typeof(item.get("bonuses")) == TYPE_DICTIONARY else {}
+	var parts: Array[String] = []
+	for k: String in bon.keys():
+		parts.append("%s %+d" % [ATTR_SHORT.get(k, k.capitalize()), int(bon[k])])
+	if not parts.is_empty():
+		lines.append(", ".join(parts))
+	if not worn.is_empty() and worn.get("name") != item.get("name"):
+		var wb: Dictionary = worn.get("bonuses", {}) if typeof(worn.get("bonuses")) == TYPE_DICTIONARY else {}
+		var diff: Array[String] = []
+		var keys := {}
+		for k: String in bon.keys():
+			keys[k] = true
+		for k: String in wb.keys():
+			keys[k] = true
+		for k: String in keys.keys():
+			var d := int(bon.get(k, 0)) - int(wb.get(k, 0))
+			if d != 0:
+				diff.append("%s %+d" % [ATTR_SHORT.get(k, k.capitalize()), d])
+		lines.append("vs. %s: %s" % [worn.get("name", ""), ", ".join(diff) if not diff.is_empty() else "no stat change"])
+	var desc := str(item.get("description", "")).strip_edges()
+	if not desc.is_empty():
+		lines.append("")
+		lines.append(desc)
+	return "\n".join(lines)
 
 
 func _render_sheet_bio(h: Dictionary) -> void:
@@ -479,6 +603,8 @@ func _render_sheet_bio(h: Dictionary) -> void:
 func _render_inventory() -> void:
 	var gold := int(GameBridge.game_state.get("gold", 50))
 	title_lbl.text = "PARTY PACK & TREASURE  ·  %d GP" % gold
+	_render_paperdoll(_active_hero())
+	_add_section_label("Party pack")
 	_render_inventory_rows()
 
 
@@ -517,6 +643,21 @@ func _render_inventory_rows() -> void:
 		content_box.add_child(empty_l)
 		return
 
+	var hero := _active_hero()
+	var hid := str(hero.get("id", GameBridge.active_entity_id))
+	var worn_eq: Dictionary = hero.get("equipment", {}) if typeof(hero.get("equipment")) == TYPE_DICTIONARY else {}
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	# The pack itself takes worn items back (drag from a slot to unequip).
+	grid.custom_minimum_size.y = 90
+	grid.set_drag_forwarding(Callable(),
+		func(_at: Vector2, data: Variant) -> bool:
+			return typeof(data) == TYPE_DICTIONARY and data.get("type") == "worn",
+		func(_at: Vector2, data: Variant) -> void:
+			GameBridge.send_action("unequip", {"slot": str(data.get("slot")), "actorId": str(data.get("actorId"))}, false)
+	)
+	content_box.add_child(grid)
 	var shown := 0
 	for it in inv:
 		if typeof(it) != TYPE_DICTIONARY:
@@ -531,31 +672,29 @@ func _render_inventory_rows() -> void:
 			if not (q in iname.to_lower()) and not (q in desc.to_lower()):
 				continue
 		shown += 1
-		var qty := int(it.get("quantity", 1))
-		var rarity := str(it.get("rarity", "common"))
-		var item_card := _make_card_box(UIStyle.rarity_color(rarity))
-		var row := HBoxContainer.new()
-		item_card.add_child(row)
-
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "%s (x%d) — %s" % [iname, qty, desc]
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(lbl)
-
-		var eq_btn := Button.new()
-		eq_btn.text = "Equip"
-		eq_btn.visible = it.has("slot") or kind in ["weapon", "armor"]
-		eq_btn.pressed.connect(func() -> void: GameBridge.send_action("equip", {"itemName": iname}, false))
-		row.add_child(eq_btn)
-
-		var use_btn := Button.new()
-		use_btn.text = "Use"
-		use_btn.visible = kind in ["potion", "scroll", "misc"]
-		UIStyle.style_button_emerald(use_btn)
-		use_btn.pressed.connect(func() -> void: GameBridge.send_action("use_item", {"itemName": iname}, false))
-		row.add_child(use_btn)
-		content_box.add_child(item_card)
+		var item: Dictionary = it
+		var tile := _make_item_tile(item, "✦", "")
+		var worn: Dictionary = worn_eq.get(str(item.get("slot", "")), {}) if typeof(worn_eq.get(str(item.get("slot", "")))) == TYPE_DICTIONARY else {}
+		var usable := kind in ["potion", "scroll", "misc"]
+		var equipable := item.has("slot")
+		tile.tooltip_text = _item_tooltip(item, worn) + ("\n\nDouble-click to %s." % ("equip" if equipable else "use") if equipable or usable else "")
+		tile.set_drag_forwarding(
+			func(_at: Vector2) -> Variant:
+				set_drag_preview(_make_item_tile(item, "✦", ""))
+				return {"type": "pack", "item": item},
+			func(_at: Vector2, data: Variant) -> bool:
+				return typeof(data) == TYPE_DICTIONARY and data.get("type") == "worn",
+			func(_at: Vector2, data: Variant) -> void:
+				GameBridge.send_action("unequip", {"slot": str(data.get("slot")), "actorId": str(data.get("actorId"))}, false)
+		)
+		tile.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).double_click:
+				if equipable:
+					GameBridge.send_action("equip", {"itemName": iname, "actorId": hid}, false)
+				elif usable:
+					GameBridge.send_action("use_item", {"itemName": iname, "actorId": hid}, false)
+		)
+		grid.add_child(tile)
 	if shown == 0:
 		var none_l := Label.new()
 		none_l.text = "No matching items."

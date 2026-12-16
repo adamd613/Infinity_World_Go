@@ -1,3 +1,4 @@
+import { annotateGear } from '../shared/equipment.js'
 import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
@@ -2553,6 +2554,7 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
   }
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
+  annotateGear(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 
   return {
