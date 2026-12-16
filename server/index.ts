@@ -11,6 +11,8 @@ import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
 import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
+import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
+import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember } from '../shared/rules.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
@@ -506,7 +508,8 @@ app.post(['/api/bake', '/bake'], async (req, res) => {
 async function generateOpeningSceneWithAI(
   premise: any,
   character: any,
-  userKeys: { geminiKey?: string; openaiKey?: string; claudeKey?: string }
+  userKeys: { geminiKey?: string; openaiKey?: string; claudeKey?: string },
+  canonHint = ''
 ): Promise<{ scene?: any; openingNarration?: string; campaignTitle?: string } | null> {
   const { geminiKey, openaiKey, claudeKey } = userKeys
   const manualTitle = premise?.title?.trim() || ''
@@ -860,7 +863,7 @@ Narrative Tone: ${toneDesc}
 Setting Theme: ${themeSettingDesc}
 ${isPremiseDrivenTheme ? 'Peaceful Exploration Hub: Determine from the Premise Hook whether the opening scene is a peaceful social/exploration hub or an active peril encounter.' : `Peaceful Exploration Hub: ${isPeaceful ? 'YES' : 'NO'}`}
 Hero: ${charName} (Race: ${charRace}, Class: ${charClass}, Traits: ${charTraits || 'None'})
-Hero Backstory: ${charBio}
+Hero Backstory: ${charBio}${canonHint}
 
 ${ANTI_CLICHE_PROMPT_DIRECTIVES}
 
@@ -991,7 +994,15 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
       return
     }
 
-    const aiResult = await generateOpeningSceneWithAI(premisePreset, character, keys)
+    // The hidden canon comes first so the opening scene can foreshadow it.
+    const bible = await generateWorldBible(
+      premisePreset?.text || premisePreset?.title || '',
+      premisePreset?.title?.trim() || '',
+      `${character?.name || 'The Hero'} (${character?.raceName || character?.race || 'Human'} ${character?.archetype || 'adventurer'})`,
+      keys,
+      req.get('x-gemini-model') || undefined,
+    )
+    const aiResult = await generateOpeningSceneWithAI(premisePreset, character, keys, worldBibleOpeningHint(bible))
 
     if (aiResult?.scene) {
       const isCustomPremiseDriven = !premisePreset?.theme || premisePreset.theme === 'premise_driven' || premisePreset.theme === 'auto'
@@ -1005,6 +1016,7 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
         : (premisePreset.theme as Theme)
 
       const assignedTitle = (premisePreset?.title && premisePreset.title.trim())
+        || bible?.title
         || aiResult.campaignTitle
         || aiResult.scene?.name
         || generateThematicTitle(resolvedTheme)
@@ -1024,6 +1036,10 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
         customScene: generatedScene,
         openingNarration: aiResult.openingNarration,
       })
+      if (bible) {
+        bible.title = assignedTitle
+        applyWorldBible(initialGameState, bible)
+      }
 
       res.json(initialGameState)
       return

@@ -4,17 +4,20 @@ import { generateScene, sanitizeSpec, detectThemeFromPrompt } from './sceneBuild
 import { hasDistinctNonPartyNpc, isNameAlreadyInCompany, isRecruitmentPlayerIntent } from './recruitment.js'
 import { findEntity, isPlaceholderSceneName, orderEffectsForExecution } from './state.js'
 
+// Order picked from scripts/dmEval.ts: current Flash with low thinking first,
+// then faster fallbacks. Pro models are too slow for turn-by-turn play.
 export const GEMINI_CANDIDATE_MODELS = [
-  'gemini-flash-lite-latest',
-  'gemini-3.1-flash-lite',
-  'gemini-flash-latest',
   'gemini-3.8-flash',
-  'gemini-3.5-flash',
+  'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
   'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-pro-latest',
-  'gemini-2.5-pro',
 ]
+
+/** Gemini 3+ models think by default; low thinking keeps DM turns quick. */
+export function geminiThinkingConfig(model: string): Record<string, unknown> | undefined {
+  return /gemini-(3|4|flash-latest|flash-lite-latest)/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : undefined
+}
 
 export const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-1.0-pro',
@@ -22,6 +25,7 @@ export const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-1.5-pro',
   'gemini-2.0-flash',
   'gemini-2.0-flash-lite',
+  'gemini-2.5-pro',
 ])
 
 export type GeminiModelTier = 'recommended' | 'fast' | 'balanced' | 'pro' | 'frontier' | 'stable'
@@ -487,13 +491,14 @@ export const GEMINI_TOOLS_CONFIG = [
             },
             exits: {
               type: 'array',
-              description: 'Named story exits leading onward along cardinal map edges.',
+              description: 'Named story exits leading onward along cardinal map edges. Vary the sides to fit the geography (the party enters from the south by default), and pick a kind that makes sense in this place: a door in buildings, dungeons and ships; an open path or road outdoors; stairs for going up or down; a portal only when magic or technology justifies it. A way back to the previous area is added automatically.',
               items: {
                 type: 'object',
                 properties: {
                   label: { type: 'string' },
                   leadsTo: { type: 'string' },
                   side: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+                  kind: { type: 'string', enum: ['door', 'path', 'stairs', 'portal'], description: 'How this exit appears: door, path (trail/road/bridge), stairs, or portal (magical only).' },
                   locked: { type: 'boolean', description: 'Set true to seal this exit until unlocked' },
                   lockReason: { type: 'string' },
                 },

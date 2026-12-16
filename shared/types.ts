@@ -1623,6 +1623,8 @@ export interface GameState {
   pendingWorldEvents?: string[]
   /** Hidden 3-act narrative campaign spine & world consequences. */
   campaignArc?: CampaignArc
+  /** Hidden campaign canon generated once from the root prompt. */
+  worldBible?: import('./worldBible.js').WorldBible
   /** Dynamic faction standings (-100..+100) keyed by normalized faction slug. */
   factions?: Record<string, FactionStanding>
   /** Recurring NPCs & contacts remembered across scenes. */

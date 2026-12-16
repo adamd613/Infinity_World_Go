@@ -16,8 +16,8 @@ if (candidates.includes('gemini-2.0-flash') || candidates.includes('gemini-1.5-f
 if (!candidates.includes('gemini-2.5-flash')) {
   throw new Error('FAIL: Active gemini-2.5-flash fallback model missing from candidates!')
 }
-if (candidates[0] !== 'gemini-flash-lite-latest') {
-  throw new Error(`FAIL: Expected gemini-flash-lite-latest first, got ${candidates[0]}`)
+if (candidates[0] !== 'gemini-3.8-flash') {
+  throw new Error(`FAIL: Expected gemini-3.8-flash first, got ${candidates[0]}`)
 }
 console.log('✓ Gemini Model Candidates correctly prioritize active models and filter deprecated models!')
 

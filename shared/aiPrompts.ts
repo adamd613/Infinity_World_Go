@@ -3,6 +3,7 @@ import { ARCHETYPES, RACES, attributeLine, describeEntityShort } from './rules.j
 import { getOrigin } from './origins.js'
 import { calculateEncounterRating, getPartyThresholds } from './combatRating.js'
 import { isLogForScene } from './state.js'
+import { formatWorldBibleForPrompt } from './worldBible.js'
 
 export const DM_SYSTEM_PROMPT = `You are the AI Game Master (Dungeon Master) for Infinity World, an immersive fantasy & sci-fi tabletop RPG with tactical 3D combat.
 
@@ -462,6 +463,10 @@ Exits: ${(state.scene.exits || [])
       }`
     : ''
 
+  const worldBibleBlock = state.worldBible
+    ? `\n\n${formatWorldBibleForPrompt(state.worldBible, state.campaignArc?.act || 1)}`
+    : ''
+
   const storySpineBlock = state.campaignArc
     ? `\n\n[CAMPAIGN STORY SPINE (DM Continuity — Never spoil upcoming beats verbatim)]:
 - Act ${state.campaignArc.act}/3 — "${state.campaignArc.title}"
@@ -616,7 +621,7 @@ Campaign: ${state.campaignTitle}
 Premise: ${state.premise}
 ${actorDesc}
 
-${sceneInfo}${puzzleGuideLines ? `\n\n[CHAMBER PUZZLES & DM GUIDE]:\n${puzzleGuideLines}` : ''}${pendingEventsBlock}${storySpineBlock}${factionsBlock}${npcsBlock}${identityLine ? `\n\n${identityLine}` : ''}
+${sceneInfo}${puzzleGuideLines ? `\n\n[CHAMBER PUZZLES & DM GUIDE]:\n${puzzleGuideLines}` : ''}${pendingEventsBlock}${worldBibleBlock}${storySpineBlock}${factionsBlock}${npcsBlock}${identityLine ? `\n\n${identityLine}` : ''}
 
 Chronicle of Explored Zones & Cross-Zone Memory:
 ${retainedAreas || 'Only current location.'}

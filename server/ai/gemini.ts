@@ -3,6 +3,7 @@ import type { DMRequest, DMResponse } from '../../shared/types.js'
 import { DM_SYSTEM_PROMPT, buildStateContext } from '../../shared/aiPrompts.js'
 import {
   GEMINI_CANDIDATE_MODELS,
+  geminiThinkingConfig,
   getGeminiModelCandidates,
   GEMINI_TOOLS_CONFIG,
   processGeminiFunctionCalls,
@@ -53,7 +54,8 @@ export async function askGeminiDM(
           tools: GEMINI_TOOLS_CONFIG,
           maxOutputTokens: Math.max(options?.maxTokens || 2048, 2048),
           temperature: options?.temperature !== undefined ? options.temperature : 0.7,
-          abortSignal: AbortSignal.timeout(15000),
+          ...geminiThinkingConfig(modelName),
+          abortSignal: AbortSignal.timeout(22000),
         },
       })
       if (response) {
@@ -94,7 +96,8 @@ export async function askGeminiDM(
         config: {
           maxOutputTokens: Math.max(options?.maxTokens || 900, 900),
           temperature: options?.temperature !== undefined ? options.temperature : 0.7,
-          abortSignal: AbortSignal.timeout(10000),
+          ...geminiThinkingConfig(successfulModel),
+          abortSignal: AbortSignal.timeout(15000),
         },
       })
       if (followUp?.text) {
