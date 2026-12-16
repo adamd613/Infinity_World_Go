@@ -1645,6 +1645,8 @@ export interface GameState {
   visited: string[]
   /** Saved prior scene ID when traveling to camp (BG3 Camp Mechanic) */
   preCampSceneId?: string
+  /** Every hero is down: the fight is lost until the party wakes at camp or a save is loaded. */
+  defeated?: boolean
   /** Saved prior coordinates when traveling to camp */
   preCampPositions?: Record<string, { x: number; z: number }>
   /** Slain / deceased NPCs and enemies in this campaign, preserving permanent death across scenes. */

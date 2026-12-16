@@ -101,7 +101,7 @@ import {
   inferItemSlot,
   isItemEquipable,
 } from '../shared/equipment.js'
-import { adjacentReachable, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
+import { adjacentReachable, backOffAllies, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
 import { calculateEncounterRating } from '../shared/combatRating.js'
 import { attrMod, rollD20 } from '../shared/dice.js'
 import { buildCampBlueprint } from '../shared/sceneBuilder.js'
@@ -871,9 +871,36 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
 }
 
+/** Can `from` get within its best attack range of any of `targets`, with a clear line for ranged attacks? */
+function canEngage(state: GameState, from: Entity, targets: Entity[]): boolean {
+  if (!state.scene || !targets.length) return false
+  const range = Math.max(1, ...(from.abilities || []).map((id) => ABILITIES[id]).filter((a) => a && a.kind === 'attack').map((a) => a!.range || 1))
+  const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [from.id, ...targets.map((t) => t.id)] })
+  const field = flood(grid, { x: from.x, z: from.z }, 200)
+  for (let i = 0; i < field.dist.length; i++) {
+    if (!Number.isFinite(field.dist[i])) continue
+    const cell = { x: i % grid.w, z: (i / grid.w) | 0 }
+    for (const t of targets) {
+      const d = chebyshev(cell, t)
+      if (d <= range && (d <= 1 || lineOfSight(grid, cell, t))) return true
+    }
+  }
+  return false
+}
+
+/** Neither side can reach the other (a chasm, a sealed door, a ledge): the fight cannot go anywhere. */
+function isCombatStalemate(state: GameState): boolean {
+  const foes = hostiles(state).filter((e) => e.hp > 0)
+  const heroes = party(state).filter((p) => p.hp > 0)
+  if (!foes.length || !heroes.length) return false
+  return !foes.some((f) => canEngage(state, f, heroes)) && !heroes.some((h) => canEngage(state, h, foes))
+}
+
 function activateTurnLoop(state: GameState, startIdx: number, startRound: number, events: EventSink) {
   let targetIdx = startIdx
   let targetRound = startRound
+
+  let checkedRound = state.combat.round
 
   for (let iter = 0; iter < 24; iter++) {
     const aliveEnemies = Object.values(state.entities).filter((e) => e.faction === 'enemy' && e.hp > 0)
@@ -884,14 +911,24 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
       return
     }
 
-    const activeParty = party(state).filter((p) => p.hp > 0 || (p.deathSaves && !p.deathSaves.dead))
-    if (activeParty.length === 0) {
+    // Nobody left standing (down, dying or stable all count): the fight is lost.
+    if (!party(state).some((p) => p.hp > 0)) {
       state.combat.active = false
+      state.defeated = true
       pushCombatLog(state, events, 'Defeat! The entire party has fallen in battle.')
       return
     }
 
     if (!state.combat.order.length) return
+    // At the top of each new round, break off a fight neither side can carry to the other.
+    if (targetRound > checkedRound) {
+      checkedRound = targetRound
+      if (isCombatStalemate(state)) {
+        state.combat.active = false
+        pushCombatLog(state, events, 'Neither side can reach the other. The fight breaks off.')
+        return
+      }
+    }
     let curIdx = targetIdx % state.combat.order.length
     let curRound = targetRound
     let livingActor: Entity | null = null
@@ -1211,8 +1248,12 @@ function moveActorWithPath(
   if (!state.scene) return { moved: false, interrupted: false }
   if (actor.x === dest.x && actor.z === dest.z) return { moved: true, interrupted: false }
 
-  const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [actor.id] })
+  const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [actor.id], passThrough: alliesOf(state, actor) })
   const startPos: GridPoint = { x: actor.x, z: actor.z }
+  if (grid.noStop?.has(idx(grid, dest.x, dest.z))) {
+    pushSystemLog(state, events, `${state.entities[grid.occupant[idx(grid, dest.x, dest.z)]]?.name || 'Someone'} is standing there.`)
+    return { moved: false, interrupted: false }
+  }
 
   if (!state.combat.active) {
     const field = flood(grid, startPos, 100)
@@ -1244,7 +1285,7 @@ function moveActorWithPath(
     }
 
     if (spotterEnemy) {
-      const truncated = path.slice(0, spottedStep + 1)
+      const truncated = backOffAllies(grid, [startPos, ...path.slice(0, spottedStep + 1)]).slice(1)
       const finalPt = truncated.length > 0 ? truncated[truncated.length - 1] : startPos
       actor.x = finalPt.x
       actor.z = finalPt.z
@@ -1259,7 +1300,7 @@ function moveActorWithPath(
     }
 
     let finalPt = path[path.length - 1]
-    const walkedExplore: GridPoint[] = [startPos]
+    let walkedExplore: GridPoint[] = [startPos]
     for (const stepPt of path) {
       walkedExplore.push(stepPt)
       actor.x = stepPt.x
@@ -1269,6 +1310,11 @@ function moveActorWithPath(
         break
       }
     }
+    // A trap can stop the walk while squeezing past a friend: step back to the last free cell.
+    walkedExplore = backOffAllies(grid, walkedExplore)
+    finalPt = walkedExplore[walkedExplore.length - 1]
+    actor.x = finalPt.x
+    actor.z = finalPt.z
     events.walkedPaths[actor.id] = walkedExplore
     moveFollowersBehind(state, actor, walkedExplore, finalPt, events)
 
@@ -1348,8 +1394,11 @@ function moveActorWithPath(
       break
     }
   }
-  if (walkedCombat.length > 1) {
-    events.walkedPaths[actor.id] = walkedCombat
+  const settled = backOffAllies(grid, walkedCombat)
+  actor.x = settled[settled.length - 1].x
+  actor.z = settled[settled.length - 1].z
+  if (settled.length > 1) {
+    events.walkedPaths[actor.id] = settled
   }
 
   res.movementLeft = interrupted ? 0 : Math.max(0, res.movementLeft - stepsTaken)
@@ -1364,6 +1413,14 @@ function moveActorWithPath(
   }
 
   return { moved: true, interrupted }
+}
+
+/** Creatures a hero may move through (5e: any non-hostile creature's space): the party and friendly NPCs. */
+function alliesOf(state: GameState, actor: Entity): string[] {
+  if (actor.faction !== 'party') return []
+  return Object.values(state.entities)
+    .filter((e) => e.id !== actor.id && e.hp > 0 && (e.faction === 'party' || (e.faction === 'npc' && e.disposition !== 'hostile')))
+    .map((e) => e.id)
 }
 
 function moveFollowersBehind(
@@ -1407,8 +1464,10 @@ function moveFollowersBehind(
       const compField = flood(compGrid, compStart)
       let compPath = pathTo(compGrid, compField, compTarget)
       if (!compPath || compPath.length === 0) {
-        const adj = adjacentReachable(compGrid, compField, compTarget, 2)
+        taken.delete(idx(compGrid, compTarget.x, compTarget.z))
+        const adj = adjacentReachable(compGrid, compField, compTarget, 2).filter((p) => !taken.has(idx(compGrid, p.x, p.z)))
         if (adj.length > 0) compPath = pathTo(compGrid, compField, adj[0])
+        taken.add(idx(compGrid, (compPath?.length ? compPath[compPath.length - 1] : compStart).x, (compPath?.length ? compPath[compPath.length - 1] : compStart).z))
       }
       if (compPath && compPath.length > 0) {
         events.walkedPaths[comp.id] = [compStart, ...compPath]
@@ -1595,7 +1654,7 @@ function executeAbilityAction(
       return
     }
     const maxR = Math.max(1, ab.range || 1)
-    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [actor.id] })
+    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [actor.id], passThrough: alliesOf(state, actor) })
     const field = flood(grid, { x: actor.x, z: actor.z }, 100)
     const reachableAdj = adjacentReachable(grid, field, targetPos, maxR)
     if (reachableAdj.length === 0) {
@@ -2066,7 +2125,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     }
   } else if (action === 'toggle_turn_based') {
     if (state.combat.active) {
-      if (hostiles(state).length > 0) {
+      if (hostiles(state).length > 0 && !isCombatStalemate(state)) {
         pushSystemLog(state, events, 'Cannot exit Turn-Based Mode while hostile enemies remain!')
       } else {
         state.combat.active = false
@@ -2109,6 +2168,21 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         narration = 'Long Rest (8 Hours) complete. All Hit Points, spell slots, and tactical abilities are fully replenished!'
         state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
       }
+    }
+  } else if (action === 'recover_from_defeat') {
+    if (state.defeated) {
+      // The party comes to at camp, battered and lighter of purse; the foes keep the field.
+      const lost = Math.floor((state.gold || 0) * 0.1)
+      state.gold = Math.max(0, (state.gold || 0) - lost)
+      for (const p of party(state)) {
+        p.hp = Math.max(1, Math.min(p.maxHp, p.hp))
+        p.deathSaves = undefined
+        p.conditions = (p.conditions || []).filter((c: any) => !['unconscious', 'prone', 'stable', 'dying'].includes(typeof c === 'string' ? c : c.id))
+      }
+      state.defeated = false
+      state.combat.active = false
+      state.log.push(makeLog('dm', `Darkness takes the party... and later, they wake by the campfire, bruised but alive${lost > 0 ? `, ${lost} gold poorer` : ''}. Someone dragged them clear.`, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
+      return executeGameAction({ ...payload, action: 'enter_camp', state })
     }
   } else if (action === 'enter_camp') {
     if (state.combat.active) {
@@ -2167,7 +2241,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       pushSystemLog(state, events, 'Finish combat or flee before using an exit.')
     } else if (matchedExit.locked) {
       pushSystemLog(state, events, matchedExit.lockReason || 'The passage is sealed.')
-    } else if (Math.max(Math.abs(actor.x - matchedExit.x), Math.abs(actor.z - matchedExit.z)) > 1) {
+    } else if (!party(state).some((p) => p.hp > 0 && Math.max(Math.abs(p.x - matchedExit.x), Math.abs(p.z - matchedExit.z)) <= 1)) {
+      // The party travels together, so anyone standing at the exit will do.
       pushSystemLog(state, events, 'Move next to the exit before travelling.')
     } else if (state.scene?.isCamp) {
       narration = returnPartyFromCamp(state, events)

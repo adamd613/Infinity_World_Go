@@ -42,7 +42,7 @@ import { OBSTACLE_HEIGHT } from './types.js'
 import { Rng, hashString, mulberry32 } from './dice.js'
 import { ENEMY_TEMPLATES, ENEMY_TEMPLATE_IDS, getScaledEnemyStats } from './rules.js'
 import { PARTY_LEVEL_THRESHOLDS, getEncounterMultiplier, getPartyThresholds, calculateEncounterRating, formatCr, xpToCr } from './combatRating.js'
-import { buildGrid, flood, idx, inBounds } from './grid.js'
+import { buildGrid, flood, idx, inBounds, mainRegion, nearestFree } from './grid.js'
 import { generateScenePuzzle } from './puzzles.js'
 import { inferExitKind, normalizeSceneExits } from './sceneTransitions.js'
 
@@ -10561,7 +10561,21 @@ export function generateScene(spec: SceneSpec, id?: string): SceneBlueprint {
   const sid = id ?? `scene_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`
   const scene = buildBlueprint(spec, sid)
   normalizeSceneExits(scene)
+  keepSpawnsReachable(scene)
   return scene
+}
+
+/** Party start cells must sit in the main walkable area: never on a ledge with no stairs down. */
+function keepSpawnsReachable(scene: SceneBlueprint): void {
+  const g = buildGrid(scene, { entities: [] })
+  const region = mainRegion(g)
+  const taken = new Set<number>()
+  scene.partySpawns = scene.partySpawns.map((sp) => {
+    const i = idx(g, sp.x, sp.z)
+    const ok = region[i] && !taken.has(i) ? sp : nearestFree(g, sp.x, sp.z, taken) ?? sp
+    taken.add(idx(g, ok.x, ok.z))
+    return ok
+  })
 }
 
 export interface CampThemeConfig {

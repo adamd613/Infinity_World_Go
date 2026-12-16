@@ -49,6 +49,10 @@ export interface Grid {
   stairs?: Set<number>
   /** Set of cell indices bridged by an active drawbridge / span at deck elevation. */
   bridged?: Set<number>
+  /** Cells that can be crossed but not ended on (occupied by an ally of the mover). */
+  noStop?: Set<number>
+  /** Movement cost before creatures were added (terrain only). */
+  terrain?: Float32Array
 }
 
 export const idx = (g: { w: number }, x: number, z: number) => z * g.w + x
@@ -58,6 +62,8 @@ export interface GridOptions {
   entities?: Entity[]
   /** Entity ids that should not block (e.g. the mover itself). */
   ignore?: string[]
+  /** Entity ids the mover may walk through but not stop on (allies, as in 5e). */
+  passThrough?: string[]
 }
 
 export function buildGrid(scene: SceneBlueprint, opts: GridOptions = {}): Grid {
@@ -173,13 +179,31 @@ export function buildGrid(scene: SceneBlueprint, opts: GridOptions = {}): Grid {
     }
   }
 
+  const terrain = cost.slice()
   const ignore = new Set(opts.ignore ?? [])
+  const pass = new Set(opts.passThrough ?? [])
+  const noStop = new Set<number>()
   for (const e of opts.entities ?? []) {
     if (e.hp <= 0 || !inBounds({ w, d }, e.x, e.z)) continue
-    occupant[e.z * w + e.x] = e.id
-    if (!ignore.has(e.id)) cost[e.z * w + e.x] = Infinity
+    const i = e.z * w + e.x
+    occupant[i] = e.id
+    if (ignore.has(e.id)) continue
+    if (pass.has(e.id) && Number.isFinite(cost[i])) {
+      // Squeezing past a friend costs a little extra, so paths go around them when there is room.
+      cost[i] += 0.5
+      noStop.add(i)
+    } else {
+      cost[i] = Infinity
+    }
   }
-  return { w, d, cost, sight, occupant, heights: scene.heights, stairs, bridged }
+  return { w, d, cost, sight, occupant, heights: scene.heights, stairs, bridged, noStop, terrain }
+}
+
+/** Drop trailing points of a walked path that sit on an ally, so the mover never ends inside one. */
+export function backOffAllies<T extends GridPoint>(g: Grid, walked: T[]): T[] {
+  let n = walked.length
+  while (n > 1 && g.noStop?.has(idx(g, walked[n - 1].x, walked[n - 1].z))) n--
+  return walked.slice(0, n)
 }
 
 export function isWalkable(g: Grid, x: number, z: number): boolean {
@@ -311,9 +335,48 @@ export function lineOfSight(g: Grid, a: GridPoint, b: GridPoint): boolean {
 }
 
 /** Nearest walkable cell to (x, z) via expanding rings. */
+const mainRegions = new WeakMap<Grid, Uint8Array>()
+
+/** Cells of the largest walkable area, by terrain alone. Ledges with no stairs down and walled-off
+ *  nooks are left out, so nobody gets placed somewhere they can never leave. */
+export function mainRegion(g: Grid): Uint8Array {
+  const cached = mainRegions.get(g)
+  if (cached) return cached
+  const base = g.terrain ?? g.cost
+  const tg: Grid = { ...g, cost: base, noStop: undefined }
+  const n = g.w * g.d
+  const comp = new Int32Array(n).fill(-1)
+  let best = -1
+  let bestSize = 0
+  let id = 0
+  for (let i = 0; i < n; i++) {
+    if (comp[i] !== -1 || !Number.isFinite(base[i])) continue
+    const f = flood(tg, { x: i % g.w, z: (i / g.w) | 0 })
+    let size = 0
+    for (let j = 0; j < n; j++) if (Number.isFinite(f.dist[j]) && comp[j] === -1) { comp[j] = id; size++ }
+    if (size > bestSize) { bestSize = size; best = id }
+    id++
+  }
+  const mask = new Uint8Array(n)
+  for (let i = 0; i < n; i++) mask[i] = comp[i] === best ? 1 : 0
+  mainRegions.set(g, mask)
+  return mask
+}
+
 export function nearestFree(g: Grid, x: number, z: number, taken: Set<number> = new Set()): GridPoint | null {
   const cx = Math.min(g.w - 1, Math.max(0, Math.round(x)))
   const cz = Math.min(g.d - 1, Math.max(0, Math.round(z)))
+  // Prefer the connected main area; fall back to any free cell when that is full.
+  const region = mainRegion(g)
+  for (let r = 0; r < Math.max(g.w, g.d); r++) {
+    for (let dx = -r; dx <= r; dx++)
+      for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+        const nx = cx + dx
+        const nz = cz + dz
+        if (isWalkable(g, nx, nz) && region[idx(g, nx, nz)] && !taken.has(idx(g, nx, nz)) && !g.noStop?.has(idx(g, nx, nz))) return { x: nx, z: nz }
+      }
+  }
   for (let r = 0; r < Math.max(g.w, g.d); r++) {
     for (let dx = -r; dx <= r; dx++)
       for (let dz = -r; dz <= r; dz++) {
@@ -336,7 +399,7 @@ export function adjacentReachable(g: Grid, field: PathField, target: GridPoint, 
       const z = target.z + dz
       if (!inBounds(g, x, z)) continue
       const c = field.dist[idx(g, x, z)]
-      if (Number.isFinite(c)) out.push({ p: { x, z }, c })
+      if (Number.isFinite(c) && !g.noStop?.has(idx(g, x, z))) out.push({ p: { x, z }, c })
     }
   out.sort((a, b) => a.c - b.c)
   return out.map((o) => o.p)

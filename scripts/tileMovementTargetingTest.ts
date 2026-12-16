@@ -33,6 +33,11 @@ actor.z = 5
 const scene = state.scene!
 // Clear obstacles around test region so we have deterministic empty & blocked tiles
 scene.obstacles = [{ type: 'pillar', x: 7, z: 5, w: 1, d: 1 }]
+// ...and the rest of the random starter map: liquids, ledges and props that could block a tile.
+scene.surfaces = []
+scene.interactables = []
+delete (scene as any).heights
+delete (scene as any).structures
 
 const friendlyNpc: Entity = {
   ...actor,

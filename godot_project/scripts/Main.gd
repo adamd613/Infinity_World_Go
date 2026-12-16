@@ -121,6 +121,7 @@ var roll_chip_tween: Tween
 var context_target_eid: String = ""
 var context_target_it: String = ""
 var flee_dialog: ConfirmationDialog
+var defeat_dialog: ConfirmationDialog
 var dialogue_stage: DialogueStage
 ## Top-bar icons (24x24 line art).
 const NAV_ART := {
@@ -198,6 +199,17 @@ func _ready() -> void:
 	flee_dialog.ok_button_text = "Flee Combat"
 	flee_dialog.confirmed.connect(func() -> void: GameBridge.send_action("flee", {}, true))
 	$CanvasLayer.add_child(flee_dialog)
+
+	# Everyone is down: the fight is lost. Wake at camp, or go back to a save.
+	defeat_dialog = ConfirmationDialog.new()
+	defeat_dialog.title = "The party has fallen"
+	defeat_dialog.dialog_text = "Every hero is down and the battle is lost.\n\nWake at camp: the party comes to by the fire with 1 HP and loses a tenth of its gold. The enemies keep the field.\nLoad a save: go back to an earlier moment."
+	defeat_dialog.ok_button_text = "Wake at camp"
+	defeat_dialog.cancel_button_text = "Load a save"
+	defeat_dialog.dialog_close_on_escape = false
+	defeat_dialog.get_cancel_button().pressed.connect(func() -> void: modals_overlay.open_mode("saves"))
+	defeat_dialog.confirmed.connect(func() -> void: GameBridge.send_action("recover_from_defeat", {}, false))
+	$CanvasLayer.add_child(defeat_dialog)
 
 	quick_context_menu.id_pressed.connect(_on_context_menu_selected)
 
@@ -883,6 +895,12 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	camp_btn.accessibility_name = camp_btn.tooltip_text
 	roster_camp_btn.text = "Leave Camp" if is_camp else "Camp"
 	roster_rest_btn.text = "Long Rest" if is_camp else "Short Rest"
+
+	if bool(state.get("defeated", false)):
+		if not defeat_dialog.visible:
+			defeat_dialog.call_deferred("popup_centered", Vector2i(520, 0))
+	elif defeat_dialog.visible:
+		defeat_dialog.hide()
 
 	var in_combat := bool(state.get("combat", {}).get("active", false))
 	turns_btn.tooltip_text = "End turn (P)" if in_combat else "Turn-based mode"
@@ -1900,7 +1918,12 @@ func _on_exit_clicked(exit_id: String) -> void:
 		if unit and (not unit.path_queue.is_empty() or unit.jump_duration > 0):
 			_show_xp_banner("Wait for your hero to arrive")
 			return
-		var distance := maxi(absi(int(hero.x) - int(gate.x)), absi(int(hero.z) - int(gate.z)))
+		# The party travels together: anyone standing at the exit will do.
+		var distance := 999
+		for pid: String in state.get("partyIds", []):
+			var pm: Dictionary = state.entities.get(pid, {})
+			if not pm.is_empty() and int(pm.get("hp", 0)) > 0:
+				distance = mini(distance, maxi(absi(int(pm.x) - int(gate.x)), absi(int(pm.z) - int(gate.z))))
 		if distance > 1:
 			_show_xp_banner("Approaching · Click again on arrival")
 			GameBridge.send_action("move", {"targetX": gate.x, "targetZ": gate.z}, false)
