@@ -1210,6 +1210,7 @@ func _render_accessibility() -> void:
 		["Show dialogue text instantly", "instant_text"],
 		["Reduce camera shake and slow motion", "reduce_motion"],
 		["Fast enemy turns (2x speed)", "fast_enemy_turns"],
+		["Colorblind-safe colors (blue allies, orange enemies)", "colorblind_factions"],
 	]:
 		var cb := CheckButton.new()
 		cb.text = spec[0]

@@ -536,3 +536,20 @@ static func fade_out(overlay: Control) -> void:
 		overlay.visible = false
 		overlay.modulate.a = 1.0
 	)
+
+
+## Ally, enemy and neutral colors. With the colorblind setting on, allies are blue and enemies
+## orange (Okabe-Ito pairs that stay distinct with red-green color blindness) instead of green/red.
+static func faction_color(kind: String, alpha: float = 1.0) -> Color:
+	var cb := GameBridge.colorblind_factions
+	var c: Color
+	match kind:
+		"ally":
+			c = Color(0.34, 0.62, 0.95) if cb else Color(0.22, 0.76, 0.50)
+		"enemy":
+			c = Color(0.95, 0.58, 0.10) if cb else Color(0.88, 0.22, 0.22)
+		_:
+			c = Color(0.78, 0.80, 0.86) if cb else Color(0.28, 0.74, 0.74)
+	c.a = alpha
+	return c
+

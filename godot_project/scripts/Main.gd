@@ -1033,7 +1033,7 @@ func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
 			slot.set_meta("sig", sig)
 			if slot.has_meta("port"):
 				(slot.get_meta("port") as Control).queue_free()
-			var ring_col := UIStyle.GOLD_LIGHT if is_cur else (Color(0.90, 0.25, 0.25) if is_enemy else Color(0.32, 0.72, 0.56))
+			var ring_col := UIStyle.GOLD_LIGHT if is_cur else UIStyle.faction_color("enemy" if is_enemy else "ally")
 			var port := UIStyle.make_circular_portrait(_load_portrait_tex(ent), 46 if is_cur else 40, ring_col, is_cur)
 			slot.add_child(port)
 			slot.move_child(port, 0)
@@ -1136,7 +1136,7 @@ func _fit_roster() -> void:
 func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 	var is_active := (eid == GameBridge.active_entity_id)
 	var is_enemy := str(ent.get("faction", "")) == "enemy" or str(ent.get("disposition", "")) == "hostile"
-	var ring_col := UIStyle.GOLD_LIGHT if is_active else (Color(0.90, 0.25, 0.25) if is_enemy else Color(0.28, 0.78, 0.62))
+	var ring_col := UIStyle.GOLD_LIGHT if is_active else UIStyle.faction_color("enemy" if is_enemy else "ally")
 	var tex := _load_portrait_tex(ent)
 
 	var card_p := PanelContainer.new()
@@ -1191,7 +1191,7 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 
 		var hp := int(ent.get("hp", 0))
 		var mhp := maxi(1, int(ent.get("maxHp", 10)))
-		var hp_col := Color(0.18, 0.72, 0.42) if is_party else (Color(0.78, 0.18, 0.20) if is_enemy else Color(0.24, 0.68, 0.78))
+		var hp_col := UIStyle.faction_color("ally" if is_party else ("enemy" if is_enemy else "neutral"))
 		var hp_bar := UIStyle.make_hp_bar(hp, mhp, hp_col, 15, "%d/%d" % [hp, mhp])
 		card_p.set_meta("hp_bar", hp_bar)
 		v.add_child(hp_bar)
@@ -2626,6 +2626,11 @@ func _run_autotest_sequence() -> void:
 	GameBridge.ui_scale = 1.15
 	GameBridge.accessibility_changed.emit()
 	await get_tree().create_timer(0.6).timeout
+	var cb_before := GameBridge.colorblind_factions
+	GameBridge.colorblind_factions = true
+	var cb_enemy := UIStyle.faction_color("enemy")
+	GameBridge.colorblind_factions = cb_before
+	print("[IWAutoTest] COLORBLIND Enemy=%s Ally=%s" % [cb_enemy.to_html(false), UIStyle.faction_color("ally").to_html(false)])
 	print("[IWAutoTest] ACCESS Scale=%.2f NavIcons=%s" % [get_tree().root.content_scale_factor, sheet_btn.icon != null and sheet_btn.text.is_empty()])
 	await _capture_shot("autotest_10b_accessibility.png")
 	modals_overlay.close()

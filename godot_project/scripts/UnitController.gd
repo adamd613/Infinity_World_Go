@@ -105,9 +105,9 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	if faction == "party":
 		ring_mat.albedo_color = Color(0.95, 0.82, 0.35, 0.85)
 	elif faction == "enemy" or str(ent.get("disposition", "")) == "hostile":
-		ring_mat.albedo_color = Color(0.88, 0.22, 0.22, 0.80)
+		ring_mat.albedo_color = UIStyle.faction_color("enemy", 0.80)
 	else:
-		ring_mat.albedo_color = Color(0.28, 0.78, 0.62, 0.75)
+		ring_mat.albedo_color = UIStyle.faction_color("neutral", 0.75)
 	selection_ring.material_override = ring_mat
 	selection_ring.visible = (faction == "party")
 	add_child(selection_ring)
@@ -756,11 +756,11 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 			var hp_tw := create_tween()
 			hp_tw.tween_property(hp_fill_pivot, "scale:x", maxf(hp_ratio, 0.001), 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		if faction == "party":
-			hp_bar_fill_mat.albedo_color = Color(0.95, 0.35, 0.28, 0.96) if hp_ratio < 0.35 else Color(0.22, 0.80, 0.48, 0.96)
+			hp_bar_fill_mat.albedo_color = Color(0.95, 0.35, 0.28, 0.96) if hp_ratio < 0.35 and not GameBridge.colorblind_factions else UIStyle.faction_color("ally", 0.96)
 		elif is_hostile:
-			hp_bar_fill_mat.albedo_color = Color(0.92, 0.24, 0.24, 0.96)
+			hp_bar_fill_mat.albedo_color = UIStyle.faction_color("enemy", 0.96)
 		else:
-			hp_bar_fill_mat.albedo_color = Color(0.28, 0.80, 0.72, 0.94)
+			hp_bar_fill_mat.albedo_color = UIStyle.faction_color("neutral", 0.94)
 
 	var new_x := int(ent.get("x", grid_x))
 	var new_z := int(ent.get("z", grid_z))
