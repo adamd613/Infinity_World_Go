@@ -1044,7 +1044,13 @@ func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
 				port.scale = Vector2(0.8, 0.8)
 				create_tween().tween_property(port, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		var hp_lbl: Label = slot.get_meta("hp")
-		hp_lbl.text = "%d" % int(ent.get("hp", 0))
+		var fallen := int(ent.get("hp", 0)) <= 0
+		hp_lbl.text = "✝" if fallen else "%d" % int(ent.get("hp", 0))
+		# A unit that falls fades back in the order instead of vanishing mid-round.
+		var want_a := 0.35 if fallen else 1.0
+		if bool(slot.get_meta("fallen", false)) != fallen:
+			slot.set_meta("fallen", fallen)
+			create_tween().tween_property(slot, "modulate", Color(0.75, 0.7, 0.7, want_a) if fallen else Color.WHITE, 0.4)
 		hp_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.52) if is_cur else Color(0.86, 0.88, 0.94))
 		init_hbox.move_child(slot, i + 1)
 	for eid: String in init_slots.keys():
@@ -1535,7 +1541,7 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 	var pretty := str(spec.get("name", ab_id.replace("_", " ").capitalize()))
 	var btn := Button.new()
 	_set_tile_content(btn, pretty, str(spec.get("icon", "✦")))
-	btn.tooltip_text = "%s · %s · %d ft\n%s" % [pretty, str(spec.get("cost", "action")).capitalize(), int(spec.get("range", 1)) * 5, spec.get("description", "")]
+	btn.tooltip_text = _ability_tooltip(ab_id, spec)
 	btn.custom_minimum_size.y = 50
 	UIStyle.style_ability_tile(btn, GameBridge.pending_ability_id == ab_id, spent)
 	var letter := str(HOTKEY_LETTER.get(ab_id.to_lower(), ""))
@@ -1660,11 +1666,15 @@ func _follow_enemy_turn(state: Dictionary, walked_paths: Dictionary) -> bool:
 
 
 func _return_camera_after_enemy(u: UnitController, my_seq: int) -> void:
+	if GameBridge.fast_enemy_turns:
+		Engine.time_scale = 2.0
 	var waited := 0.0
 	while waited < 6.0 and is_instance_valid(u) and not u.path_queue.is_empty():
 		await get_tree().create_timer(0.2).timeout
 		waited += 0.2
 	await get_tree().create_timer(0.7).timeout
+	if my_seq == enemy_cam_seq:
+		Engine.time_scale = 1.0
 	if my_seq != enemy_cam_seq:
 		return
 	var hero: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
@@ -2644,6 +2654,7 @@ func _run_autotest_sequence() -> void:
 		var aoe_line := _aoe_hits_line()
 		tactical_cam.focus_world_point(Vector3((foe_cell.x + 0.5) * scene_builder.tile_size, 0, (foe_cell.y + 0.5) * scene_builder.tile_size))
 		await get_tree().create_timer(0.6).timeout
+		print("[IWAutoTest] TOOLTIP %s" % _ability_tooltip(area_id, GameBridge.abilities.get(area_id, {})).replace("\n", " | "))
 		print("[IWAutoTest] AOE Ability=%s Foe=%s Hovered=%s Shown=%s Line=%s" % [area_id, foe_cell, hovered_cell, scene_builder._aoe_node != null and scene_builder._aoe_node.visible, aoe_line])
 		await _capture_shot("autotest_12_aoe.png")
 		autotest_hover_lock = Vector2i(-1, -1)
@@ -3038,3 +3049,63 @@ func _update_thinking_pill() -> void:
 
 func _process(_delta: float) -> void:
 	_update_thinking_pill()
+
+
+## BG3-style ability tooltip: cost, range and area, the dice with this hero's bonus folded in,
+## the save and its DC, what it applies, and uses left.
+func _ability_tooltip(ab_id: String, spec: Dictionary) -> String:
+	var ent: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	var attrs: Dictionary = ent.get("attributes", {}) if typeof(ent.get("attributes")) == TYPE_DICTIONARY else {}
+	var attr := str(spec.get("attribute", ""))
+	var mod := floori((int(attrs.get(attr, 10)) - 10) / 2.0)
+	var lines: Array[String] = [str(spec.get("name", ab_id.replace("_", " ").capitalize())).to_upper()]
+	var cost := str(spec.get("cost", "action")).replace("_", " ").capitalize()
+	var rng := int(spec.get("range", 1))
+	var where := "Melee" if rng <= 1 else "Range %d ft" % (rng * 5)
+	if str(spec.get("target", "")) == "self":
+		where = "Self"
+	var head := "%s · %s" % [cost, where]
+	if int(spec.get("radius", 0)) > 0:
+		head += " · Area %d ft" % (int(spec.get("radius", 0)) * 5)
+	lines.append(head)
+	var dice := str(spec.get("dice", ""))
+	var kind := str(spec.get("kind", ""))
+	if not dice.is_empty():
+		var avg := _dice_average(dice)
+		var with_mod := kind in ["attack", "heal"]
+		var total_avg := avg + (mod if with_mod else 0)
+		var dtype := str(spec.get("damageType", ""))
+		var what := "Healing" if kind == "heal" else ("%s damage" % dtype.capitalize() if not dtype.is_empty() else "Damage")
+		lines.append("%s: %s%s  (avg %d)" % [what, dice, (" %+d" % mod) if with_mod and mod != 0 else "", maxi(1, roundi(total_avg))])
+	if kind == "save" or spec.has("saveAttribute"):
+		var lvl := int(ent.get("level", 1))
+		var dc := 8 + 2 + floori((maxi(1, lvl) - 1) / 4.0) + mod
+		lines.append("Save: %s DC %d" % [str(spec.get("saveAttribute", "resilience")).capitalize(), dc])
+	elif kind == "attack":
+		lines.append("Attack roll: d20 %+d vs. AC" % (mod + 2 + floori((maxi(1, int(ent.get("level", 1))) - 1) / 4.0)))
+	var applies: Variant = spec.get("applies")
+	if typeof(applies) == TYPE_DICTIONARY:
+		var cond: Dictionary = applies
+		lines.append("Applies: %s (%d turn%s)" % [str(cond.get("name", cond.get("id", ""))).capitalize(), int(cond.get("turns", 1)), "" if int(cond.get("turns", 1)) == 1 else "s"])
+	if spec.has("uses"):
+		var uses: Dictionary = ent.get("abilityUses", {}) if typeof(ent.get("abilityUses")) == TYPE_DICTIONARY else {}
+		var rech := str(spec.get("recharge", "long_rest")).replace("_", " ")
+		lines.append("Uses: %d / %d · recharges on %s" % [int(uses.get(ab_id, spec.get("uses", 0))), int(spec.get("uses", 0)), rech])
+	var desc := str(spec.get("description", "")).strip_edges()
+	if not desc.is_empty():
+		lines.append("")
+		lines.append(desc)
+	return "\n".join(lines)
+
+
+func _dice_average(expr: String) -> float:
+	var re := RegEx.new()
+	re.compile("(\\d*)d(\\d+)\\s*([+-]\\s*\\d+)?")
+	var m := re.search(expr.replace(" ", ""))
+	if m == null:
+		return float(expr.to_int())
+	var n := int(m.get_string(1)) if not m.get_string(1).is_empty() else 1
+	var sides := int(m.get_string(2))
+	var bonus := int(m.get_string(3).replace(" ", "")) if not m.get_string(3).is_empty() else 0
+	return n * (sides + 1) / 2.0 + bonus
+

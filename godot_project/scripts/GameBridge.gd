@@ -54,6 +54,8 @@ var ui_scale: float = 1.0
 var subtitle_scale: float = 1.0
 var instant_text: bool = false
 var reduce_motion: bool = false
+## Play enemy turns at double speed.
+var fast_enemy_turns: bool = false
 var difficult_terrain: Array = []
 var abilities: Dictionary = {}
 var server_online: bool = false
@@ -98,6 +100,7 @@ func _load_config() -> void:
 		subtitle_scale = clampf(float(cfg.get_value("settings", "subtitle_scale", 1.0)), 0.9, 1.6)
 		instant_text = bool(cfg.get_value("settings", "instant_text", false))
 		reduce_motion = bool(cfg.get_value("settings", "reduce_motion", false))
+		fast_enemy_turns = bool(cfg.get_value("settings", "fast_enemy_turns", false))
 		AudioManager.set_voice_enabled(bool(cfg.get_value("settings", "voice_enabled", true)))
 		AudioManager.set_music_enabled(bool(cfg.get_value("settings", "music_enabled", true)))
 		AudioManager.set_volumes(
@@ -122,6 +125,7 @@ func save_config() -> bool:
 	cfg.set_value("settings", "subtitle_scale", subtitle_scale)
 	cfg.set_value("settings", "instant_text", instant_text)
 	cfg.set_value("settings", "reduce_motion", reduce_motion)
+	cfg.set_value("settings", "fast_enemy_turns", fast_enemy_turns)
 	cfg.set_value("settings", "voice_enabled", AudioManager.voice_enabled)
 	cfg.set_value("settings", "music_enabled", AudioManager.music_enabled)
 	cfg.set_value("settings", "music_volume", AudioManager.music_volume)

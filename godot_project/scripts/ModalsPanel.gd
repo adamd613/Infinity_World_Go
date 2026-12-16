@@ -1209,6 +1209,7 @@ func _render_accessibility() -> void:
 	for spec: Array in [
 		["Show dialogue text instantly", "instant_text"],
 		["Reduce camera shake and slow motion", "reduce_motion"],
+		["Fast enemy turns (2x speed)", "fast_enemy_turns"],
 	]:
 		var cb := CheckButton.new()
 		cb.text = spec[0]
