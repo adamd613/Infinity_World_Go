@@ -10,6 +10,10 @@ signal leave_requested
 signal dismissed
 
 const READ_CHARS_PER_SEC := 70.0
+const BODY_PX := 19
+const SUBTITLE_WHITE := Color(0.97, 0.96, 0.93, 1.0)
+## Short lines (combat beats, system notes) stack this deep before the oldest drops off.
+const FEED_LINES := 3
 
 var mode: String = ""
 var bottom_margin: float = 150.0
@@ -35,6 +39,8 @@ var _waiting: bool = false
 ## True while a DM reply streams in; _stream_shown is how many characters are revealed so far.
 var _streaming: bool = false
 var _stream_shown: float = 0.0
+var _feed: Array[String] = []
+var _text_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -44,13 +50,14 @@ func _ready() -> void:
 	bar_top = _make_bar(0.0)
 	bar_bottom = _make_bar(1.0)
 
+	# BG3-style subtitles: no box, white text with a dark outline so it reads over any scene.
 	panel = PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb := UIStyle.make_panel_box(Color(0.03, 0.04, 0.07, 0.80), UIStyle.GOLD_BORDER, 10, 1, 16)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 14
-	sb.content_margin_bottom = 14
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 4
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.anchor_left = 0.5
 	panel.anchor_right = 0.5
@@ -62,23 +69,26 @@ func _ready() -> void:
 	add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 6)
 	panel.add_child(vb)
 
 	head = HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(head)
 	speaker_lbl = Label.new()
 	speaker_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speaker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	speaker_lbl.add_theme_font_override("font", UIStyle.font_cinzel_bold())
 	speaker_lbl.add_theme_font_size_override("font_size", 15)
 	speaker_lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	_outline(speaker_lbl, 5)
 	head.add_child(speaker_lbl)
+	# Kept for Esc/click-away parity; a floating button has no place on bare subtitles.
 	close_btn = Button.new()
 	close_btn.text = "✕"
 	close_btn.flat = true
+	close_btn.visible = false
 	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.tooltip_text = "Dismiss (Esc)"
-	close_btn.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	close_btn.pressed.connect(_on_close_pressed)
 	head.add_child(close_btn)
 
@@ -88,27 +98,55 @@ func _ready() -> void:
 	body_lbl.scroll_active = false
 	body_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	body_lbl.add_theme_font_override("normal_font", UIStyle.font_body())
-	body_lbl.add_theme_font_size_override("normal_font_size", 16)
-	body_lbl.add_theme_font_size_override("bold_font_size", 16)
-	body_lbl.add_theme_font_size_override("italics_font_size", 16)
-	body_lbl.add_theme_color_override("default_color", UIStyle.TEXT_PARCHMENT)
+	body_lbl.add_theme_font_size_override("normal_font_size", BODY_PX)
+	body_lbl.add_theme_font_size_override("bold_font_size", BODY_PX)
+	body_lbl.add_theme_font_size_override("italics_font_size", BODY_PX)
+	body_lbl.add_theme_color_override("default_color", SUBTITLE_WHITE)
+	body_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
+	body_lbl.add_theme_constant_override("outline_size", 6)
+	body_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	body_lbl.add_theme_constant_override("shadow_offset_x", 0)
+	body_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	body_lbl.add_theme_constant_override("shadow_outline_size", 8)
+	body_lbl.add_theme_constant_override("line_separation", 3)
 	body_lbl.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			skip_reveal()
 	)
 	vb.add_child(body_lbl)
 
+	# Choices sit in a narrower column under the line, like BG3's reply list.
+	var choices_wrap := CenterContainer.new()
+	vb.add_child(choices_wrap)
 	choices_box = VBoxContainer.new()
-	choices_box.add_theme_constant_override("separation", 4)
-	vb.add_child(choices_box)
+	choices_box.add_theme_constant_override("separation", 2)
+	choices_wrap.add_child(choices_box)
 
 	input_row = HBoxContainer.new()
 	input_row.add_theme_constant_override("separation", 6)
+	input_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(input_row)
 	input_edit = LineEdit.new()
-	input_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input_edit.custom_minimum_size.x = 420
 	input_edit.placeholder_text = "Say or do something else..."
 	input_edit.add_theme_font_override("font", UIStyle.font_body())
+	input_edit.add_theme_color_override("font_color", SUBTITLE_WHITE)
+	input_edit.add_theme_color_override("font_placeholder_color", Color(0.85, 0.86, 0.9, 0.55))
+	var field := StyleBoxFlat.new()
+	field.bg_color = Color(0, 0, 0, 0.38)
+	field.border_width_bottom = 1
+	field.border_color = Color(UIStyle.GOLD_PRIMARY, 0.45)
+	field.content_margin_left = 10
+	field.content_margin_right = 10
+	field.content_margin_top = 5
+	field.content_margin_bottom = 5
+	field.corner_radius_top_left = 4
+	field.corner_radius_top_right = 4
+	input_edit.add_theme_stylebox_override("normal", field)
+	var field_focus := field.duplicate() as StyleBoxFlat
+	field_focus.border_color = UIStyle.GOLD_LIGHT
+	field_focus.bg_color = Color(0, 0, 0, 0.5)
+	input_edit.add_theme_stylebox_override("focus", field_focus)
 	input_edit.text_submitted.connect(func(_t: String) -> void: _submit_input())
 	input_row.add_child(input_edit)
 	var send := Button.new()
@@ -120,8 +158,9 @@ func _ready() -> void:
 	hint_lbl = Label.new()
 	hint_lbl.add_theme_font_override("font", UIStyle.font_body())
 	hint_lbl.add_theme_font_size_override("font_size", 11)
-	hint_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
-	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint_lbl.add_theme_color_override("font_color", Color(0.85, 0.86, 0.9, 0.7))
+	_outline(hint_lbl, 4)
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(hint_lbl)
 
 	get_viewport().size_changed.connect(_layout)
@@ -179,14 +218,13 @@ func stream_text(text: String, tag: Dictionary, in_combat: bool) -> void:
 		panel.modulate.a = 1.0
 		panel.visible = true
 		if not is_conversation() or not speaker.is_empty():
-			speaker_lbl.text = speaker.to_upper() if not speaker.is_empty() else ("" if mode == "ambient" else "DUNGEON MASTER")
-		head.visible = mode != "ambient" or not speaker.is_empty()
-		close_btn.visible = mode != "ambient"
+			speaker_lbl.text = speaker.to_upper()
+		head.visible = not speaker.is_empty()
 		_clear_choices()
 		input_row.visible = false
 		hint_lbl.text = ""
 	var bb := _md_to_bbcode(text)
-	body_lbl.text = "[center][i]%s[/i][/center]" % bb if mode == "ambient" else bb
+	body_lbl.text = "[center]%s[/center]" % bb
 	body_lbl.visible_characters = int(_stream_shown)
 	_layout.call_deferred()
 
@@ -211,12 +249,11 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 		_fade_tw.kill()
 	panel.modulate.a = 1.0
 	panel.visible = true
-	speaker_lbl.text = speaker.to_upper() if not speaker.is_empty() else ("" if mode == "ambient" else "Dungeon Master".to_upper())
-	speaker_lbl.visible = not speaker_lbl.text.is_empty() or mode != "ambient"
-	close_btn.visible = mode != "ambient"
-	head.visible = mode != "ambient" or not speaker.is_empty()
+	speaker_lbl.text = speaker.to_upper()
+	head.visible = not speaker.is_empty()
 	var bb := _md_to_bbcode(body)
-	body_lbl.text = "[center][i]%s[/i][/center]" % bb if mode == "ambient" and speaker.is_empty() else bb
+	body_lbl.text = "[center]%s[/center]" % bb
+	_feed.clear()
 	_pending_options = options.duplicate()
 	if is_conversation() and not _has_leave(_pending_options):
 		_pending_options.append({"tag": "Leave", "desc": "End the conversation.", "local": true})
@@ -279,7 +316,10 @@ func _show_choices() -> void:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_override("font", UIStyle.font_body())
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_font_size_override("font_size", roundi(16.0 * _text_scale))
+		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		btn.add_theme_constant_override("outline_size", 5)
+		btn.custom_minimum_size.x = _choice_width()
 		var is_check := "DC" in tag
 		var tag_txt := "" if tag in ["Dialogue", "Choice", "Action", "Freeform Action"] else "[%s] " % tag
 		btn.text = "%d.  %s%s" % [n, tag_txt, desc]
@@ -289,7 +329,9 @@ func _show_choices() -> void:
 		normal.content_margin_top = 3
 		normal.content_margin_bottom = 3
 		var hover := normal.duplicate() as StyleBoxFlat
-		hover.bg_color = Color(UIStyle.GOLD_PRIMARY, 0.16)
+		hover.bg_color = Color(0, 0, 0, 0.42)
+		hover.border_width_left = 2
+		hover.border_color = UIStyle.GOLD_LIGHT
 		hover.corner_radius_top_left = 4
 		hover.corner_radius_bottom_left = 4
 		hover.corner_radius_top_right = 4
@@ -297,7 +339,7 @@ func _show_choices() -> void:
 		btn.add_theme_stylebox_override("normal", normal)
 		btn.add_theme_stylebox_override("hover", hover)
 		btn.add_theme_stylebox_override("pressed", hover)
-		btn.add_theme_color_override("font_color", Color("f0bc66") if is_check else (UIStyle.TEXT_MUTED if opt.get("local", false) else UIStyle.TEXT_PARCHMENT))
+		btn.add_theme_color_override("font_color", Color("f0bc66") if is_check else (Color(0.8, 0.82, 0.88) if opt.get("local", false) else SUBTITLE_WHITE))
 		btn.add_theme_color_override("font_hover_color", UIStyle.GOLD_LIGHT)
 		var o := opt
 		btn.pressed.connect(func() -> void: _pick(o))
@@ -356,7 +398,6 @@ func open_input() -> void:
 	panel.visible = true
 	speaker_lbl.text = "WHAT DO YOU DO?"
 	head.visible = true
-	close_btn.visible = true
 	body_lbl.text = ""
 	_clear_choices()
 	input_row.visible = true
@@ -426,7 +467,7 @@ func _set_bars(on: bool) -> void:
 func _layout() -> void:
 	hint_lbl.visible = not hint_lbl.text.is_empty()
 	var vp := get_viewport_rect().size
-	var w := clampf(vp.x * 0.5, 560.0, 860.0)
+	var w := clampf(vp.x * 0.56, 560.0, 980.0)
 	panel.custom_minimum_size.x = w
 	panel.offset_left = -w * 0.5
 	panel.offset_right = w * 0.5
@@ -436,6 +477,51 @@ func _layout() -> void:
 	# Bottom-anchored and growing upward, so the panel always fits its content.
 	panel.offset_bottom = -bottom
 	panel.offset_top = -bottom
+
+
+func _choice_width() -> float:
+	return clampf(get_viewport_rect().size.x * 0.4, 460.0, 700.0)
+
+
+static func _outline(l: Label, px: int) -> void:
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", px)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	l.add_theme_constant_override("shadow_offset_y", 2)
+
+
+## A short line from outside the DM's reply (a combat beat, a system note): shown as a fading
+## subtitle that stacks with the last few, and never over narration that is waiting for a choice.
+func show_line(text: String, color: Color = Color(0, 0, 0, 0)) -> void:
+	var t := text.strip_edges()
+	if t.is_empty() or _streaming or _waiting or (_reveal_tw and _reveal_tw.is_running()):
+		return
+	if panel.visible and mode != "ambient" and mode != "":
+		return
+	var bb := _md_to_bbcode(t.replace("\n", " "))
+	if color.a > 0.0:
+		bb = "[color=#%s]%s[/color]" % [color.to_html(false), bb]
+	if not (panel.visible and mode == "ambient" and not head.visible):
+		_feed.clear()
+	_feed.append(bb)
+	while _feed.size() > FEED_LINES:
+		_feed.remove_at(0)
+	_serial += 1
+	mode = "ambient"
+	if _reveal_tw:
+		_reveal_tw.kill()
+	if _fade_tw:
+		_fade_tw.kill()
+	panel.modulate.a = 1.0
+	panel.visible = true
+	head.visible = false
+	_clear_choices()
+	input_row.visible = false
+	hint_lbl.text = ""
+	body_lbl.text = "[center]%s[/center]" % "\n".join(_feed)
+	body_lbl.visible_ratio = 1.0
+	_layout()
+	_fade_out_after(clampf(t.split(" ", false).size() * 0.3, 3.0, 7.0))
 
 
 func _clear_choices() -> void:
@@ -465,7 +551,8 @@ static func _md_to_bbcode(t: String) -> String:
 
 ## Subtitle size from Settings > Accessibility (1.0 is the normal 16 px body).
 func apply_text_scale(k: float) -> void:
-	var body_px := roundi(16.0 * k)
+	_text_scale = k
+	var body_px := roundi(float(BODY_PX) * k)
 	for key: String in ["normal_font_size", "bold_font_size", "italics_font_size"]:
 		body_lbl.add_theme_font_size_override(key, body_px)
 	speaker_lbl.add_theme_font_size_override("font_size", roundi(15.0 * k))

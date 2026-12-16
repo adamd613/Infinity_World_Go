@@ -388,6 +388,10 @@ func _ready() -> void:
 	)
 	GameBridge.combat_line_received.connect(func(txt: String) -> void:
 		_append_log("combat", txt)
+		# With the Chronicle closed, every line still reaches the screen as a subtitle.
+		if dm_collapsed and game_hud.visible and dialogue_stage:
+			_place_dialogue_stage()
+			dialogue_stage.show_line(txt)
 	)
 	GameBridge.narration_stream.connect(func(txt: String, tag: Dictionary) -> void:
 		if game_hud.visible and dialogue_stage:
@@ -398,6 +402,9 @@ func _ready() -> void:
 		_append_log("system", txt)
 		if dialogue_stage._waiting or dialogue_stage.is_streaming():
 			_present_dm(txt, {"mode": "narration"})
+		elif dm_collapsed and game_hud.visible:
+			_place_dialogue_stage()
+			dialogue_stage.show_line(txt, UIStyle.GOLD_LIGHT)
 		if log_filter != "all" and game_hud.visible:
 			_show_xp_banner(txt.left(70))
 	)
