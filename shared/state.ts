@@ -850,7 +850,7 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   updateZoneSummary(state, activeScene)
 }
 
-function addItem(inv: Item[], item: Item) {
+export function addItem(inv: Item[], item: Item) {
   const enriched = enrichItemStats(item)
   const existing = inv.find((i) => i.name.toLowerCase() === enriched.name.toLowerCase())
   if (existing) {

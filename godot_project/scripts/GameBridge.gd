@@ -67,6 +67,8 @@ var voice_request := 0
 
 var level_up_ready_ids: Array = []
 var last_level_up_options: Dictionary = {}
+## The merchant the party is trading with: stock with prices, and what the pack sells for.
+var last_shop: Dictionary = {}
 var last_roll: Dictionary = {}
 var pending_check := ""
 var tactical_query_seq: int = 0
@@ -604,6 +606,8 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("levelUpOptions") and typeof(data["levelUpOptions"]) == TYPE_DICTIONARY:
 		last_level_up_options = data["levelUpOptions"]
 		level_up_options_received.emit(last_level_up_options)
+	if data.has("shop") and typeof(data["shop"]) == TYPE_DICTIONARY:
+		last_shop = data["shop"]
 	if data.has("fleeAssessment") and typeof(data["fleeAssessment"]) == TYPE_DICTIONARY:
 		flee_assessed.emit(data["fleeAssessment"])
 

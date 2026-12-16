@@ -302,6 +302,8 @@ export interface Entity {
   passives?: string[]
   /** NPC world role / occupation (e.g. 'Town Alchemist', 'Veteran Scout'). */
   role?: string
+  /** A merchant's wares, generated the first time the party trades with them. */
+  shopStock?: Item[]
   /** Initial in-character opening speech or rumor. */
   dialogue?: string
   /** World lore, faction secret, or regional rumor this entity holds. */

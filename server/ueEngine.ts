@@ -1,4 +1,5 @@
 import { annotateGear } from '../shared/equipment.js'
+import { buyFromMerchant, ensureShopStock, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
 import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
@@ -188,6 +189,8 @@ export interface UEEngineResponse {
   xpGained?: number
   levelUpReadyIds?: string[]
   levelUpOptions?: UELevelUpOptionsPayload
+  /** A merchant's wares and prices, after get_shop, buy or sell. */
+  shop?: Record<string, unknown>
   fleeAssessment?: UEFleeAssessmentPayload
   needsDmFollowUp?: boolean
   dmFollowUpPrompt?: string
@@ -1925,6 +1928,7 @@ export interface UEActionPayload {
   targetZ?: number
   abilityId?: string
   itemName?: string
+  npcId?: string
   interactableId?: string
   interactMode?: 'lockpick' | 'disarm' | 'loot' | 'fire_ballista' | 'inspect'
   skill?: string
@@ -1979,6 +1983,7 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
   let dmFollowUpPrompt = ''
   let fleeAssessment: UEFleeAssessmentPayload | undefined
   let levelUpOptions: UELevelUpOptionsPayload | undefined
+  let shop: Record<string, unknown> | undefined
 
   if (action === 'skill_check' && !spendNarrativeAction(state, payload.actorId)) {
     pushSystemLog(state, events, 'Select a conscious hero with an available action this turn.')
@@ -2385,6 +2390,27 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
       needsDmFollowUp = true
       dmFollowUpPrompt = `[Action: Context: "${payload.actionTemplate || label}". ${actor.name} rolled ${roll.total} on ${label} (d20: ${roll.dice[0] ?? roll.total} ${signed(roll.modifier)}, DC ${roll.dc} -> ${roll.success ? 'SUCCESS' : 'FAILURE'}). Narrate the outcome${roll.success ? ' and award_xp if earned' : ''}.]`
     }
+  } else if ((action === 'get_shop' || action === 'buy' || action === 'sell') && payload.npcId) {
+    const npc = state.entities[payload.npcId]
+    if (!isMerchant(npc)) {
+      pushSystemLog(state, events, `${npc?.name || 'They'} ${npc ? 'is' : 'are'} not trading.`)
+    } else {
+      if (action !== 'get_shop' && payload.itemName) {
+        const res = action === 'buy' ? buyFromMerchant(state, npc.id, payload.itemName) : sellToMerchant(state, npc.id, payload.itemName)
+        addSfx(events, res.ok ? 'SFX_UiClick' : 'SFX_DiceFail')
+        pushSystemLog(state, events, res.message)
+      }
+      annotateGear(state)
+      const stock = ensureShopStock(state, npc)
+      shop = {
+        npcId: npc.id,
+        npcName: npc.name,
+        kind: merchantKind(npc),
+        gold: state.gold ?? 0,
+        stock: stock.map((it) => ({ ...it, price: itemPrice(it) })),
+        sellPrices: Object.fromEntries(state.inventory.map((it) => [it.name, isSellable(it) ? sellPrice(it) : 0])),
+      }
+    }
   } else if (action === 'get_level_up_options') {
     const heroId = payload.actorId || state.leaderId
     const hero = (heroId && state.entities[heroId]) || currentActor(state, payload.actorId)
@@ -2573,6 +2599,7 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
     xpGained: events.xpGained > 0 ? events.xpGained : undefined,
     levelUpReadyIds,
     levelUpOptions,
+    shop,
     fleeAssessment,
     needsDmFollowUp,
     dmFollowUpPrompt: dmFollowUpPrompt || undefined,

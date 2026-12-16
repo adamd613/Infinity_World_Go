@@ -1729,6 +1729,8 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 		quick_context_menu.add_item("✦ Attack %s" % ename, 1)
 		quick_context_menu.add_item("◆ Parley with %s" % ename, 2)
 		quick_context_menu.add_item("◎ Inspect %s" % ename, 3)
+		if _is_merchant(ents.get(eid, {})):
+			quick_context_menu.add_item("💰 Trade with %s" % ename, 6)
 	elif not it_id.is_empty():
 		quick_context_menu.add_item("❖ Interact / Examine", 4)
 		quick_context_menu.add_item("◎ Inspect Closely (AI DM)", 5)
@@ -1751,6 +1753,8 @@ func _on_context_menu_selected(id: int) -> void:
 			GameBridge.send_action("interact", {"interactableId": context_target_it}, true)
 		5:
 			GameBridge.send_dm_chat("Inspect the object %s closely." % context_target_it, "action")
+		6:
+			modals_overlay.open_trade(context_target_eid)
 
 
 func _split_choices(text: String) -> Dictionary:
@@ -2658,6 +2662,26 @@ func _run_autotest_sequence() -> void:
 	await _capture_shot("autotest_10c_level_up.png")
 	print("[IWAutoTest] LEVEL_UP Options=%s" % (not GameBridge.last_level_up_options.is_empty()))
 	modals_overlay.close()
+	# Trade: drop a blacksmith into the scene, open the trade window and buy the first ware.
+	GameBridge.game_state["entities"]["npc_autotest_smith"] = {"id": "npc_autotest_smith", "name": "Hollis Brandt", "role": "Blacksmith", "faction": "npc",
+		"disposition": "neutral", "hp": 10, "maxHp": 10, "x": 0, "z": 0, "defense": 10, "speed": 6,
+		"attributes": {"might": 10, "agility": 10, "resilience": 10, "intellect": 10, "awareness": 10, "presence": 10}}
+	GameBridge.game_state["gold"] = 300
+	var menu_ok := _is_merchant(GameBridge.game_state["entities"]["npc_autotest_smith"])
+	modals_overlay.open_trade("npc_autotest_smith")
+	var tr_t0 := Time.get_ticks_msec()
+	while not GameBridge.last_shop.has("stock") and Time.get_ticks_msec() - tr_t0 < 8000:
+		await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(0.4).timeout
+	await _capture_shot("autotest_10d_trade.png")
+	var stock_n := (GameBridge.last_shop.get("stock", []) as Array).size()
+	var gold_before := int(GameBridge.game_state.get("gold", 0))
+	if stock_n > 0:
+		GameBridge.send_action("buy", {"npcId": "npc_autotest_smith", "itemName": str(GameBridge.last_shop["stock"][0]["name"])}, false)
+		await get_tree().create_timer(1.2).timeout
+	print("[IWAutoTest] TRADE Menu=%s Stock=%d GoldBefore=%d GoldAfter=%d" % [menu_ok, stock_n, gold_before, int(GameBridge.game_state.get("gold", 0))])
+	modals_overlay.close()
+	GameBridge.game_state["entities"].erase("npc_autotest_smith")
 	var cb_before := GameBridge.colorblind_factions
 	GameBridge.colorblind_factions = true
 	var cb_enemy := UIStyle.faction_color("enemy")
@@ -3145,4 +3169,13 @@ func _dice_average(expr: String) -> float:
 	var sides := int(m.get_string(2))
 	var bonus := int(m.get_string(3).replace(" ", "")) if not m.get_string(3).is_empty() else 0
 	return n * (sides + 1) / 2.0 + bonus
+
+
+## Mirrors shared/trade.ts isMerchant, to offer Trade in the right-click menu.
+func _is_merchant(ent: Dictionary) -> bool:
+	if ent.is_empty() or str(ent.get("faction", "")) in ["party", "enemy"] or str(ent.get("disposition", "")) == "hostile" or int(ent.get("hp", 0)) <= 0:
+		return false
+	var re := RegEx.new()
+	re.compile("(?i)\\b(merchant|trader|peddler|vendor|shop ?keep(er)?|store ?keeper|smith|blacksmith|armou?rer|weaponsmith|alchemist|apothecary|herbalist|innkeeper|barkeep|tavern ?keeper|quartermaster|fence|tinker|outfitter|fletcher|bowyer|jeweler|pawnbroker|chandler|sutler)\\b")
+	return re.search(" ".join([str(ent.get("name", "")), str(ent.get("role", "")), str(ent.get("description", "")), str(ent.get("template", ""))])) != null
 

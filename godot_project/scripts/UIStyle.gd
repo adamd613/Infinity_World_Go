@@ -500,14 +500,15 @@ static func action_texture(caption: String) -> Texture2D:
 ## Shows an overlay with a short fade, and a slight scale-up on `card` (150-200 ms, BG3-like).
 static func fade_in(overlay: Control, card: Control = null) -> void:
 	var was_visible := overlay.visible and overlay.modulate.a > 0.99
-	overlay.visible = true
-	if was_visible or not overlay.is_inside_tree():
-		overlay.modulate.a = 1.0
-		return
+	# Reopening during a fade-out: stop it, or it hides the overlay we just opened.
 	if overlay.has_meta("fade_tw"):
 		var old: Tween = overlay.get_meta("fade_tw")
 		if old and old.is_valid():
 			old.kill()
+	overlay.visible = true
+	if was_visible or not overlay.is_inside_tree():
+		overlay.modulate.a = 1.0
+		return
 	overlay.modulate.a = 0.0
 	var tw := overlay.create_tween().set_parallel(true)
 	overlay.set_meta("fade_tw", tw)

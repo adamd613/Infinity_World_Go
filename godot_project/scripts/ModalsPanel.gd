@@ -127,6 +127,8 @@ func refresh() -> void:
 			_render_camp_roster()
 		"level_up":
 			_render_level_up()
+		"trade":
+			_render_trade()
 		"map":
 			_render_map()
 		"saves":
@@ -1452,3 +1454,79 @@ func _render_codex() -> void:
 		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(bl)
 		content_box.add_child(c)
+
+
+## Opens the trade window with a merchant; their wares arrive with the reply.
+func open_trade(npc_id: String) -> void:
+	GameBridge.last_shop = {"npcId": npc_id}
+	GameBridge.send_action("get_shop", {"npcId": npc_id}, false)
+	open_mode("trade")
+
+
+## Their wares on the left (click to buy), your pack on the right (click to sell), gold on top.
+func _render_trade() -> void:
+	var shop := GameBridge.last_shop
+	var npc_id := str(shop.get("npcId", ""))
+	var gold := int(GameBridge.game_state.get("gold", 0))
+	title_lbl.text = "TRADE · %s  ·  %d GP" % [str(shop.get("npcName", "Merchant")).to_upper(), gold]
+	if not shop.has("stock"):
+		_add_section_label("Laying out wares...")
+		return
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
+	content_box.add_child(cols)
+	var sides := [
+		["Their wares · click to buy", shop.get("stock", []), "buy"],
+		["Your pack · click to sell", GameBridge.game_state.get("inventory", []), "sell"],
+	]
+	var sell_prices: Dictionary = shop.get("sellPrices", {}) if typeof(shop.get("sellPrices")) == TYPE_DICTIONARY else {}
+	var hero := _active_hero()
+	var worn_eq: Dictionary = hero.get("equipment", {}) if typeof(hero.get("equipment")) == TYPE_DICTIONARY else {}
+	for side: Array in sides:
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(v)
+		var head := Label.new()
+		head.text = str(side[0]).to_upper()
+		UIStyle.apply_cinzel_heading(head, 13, UIStyle.GOLD_PRIMARY)
+		v.add_child(head)
+		var grid := HFlowContainer.new()
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		v.add_child(grid)
+		var mode: String = side[2]
+		var items: Variant = side[1]
+		if typeof(items) != TYPE_ARRAY or (items as Array).is_empty():
+			var none := Label.new()
+			none.text = "Nothing to %s." % mode
+			none.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+			v.add_child(none)
+			continue
+		for it_v: Variant in items:
+			if typeof(it_v) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = it_v
+			var price := int(item.get("price", 0)) if mode == "buy" else int(sell_prices.get(str(item.get("name", "")), 0))
+			if mode == "sell" and price <= 0:
+				continue
+			var tile := _make_item_tile(item, "✦", "")
+			var badge := Label.new()
+			badge.text = "%d gp" % price
+			badge.add_theme_font_size_override("font_size", 11)
+			var afford := mode == "sell" or gold >= price
+			badge.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if afford else Color(0.95, 0.42, 0.38))
+			badge.position = Vector2(40, 3)
+			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tile.add_child(badge)
+			var worn: Dictionary = worn_eq.get(str(item.get("slot", "")), {}) if typeof(worn_eq.get(str(item.get("slot", "")))) == TYPE_DICTIONARY else {}
+			tile.tooltip_text = "%s\n\n%s for %d gp." % [_item_tooltip(item, worn), "Buy" if mode == "buy" else "Sell", price]
+			if mode == "buy" and not afford:
+				tile.modulate = Color(1, 1, 1, 0.55)
+			var nm := str(item.get("name", ""))
+			tile.pressed.connect(func() -> void:
+				if GameBridge.is_busy:
+					return
+				GameBridge.send_action(mode, {"npcId": npc_id, "itemName": nm}, false)
+			)
+			grid.add_child(tile)
+
