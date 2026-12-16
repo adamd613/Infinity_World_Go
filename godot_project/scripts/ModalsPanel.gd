@@ -997,7 +997,7 @@ func _render_api_guide() -> void:
 func _render_settings() -> void:
 	title_lbl.text = "SETTINGS"
 	tab_bar.visible = true
-	for t in [["ai", "AI & API Key"], ["audio", "Audio & Voice"], ["graphics", "Graphics & World"]]:
+	for t in [["ai", "AI & API Key"], ["audio", "Audio & Voice"], ["graphics", "Graphics & World"], ["access", "Accessibility"]]:
 		var tk: String = t[0]
 		_add_tab_button(tk, t[1], current_settings_tab == tk, func() -> void:
 			current_settings_tab = tk
@@ -1173,6 +1173,54 @@ func _render_settings() -> void:
 				)
 				gv.add_child(cb)
 			content_box.add_child(gc)
+		"access":
+			_render_accessibility()
+
+
+func _render_accessibility() -> void:
+	var ac := _make_card_box(UIStyle.GOLD_BORDER)
+	var av := VBoxContainer.new()
+	av.add_theme_constant_override("separation", 10)
+	ac.add_child(av)
+	for spec: Array in [
+		["Interface size", "ui_scale", [["Small", 0.9], ["Normal", 1.0], ["Large", 1.15], ["Extra large", 1.3]]],
+		["Subtitle and dialogue text", "subtitle_scale", [["Normal", 1.0], ["Large", 1.2], ["Extra large", 1.4]]],
+	]:
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.text = spec[0]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lbl)
+		var opt := OptionButton.new()
+		var prop: String = spec[1]
+		var choices: Array = spec[2]
+		var cur: float = GameBridge.get(prop)
+		for i in range(choices.size()):
+			opt.add_item(str(choices[i][0]), i)
+			if absf(float(choices[i][1]) - cur) < 0.01:
+				opt.select(i)
+		opt.item_selected.connect(func(idx: int) -> void:
+			GameBridge.set(prop, float(choices[idx][1]))
+			GameBridge.save_config()
+			GameBridge.accessibility_changed.emit()
+		)
+		row.add_child(opt)
+		av.add_child(row)
+	for spec: Array in [
+		["Show dialogue text instantly", "instant_text"],
+		["Reduce camera shake and slow motion", "reduce_motion"],
+	]:
+		var cb := CheckButton.new()
+		cb.text = spec[0]
+		var prop: String = spec[1]
+		cb.button_pressed = bool(GameBridge.get(prop))
+		cb.toggled.connect(func(on: bool) -> void:
+			GameBridge.set(prop, on)
+			GameBridge.save_config()
+			GameBridge.accessibility_changed.emit()
+		)
+		av.add_child(cb)
+	content_box.add_child(ac)
 
 
 func _render_codex() -> void:

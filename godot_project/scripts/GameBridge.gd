@@ -1,6 +1,7 @@
 extends Node
 
 signal campaign_changed
+signal accessibility_changed
 signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
 signal narration_received(text: String)
@@ -40,6 +41,11 @@ var selected_tts_voice: String = "onyx"
 var graphics_bloom: bool = true
 var graphics_fog: bool = true
 var graphics_shadows: bool = true
+## Accessibility: interface size, subtitle size, instant text, and less shake/slow motion.
+var ui_scale: float = 1.0
+var subtitle_scale: float = 1.0
+var instant_text: bool = false
+var reduce_motion: bool = false
 var difficult_terrain: Array = []
 var abilities: Dictionary = {}
 var server_online: bool = false
@@ -80,6 +86,10 @@ func _load_config() -> void:
 		graphics_bloom = bool(cfg.get_value("settings", "graphics_bloom", true))
 		graphics_fog = bool(cfg.get_value("settings", "graphics_fog", true))
 		graphics_shadows = bool(cfg.get_value("settings", "graphics_shadows", true))
+		ui_scale = clampf(float(cfg.get_value("settings", "ui_scale", 1.0)), 0.85, 1.5)
+		subtitle_scale = clampf(float(cfg.get_value("settings", "subtitle_scale", 1.0)), 0.9, 1.6)
+		instant_text = bool(cfg.get_value("settings", "instant_text", false))
+		reduce_motion = bool(cfg.get_value("settings", "reduce_motion", false))
 		AudioManager.set_voice_enabled(bool(cfg.get_value("settings", "voice_enabled", true)))
 		AudioManager.set_music_enabled(bool(cfg.get_value("settings", "music_enabled", true)))
 		AudioManager.set_volumes(
@@ -100,6 +110,10 @@ func save_config() -> bool:
 	cfg.set_value("settings", "graphics_bloom", graphics_bloom)
 	cfg.set_value("settings", "graphics_fog", graphics_fog)
 	cfg.set_value("settings", "graphics_shadows", graphics_shadows)
+	cfg.set_value("settings", "ui_scale", ui_scale)
+	cfg.set_value("settings", "subtitle_scale", subtitle_scale)
+	cfg.set_value("settings", "instant_text", instant_text)
+	cfg.set_value("settings", "reduce_motion", reduce_motion)
 	cfg.set_value("settings", "voice_enabled", AudioManager.voice_enabled)
 	cfg.set_value("settings", "music_enabled", AudioManager.music_enabled)
 	cfg.set_value("settings", "music_volume", AudioManager.music_volume)

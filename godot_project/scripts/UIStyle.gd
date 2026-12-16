@@ -465,6 +465,19 @@ const ACTION_ART := {
 static var action_textures: Dictionary = {}
 
 
+## A line icon from 24x24 SVG path data, cached per path and colour.
+static func svg_icon(path_d: String, color: String, scale: float = 1.0) -> Texture2D:
+	var key := "%s|%s|%s" % [path_d, color, scale]
+	if action_textures.has(key):
+		return action_textures[key]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path fill="none" stroke="%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="%s"/></svg>' % [color, path_d]
+	var image := Image.new()
+	if image.load_svg_from_string(svg, scale) != OK:
+		return null
+	action_textures[key] = ImageTexture.create_from_image(image)
+	return action_textures[key]
+
+
 static func action_texture(caption: String) -> Texture2D:
 	if not ACTION_ART.has(caption):
 		return null

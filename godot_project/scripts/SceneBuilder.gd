@@ -989,7 +989,7 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 			if current_scene_id != seq_scene_id:
 				return
 			camera_shake_requested.emit(0.62 if any_crit else 0.34)
-			if any_crit:
+			if any_crit and not GameBridge.reduce_motion:
 				Engine.time_scale = 0.24
 				get_tree().create_timer(0.055, true, false, true).timeout.connect(func() -> void:
 					Engine.time_scale = 1.0

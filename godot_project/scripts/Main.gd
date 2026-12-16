@@ -112,6 +112,19 @@ var context_target_eid: String = ""
 var context_target_it: String = ""
 var flee_dialog: ConfirmationDialog
 var dialogue_stage: DialogueStage
+## Top-bar icons (24x24 line art).
+const NAV_ART := {
+	"sheet": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5",
+	"bag": "M5.5 8.5h13l1 12h-15l1-12zM9 8.5V7a3 3 0 0 1 6 0v1.5M9.5 12.5h5",
+	"journal": "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M8.5 7h7M8.5 10.5h5",
+	"map": "M3 6.5l6-3 6 3 6-3v14l-6 3-6-3-6 3v-14zM9 3.5v14M15 6.5v14",
+	"roster": "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.5 2.9-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.5a3 3 0 0 1 0 6M18 14.5c2 .6 3.5 2.4 3.5 5.5",
+	"camp": "M2.5 20.5L12 4l9.5 16.5h-19zM9 20.5l3-6 3 6",
+	"saves": "M5 3.5h11l3 3v14H5v-17zM8 3.5V8h7V3.5M8 20.5V14h8v6.5",
+	"turns": "M6.5 3h11M6.5 21h11M7.5 3v2.5a4.5 4.5 0 0 0 9 0V3M7.5 21v-2.5a4.5 4.5 0 0 1 9 0V21",
+	"settings": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1",
+	"menu": "M4.5 6.5h15M4.5 12h15M4.5 17.5h15",
+}
 var conv_speaker_id: String = ""
 var chronicle_unread: bool = false
 var leave_dialog: ConfirmationDialog
@@ -143,6 +156,9 @@ func _ready() -> void:
 	_build_landing_atmosphere()
 	_build_xp_banner()
 	_build_approval_stack()
+	_iconify_nav()
+	GameBridge.accessibility_changed.connect(_apply_accessibility)
+	_apply_accessibility.call_deferred()
 	_build_roll_chip()
 	_build_targeting_banner()
 	_build_dm_weaving_card()
@@ -267,7 +283,7 @@ func _ready() -> void:
 		tactical_cam.render_path_breadcrumbs([], false)
 	)
 	scene_builder.camera_shake_requested.connect(func(amt: float) -> void:
-		tactical_cam.add_trauma(amt)
+		tactical_cam.add_trauma(amt * (0.25 if GameBridge.reduce_motion else 1.0))
 	)
 	scene_builder.focus_requested.connect(func(wp: Vector3) -> void:
 		tactical_cam.focus_world_point(wp)
@@ -825,12 +841,14 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	var theme := str(scene.get("theme", "crypt")).to_upper()
 	location_lbl.text = "%s · %s   |   %d GP · ★ %d Insp" % [loc_name, theme, gold, insp]
 	location_pill_panel.call_deferred("reset_size")
-	camp_btn.text = "Leave Camp" if is_camp else "Camp"
+	camp_btn.tooltip_text = "Leave camp" if is_camp else "Go to camp"
+	camp_btn.accessibility_name = camp_btn.tooltip_text
 	roster_camp_btn.text = "Leave Camp" if is_camp else "Camp"
 	roster_rest_btn.text = "Long Rest" if is_camp else "Short Rest"
 
 	var in_combat := bool(state.get("combat", {}).get("active", false))
-	turns_btn.text = "End Turn" if in_combat else "Turns"
+	turns_btn.tooltip_text = "End turn (P)" if in_combat else "Turn-based mode"
+	turns_btn.accessibility_name = turns_btn.tooltip_text
 	_rebuild_initiative_bar(state, in_combat)
 	_rebuild_roster(state, is_camp)
 	_rebuild_hero_dock(state)
@@ -2535,6 +2553,18 @@ func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] ATLAS Shown=%s Places=%d Rumored=%d" % [not atlases.is_empty(), (atlases[0] as AtlasView).places.size() if not atlases.is_empty() else 0, rumored])
 	await _capture_shot("autotest_09_atlas.png")
 	modals_overlay.close()
+	await get_tree().create_timer(0.4).timeout
+	await _capture_shot("autotest_10_icon_bar.png")
+	modals_overlay.current_settings_tab = "access"
+	modals_overlay.open_mode("settings")
+	GameBridge.ui_scale = 1.15
+	GameBridge.accessibility_changed.emit()
+	await get_tree().create_timer(0.6).timeout
+	print("[IWAutoTest] ACCESS Scale=%.2f NavIcons=%s" % [get_tree().root.content_scale_factor, sheet_btn.icon != null and sheet_btn.text.is_empty()])
+	await _capture_shot("autotest_10b_accessibility.png")
+	GameBridge.ui_scale = 1.0
+	GameBridge.accessibility_changed.emit()
+	modals_overlay.close()
 	if not _test_autosave_rotation():
 		push_error("Autosave rotation failed")
 		get_tree().quit(1)
@@ -2750,4 +2780,29 @@ func _test_autosave_rotation() -> bool:
 			bf.close()
 	print("[IWAutoTest] AUTOSAVE_ROTATION Kept=%s Listed=%d" % [kept, listed])
 	return kept and listed >= 1
+
+
+## Turns the top bar's text buttons into icon buttons, BG3 style, with the name and hotkey on hover.
+func _iconify_nav() -> void:
+	for spec: Array in [
+		[sheet_btn, "sheet", "Character sheet (C)"], [bag_btn, "bag", "Inventory (I)"],
+		[quests_btn, "journal", "Journal (J)"], [map_btn, "map", "World atlas (M)"],
+		[roster_btn, "roster", "Party roster"], [camp_btn, "camp", "Go to camp"],
+		[saves_btn, "saves", "Save and load"], [turns_btn, "turns", "Turn-based mode"],
+		[settings_btn, "settings", "Settings"], [menu_btn, "menu", "Main menu"],
+	]:
+		var b: Button = spec[0]
+		b.text = ""
+		b.icon = UIStyle.svg_icon(NAV_ART[spec[1]], "#ead39a", 1.15)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.tooltip_text = spec[2]
+		b.accessibility_name = spec[2]
+		b.custom_minimum_size = Vector2(42, 36)
+
+
+## Interface size, subtitle size and the like, from Settings > Accessibility.
+func _apply_accessibility() -> void:
+	get_tree().root.content_scale_factor = GameBridge.ui_scale
+	if dialogue_stage:
+		dialogue_stage.apply_text_scale(GameBridge.subtitle_scale)
 

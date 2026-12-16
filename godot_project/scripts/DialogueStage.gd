@@ -236,6 +236,8 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	var start_ratio := clampf(streamed_chars / maxf(1.0, float(chars)), 0.0, 1.0)
 	body_lbl.visible_ratio = start_ratio
 	var dur := clampf((chars - streamed_chars) / READ_CHARS_PER_SEC, 0.2 if start_ratio > 0.0 else 0.4, 5.0)
+	if GameBridge.instant_text:
+		dur = 0.05
 	var serial := _serial
 	_reveal_tw = create_tween()
 	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
@@ -459,3 +461,13 @@ static func _md_to_bbcode(t: String) -> String:
 	ital.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
 	s = ital.sub(s, "[i]$1[/i]", true)
 	return s.replace("\n\n\n", "\n\n").strip_edges()
+
+
+## Subtitle size from Settings > Accessibility (1.0 is the normal 16 px body).
+func apply_text_scale(k: float) -> void:
+	var body_px := roundi(16.0 * k)
+	for key: String in ["normal_font_size", "bold_font_size", "italics_font_size"]:
+		body_lbl.add_theme_font_size_override(key, body_px)
+	speaker_lbl.add_theme_font_size_override("font_size", roundi(15.0 * k))
+	_layout.call_deferred()
+
