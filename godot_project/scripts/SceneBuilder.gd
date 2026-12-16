@@ -10,6 +10,20 @@ signal focus_requested(world_pos: Vector3)
 var unit_scene_container: Node3D
 var vision_container: Node3D
 var prop_marker_container: Node3D
+## Shadow over cells outside the light (shared/light.ts), and the torch that moves with its bearer.
+var darkness_decal: Decal
+var _darkness_sig := 0
+var _dark_cells := PackedFloat32Array()
+var _dark_w := 0
+var _dark_d := 0
+var _dark_img: Image
+var _dark_tex: ImageTexture
+var _last_torch_px := Vector2(-999, -999)
+const TORCH_BRIGHT := 3.0
+const TORCH_DIM := 5.0
+const DARK_ALPHA := 0.62
+const DIM_ALPHA := 0.24
+const DIM_CONE_SCALE := 0.65
 ## Obstacles as of the last static rebuild, to spot props that were just destroyed.
 var last_obstacles: Array = []
 ## Cells that block line of sight (mirrors SIGHT_BLOCKERS in shared/grid.ts).
@@ -243,6 +257,7 @@ func _cache_prop_kits() -> void:
 
 func _process(_delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
+	_update_torch_shadow()
 	if is_instance_valid(prop_marker_container):
 		var show := aiming_single_target()
 		if prop_marker_container.visible != show:
@@ -371,6 +386,7 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 		_rebuild_static_world(scene)
 
 	_rebuild_surfaces(scene)
+	_rebuild_darkness(scene)
 	_sync_entities(state, walked_paths if not changed_scene else {}, active_id)
 
 	if changed_scene:
@@ -987,7 +1003,7 @@ func _update_vision_cones(state: Dictionary) -> void:
 		var cx := (int(en.get("x", 0)) + 0.5) * tile_size
 		var cz := (int(en.get("z", 0)) + 0.5) * tile_size
 		var y := ground_y(int(en.get("x", 0)), int(en.get("z", 0))) + 0.06
-		var mesh := _vision_mesh(float(en["facing"]), Vector2(int(en.get("x", 0)) + 0.5, int(en.get("z", 0)) + 0.5))
+		var mesh := _vision_mesh(float(en["facing"]), Vector2(int(en.get("x", 0)) + 0.5, int(en.get("z", 0)) + 0.5), bool(en.get("darkvision", false)))
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.position = Vector3(cx, y, cz)
@@ -996,7 +1012,7 @@ func _update_vision_cones(state: Dictionary) -> void:
 
 
 ## How far sight reaches from `origin` (in cells) along `deg` before a blocking cell, up to `max_cells`.
-func _sight_reach(origin: Vector2, deg: float, max_cells: float) -> float:
+func _sight_reach(origin: Vector2, deg: float, max_cells: float, darkvision: bool = true) -> float:
 	var r := deg_to_rad(deg)
 	var step := Vector2(sin(r), -cos(r)) * 0.2
 	var p := origin
@@ -1008,7 +1024,110 @@ func _sight_reach(origin: Vector2, deg: float, max_cells: float) -> float:
 		var cell := Vector2i(floori(p.x), floori(p.y))
 		if cell != start_cell and sight_cells.has(cell):
 			return maxf(0.0, travelled - 0.2)
+		if travelled > VISION_NEAR_HIDDEN:
+			# Sight fades out in darkness: nothing past a dark cell, and dim light shortens the reach.
+			var seen := mini(2, light_at(cell.x, cell.y) + (1 if darkvision else 0))
+			if seen == 0 or (seen == 1 and travelled > max_cells * DIM_CONE_SCALE):
+				return maxf(0.0, travelled - 0.2)
 	return max_cells
+
+
+## Light at a cell (0 dark, 1 dim, 2 bright): the scene's light map plus the party's torch.
+func light_at(cx: int, cz: int) -> int:
+	var scene: Dictionary = GameBridge.game_state.get("scene", {})
+	var lm := str(scene.get("lightMap", ""))
+	if lm.is_empty():
+		return 2
+	var w := int(scene.get("width", 0))
+	var i := cz * w + cx
+	var v := int(lm[i]) if cx >= 0 and cz >= 0 and cx < w and i < lm.length() else 2
+	var torch: Variant = scene.get("torch")
+	if typeof(torch) == TYPE_DICTIONARY:
+		var dist := Vector2(cx - int(torch.x), cz - int(torch.z)).length()
+		v = maxi(v, 2 if dist <= TORCH_BRIGHT else (1 if dist <= TORCH_DIM else 0))
+	return v
+
+
+## Shadow on the ground where the light map says dim or dark: a decal over the whole board, so it
+## follows stairs and floors, with a soft circle cut out around the torchbearer as they walk.
+const DARK_PX := 3  # texture pixels per cell
+
+func _rebuild_darkness(scene: Dictionary) -> void:
+	var lm := str(scene.get("lightMap", ""))
+	var sig := hash([lm, scene.get("id"), scene.get("width"), scene.get("depth")])
+	if sig == _darkness_sig and (lm.is_empty() or is_instance_valid(darkness_decal)):
+		return
+	_darkness_sig = sig
+	if is_instance_valid(darkness_decal):
+		darkness_decal.queue_free()
+	darkness_decal = null
+	_dark_cells = PackedFloat32Array()
+	var w := int(scene.get("width", 0))
+	var d := int(scene.get("depth", 0))
+	if lm.is_empty() or w <= 0 or d <= 0 or lm.length() < w * d:
+		return
+	_dark_w = w
+	_dark_d = d
+	_dark_cells.resize(w * d)
+	for i in w * d:
+		var v := int(lm[i])
+		_dark_cells[i] = DARK_ALPHA if v == 0 else (DIM_ALPHA if v == 1 else 0.0)
+	var top := 0.0
+	for h in terrain_heights:
+		top = maxf(top, float(h) * 0.45)
+	darkness_decal = Decal.new()
+	darkness_decal.name = "Darkness"
+	darkness_decal.size = Vector3(w * tile_size, top + 8.0, d * tile_size)
+	darkness_decal.position = Vector3(w * tile_size * 0.5, top * 0.5 + 1.0, d * tile_size * 0.5)
+	darkness_decal.normal_fade = 0.55
+	darkness_decal.upper_fade = 0.0
+	darkness_decal.lower_fade = 0.0
+	darkness_decal.albedo_mix = 1.0
+	_dark_img = Image.create(w * DARK_PX, d * DARK_PX, false, Image.FORMAT_RGBA8)
+	_dark_tex = null
+	_last_torch_px = Vector2(-999, -999)
+	add_child(darkness_decal)
+	_update_torch_shadow(true)
+
+
+func _update_torch_shadow(force: bool = false) -> void:
+	if not is_instance_valid(darkness_decal) or _dark_img == null:
+		return
+	var torch: Variant = GameBridge.game_state.get("scene", {}).get("torch")
+	var tpos := Vector2(-999, -999)
+	if typeof(torch) == TYPE_DICTIONARY:
+		var bearer := str(torch.get("bearerId", ""))
+		tpos = Vector2(int(torch.x) + 0.5, int(torch.z) + 0.5)
+		if units_by_id.has(bearer) and is_instance_valid(units_by_id[bearer]):
+			var gp := (units_by_id[bearer] as Node3D).global_position
+			tpos = Vector2(gp.x, gp.z) / tile_size
+	if not force and tpos.distance_to(_last_torch_px) < 0.2:
+		return
+	_last_torch_px = tpos
+	var pw := _dark_w * DARK_PX
+	var ph := _dark_d * DARK_PX
+	var data := PackedByteArray()
+	data.resize(pw * ph * 4)
+	for py in ph:
+		var cz := py / DARK_PX
+		var wz := (py + 0.5) / DARK_PX
+		for px in pw:
+			var cx := px / DARK_PX
+			var a := _dark_cells[cz * _dark_w + cx]
+			if a > 0.0 and tpos.x > -100.0:
+				var dist := Vector2((px + 0.5) / DARK_PX, wz).distance_to(tpos)
+				var t := clampf((dist - TORCH_BRIGHT * 0.85) / (TORCH_BRIGHT * 0.35), 0.0, 1.0)
+				var lit := DIM_ALPHA * t
+				var u := clampf((dist - TORCH_DIM * 0.9) / (TORCH_DIM * 0.25), 0.0, 1.0)
+				a = minf(a, lerpf(lit, a, u))
+			var o := (py * pw + px) * 4
+			data[o + 3] = int(a * 255.0)
+	_dark_img.set_data(pw, ph, false, Image.FORMAT_RGBA8, data)
+	if _dark_tex == null:
+		_dark_tex = ImageTexture.create_from_image(_dark_img)
+		darkness_decal.texture_albedo = _dark_tex
+	else:
+		_dark_tex.update(_dark_img)
 
 
 ## True while the player is choosing a target for a single-target attack, when props can be struck.
@@ -1064,7 +1183,7 @@ func _play_prop_breaks(before: Array, after: Variant) -> void:
 		camera_shake_requested.emit(biggest)
 
 
-func _vision_mesh(facing_deg: float, origin: Vector2) -> ArrayMesh:
+func _vision_mesh(facing_deg: float, origin: Vector2, darkvision: bool = true) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cone_col := Color(1.0, 0.36, 0.22, 0.24)
@@ -1078,8 +1197,8 @@ func _vision_mesh(facing_deg: float, origin: Vector2) -> ArrayMesh:
 	for i in steps:
 		var a0: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * i / steps
 		var a1: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * (i + 1) / steps
-		var r0 := _sight_reach(origin, a0, VISION_CONE_HIDDEN) * tile_size
-		var r1 := _sight_reach(origin, a1, VISION_CONE_HIDDEN) * tile_size
+		var r0 := _sight_reach(origin, a0, VISION_CONE_HIDDEN, darkvision) * tile_size
+		var r1 := _sight_reach(origin, a1, VISION_CONE_HIDDEN, darkvision) * tile_size
 		st.set_color(cone_col)
 		st.add_vertex(Vector3.ZERO)
 		st.set_color(cone_col.lerp(edge_col, r1 / (VISION_CONE_HIDDEN * tile_size)))

@@ -1238,6 +1238,12 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 		int(ent.get("level", 1)), int(ent.get("hp", 10)),
 		int(ent.get("maxHp", 10)), int(ent.get("defense", 12))
 	]
+	# Where the hero stands in the light matters for sneaking and for being shot at.
+	var lit := scene_builder.light_at(int(ent.get("x", 0)), int(ent.get("z", 0)))
+	if lit == 0:
+		hero_meta_lbl.text += "\nIn darkness"
+	elif lit == 1:
+		hero_meta_lbl.text += "\nDim light"
 	level_up_btn.visible = GameBridge.active_entity_id in GameBridge.level_up_ready_ids
 
 	var combat: Dictionary = state.get("combat", {})
@@ -2481,6 +2487,13 @@ func _run_autotest_sequence() -> void:
 			if is_instance_valid(fu) and fu.has_facing:
 				facing_err = maxf(facing_err, absf(rad_to_deg(angle_difference(fu.rotation.y, fu.facing_yaw))))
 		print("[IWAutoTest] STEALTH Cones=%d FacingErrDeg=%.0f" % [scene_builder.vision_container.get_child_count(), facing_err])
+		var lm := str(GameBridge.game_state.get("scene", {}).get("lightMap", ""))
+		var dark_cells := lm.count("0")
+		var dverts := 0
+		if is_instance_valid(scene_builder.darkness_decal) and scene_builder.darkness_decal.texture_albedo:
+			dverts = scene_builder.darkness_decal.texture_albedo.get_width()
+		print("[IWAutoTest] LIGHT Cells=%d Dark=%d Dim=%d DarknessTexW=%d HeroLight=%d" % [lm.length(), dark_cells, lm.count("1"), dverts,
+			scene_builder.light_at(int(sneak_hero.get("x", 0)), int(sneak_hero.get("z", 0)))])
 		tactical_cam.set_follow_target(cam_follow)
 		sneak_hero["conditions"] = saved_conds
 		scene_builder._update_vision_cones(GameBridge.game_state)

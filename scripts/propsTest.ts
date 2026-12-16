@@ -21,7 +21,8 @@ function setup(propType: string) {
   }
   state.scene.obstacles.push({ type: propType, x: 5, z: 6 })
   state.activeEntityId = heroId
-  const ab = (hero.abilities || []).find((a: any) => a.kind === 'attack' && (a.range || 1) <= 1) || hero.abilities[0]
+  hero.abilities = ['cleaving_strike', ...(hero.abilities || []).filter((a: string) => a !== 'cleaving_strike')]
+  const ab = { id: 'cleaving_strike' }
   return { state, heroId, ab }
 }
 
@@ -43,7 +44,7 @@ test('striking a powder barrel blows it up and hurts whoever stands next to it',
   const { state, heroId, ab } = setup('explosive_barrel')
   const hpBefore = state.entities[heroId].hp
   const out: any = executeGameAction({ action: 'ability', actorId: heroId, abilityId: ab.id, targetX: 5, targetZ: 6, state } as any)
-  assert.ok(!out.state.scene.obstacles.some((o: any) => o.type === 'explosive_barrel'), 'barrel is gone')
+  assert.ok(!out.state.scene.obstacles.some((o: any) => o.type === 'explosive_barrel' && o.x === 5 && o.z === 6), 'barrel is gone')
   assert.ok(out.state.entities[heroId].hp < hpBefore, 'the blast hurts the striker standing beside it')
   assert.ok(out.state.scene.surfaces.some((s: any) => s.type === 'fire'), 'fire is left behind')
 })

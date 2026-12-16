@@ -1,4 +1,5 @@
 import { annotateGear } from '../shared/equipment.js'
+import { baseLight, BRIGHT, computeLightMap, DARK, lightAt, torchbearerOf } from '../shared/light.js'
 import { advanceSentries, ensureFacings, inVision } from '../shared/stealth.js'
 import { buyFromMerchant, ensureShopStock, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
 import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
@@ -1224,13 +1225,16 @@ function moveActorWithPath(
 
     const enemies = hostiles(state)
     const isHidden = hasCondition(actor, 'hidden')
+    const lights = computeLightMap(state)
+    const carriesTorch = baseLight(state.scene) === DARK && torchbearerOf(state)?.id === actor.id
     let spottedStep = -1
     let spotterEnemy: Entity | null = null
     for (let i = 0; i < path.length; i++) {
       const pt = path[i]
       for (const en of enemies) {
         if (en.hp <= 0) continue
-        if (inVision(en, pt, isHidden) && lineOfSight(grid, { x: en.x, z: en.z }, pt)) {
+        const lightHere = carriesTorch ? BRIGHT : lightAt(lights, state.scene, pt.x, pt.z)
+        if (inVision(en, pt, isHidden, lightHere) && lineOfSight(grid, { x: en.x, z: en.z }, pt)) {
           spottedStep = i
           spotterEnemy = en
           break
@@ -1907,11 +1911,12 @@ export function applyDMResponseToState(
     const livingEnemies = hostiles(state)
     const heroes = party(state)
     const g = buildGrid(state.scene, { entities: Object.values(state.entities) })
+    const lights = computeLightMap(state)
     for (const en of livingEnemies) {
       if (en.hp <= 0) continue
       for (const h of heroes) {
         if (h.hp <= 0) continue
-        if (inVision(en, h, hasCondition(h, 'hidden')) && lineOfSight(g, { x: en.x, z: en.z }, { x: h.x, z: h.z })) {
+        if (inVision(en, h, hasCondition(h, 'hidden'), lightAt(lights, state.scene, h.x, h.z)) && lineOfSight(g, { x: en.x, z: en.z }, { x: h.x, z: h.z })) {
           events.floatingTexts.push({ x: en.x, z: en.z, text: 'ALERT!', color: '#ef4444' })
           pendingStartCombat = { spotterInfo: { enemyName: en.name, heroName: h.name } }
           break

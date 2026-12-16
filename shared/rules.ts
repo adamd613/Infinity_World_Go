@@ -4,6 +4,7 @@
  * Core roll:  d20 + attribute modifier + proficiency  ≥  target Defense / Difficulty
  * Attributes: Might, Agility, Resilience, Intellect, Awareness, Presence
  */
+import { DARK, sceneLightAt, seenLight } from './light.js'
 import type {
   Ability,
   Appearance,
@@ -2480,6 +2481,12 @@ export function checkAttackTerrain(
   } else if (fog === 'misty' && dist > 7) {
     obscured = true
     obscuredReason = 'Obscured by Distance & Mist'
+  }
+
+  // Darkness: a target standing in a cell the attacker can't see into is heavily obscured.
+  if (!obscured && scene.lightMap && seenLight(attacker, sceneLightAt(scene, target.x, target.z)) === DARK) {
+    obscured = true
+    obscuredReason = 'Target in darkness'
   }
 
   // Check Steam Cloud surfaces on target tile or along the line of fire

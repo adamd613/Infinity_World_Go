@@ -250,6 +250,8 @@ export interface Entity {
   name: string
   /** Where an enemy is looking, in degrees (0 = north/-z, 90 = east/+x). See shared/stealth.ts. */
   facing?: number
+  /** Sees in the dark (see shared/light.ts). */
+  darkvision?: boolean
   faction: Faction
   archetype?: ArchetypeId
   template?: EnemyTemplateId
@@ -1295,6 +1297,10 @@ export interface SceneBlueprint {
   /** Floor base colour (hex). */
   floorColor: string
   ambient: SceneAmbient
+  /** Light per cell, one digit each (0 dark, 1 dim, 2 bright), row by row; absent where all is bright. */
+  lightMap?: string
+  /** Where the party's torch is in dark places. */
+  torch?: { x: number; z: number; bearerId: string }
   obstacles: Obstacle[]
   interactables: Interactable[]
   lights: SceneLight[]
