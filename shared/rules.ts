@@ -2299,6 +2299,9 @@ export function validateTileMovementDestination(
   }
   if (scene) {
     const grid = buildGrid(scene, { entities, ignore: [actor.id] })
+    if (ab.id === 'jump' && inBounds(grid, dest.x, dest.z) && !lineOfSight(grid, actor, dest)) {
+      return { ok: false, reason: 'obstructed', message: 'A barrier blocks your jump.' }
+    }
     if (!isWalkable(grid, dest.x, dest.z)) {
       return {
         ok: false,

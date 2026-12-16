@@ -1689,7 +1689,7 @@ export type Effect =
   | { type: 'reaction_spent'; targetId: string }
   | { type: 'new_scene'; scene: SceneBlueprint }
 
-export type AIProviderId = 'gemini' | 'openai'
+export type AIProviderId = 'gemini' | 'openai' | 'claude'
 
 export interface DMRequest {
   kind: 'action' | 'interact' | 'travel' | 'narrate' | 'start'

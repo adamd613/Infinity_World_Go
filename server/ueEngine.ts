@@ -1,3 +1,4 @@
+import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
   Attribute,
@@ -177,7 +178,7 @@ export interface UEEngineResponse {
   rolls: RollRecord[]
   floatingTexts: UEFloatingTextEvent[]
   actionAnims: UEActionAnimEvent[]
-  walkedPaths?: Record<string, GridPoint[]>
+  walkedPaths?: Record<string, (GridPoint & { jump?: boolean })[]>
   sfxCues: string[]
   selectedEntityId?: string
   combatAlert?: string
@@ -196,7 +197,7 @@ interface EventSink {
   rolls: RollRecord[]
   floatingTexts: UEFloatingTextEvent[]
   actionAnims: UEActionAnimEvent[]
-  walkedPaths: Record<string, GridPoint[]>
+  walkedPaths: Record<string, (GridPoint & { jump?: boolean })[]>
   sfxCues: string[]
   selectedEntityId?: string
   combatAlert?: string
@@ -1412,6 +1413,9 @@ function executeAbilityAction(
       pushSystemLog(state, events, destCheck.message || `Destination (${targetX}, ${targetZ}) is invalid for ${ab.name}.`)
       return
     }
+    if (ab.id === 'jump') {
+      events.walkedPaths[actor.id] = [{ x: actor.x, z: actor.z }, { ...dest, jump: true }]
+    }
     actor.x = dest.x
     actor.z = dest.z
     if (ab.applies) applyEffect(state, { type: 'condition', targetId: actor.id, condition: { ...ab.applies } })
@@ -1425,20 +1429,25 @@ function executeAbilityAction(
       if (ab.id === 'jump') res.movementLeft = Math.max(0, res.movementLeft - 2)
       syncTopLevelCombatResources(state, actor.id)
     }
-    events.actionAnims.push({ entityId: actor.id, actionType: 'cast', targetX: dest.x, targetZ: dest.z })
+    if (ab.id !== 'jump') events.actionAnims.push({ entityId: actor.id, actionType: 'cast', targetX: dest.x, targetZ: dest.z })
     events.floatingTexts.push({ x: dest.x, z: dest.z, text: ab.name.toUpperCase(), color: '#38bdf8' })
     pushCombatLog(state, events, `${actor.name} uses ${ab.name} to reach (${dest.x}, ${dest.z})!`)
     processPuzzleStepTriggers(state, actor, dest, events)
-    addSfx(events, 'SFX_SpellCast')
+    addSfx(events, ab.id === 'jump' ? 'SFX_Footstep' : 'SFX_SpellCast')
     return
   }
 
   // Resolve target entity
   let target: Entity | undefined = targetId ? state.entities[targetId] : undefined
-  if (!target && (ab.target === 'self' || ab.kind === 'heal' || ab.kind === 'buff')) {
+  const aimingAtGround = targetX !== undefined && targetZ !== undefined
+  if (aimingAtGround && !target && (!ab.radius || ab.radius <= 0)) {
+    pushSystemLog(state, events, 'Choose a character for ' + ab.name + '.')
+    return
+  }
+  if (!aimingAtGround && !target && (ab.target === 'self' || ab.kind === 'heal' || ab.kind === 'buff')) {
     target = actor
   }
-  if (!target && (ab.target === 'enemy' || ab.kind === 'attack')) {
+  if (!aimingAtGround && !target && (ab.target === 'enemy' || ab.kind === 'attack')) {
     const foes = hostiles(state).filter((e) => e.hp > 0)
     foes.sort((a, b) => chebyshev(a, actor) - chebyshev(b, actor))
     target = foes[0]
@@ -1604,6 +1613,32 @@ export function extractChoicesFromNarration(narration?: string): string[] {
   return out
 }
 
+function addBanter(state: GameState, events: EventSink, trigger: BanterTrigger) {
+  const comment = pickCompanionBanter(state, trigger)
+  if (!comment) return
+  const line = comment.speakerName + ' — ' + comment.line
+  if (!state.log.slice(-12).some(entry => entry.text === line)) pushSystemLog(state, events, line)
+}
+
+function rememberAction(state: GameState, message?: string, actorId?: string) {
+  if (!message?.trim()) return
+  lockSceneLogChoices(state, state.scene?.id)
+  state.log.push(makeLog('player', message.trim(), {
+    speaker: state.entities[actorId || state.leaderId]?.name, ...sceneLogMeta(state),
+  }))
+}
+
+export function spendNarrativeAction(state: GameState, actorId?: string): boolean {
+  if (!state.combat.active) return true
+  const actor = currentActor(state, actorId)
+  if (!actor || actor.hp <= 0 || actor.faction !== 'party' || (actorId && actorId !== actor.id)) return false
+  const resources = ensureCombatantResource(state, actor)
+  if (resources.turnEnded || (!resources.actionAvailable && !resources.extraActionAvailable)) return false
+  consumeCombatResource(resources, 'action')
+  syncTopLevelCombatResources(state, actor.id)
+  return true
+}
+
 export function applyDMResponseToState(
   rawState: GameState | undefined,
   dmResp: DMResponse,
@@ -1612,6 +1647,7 @@ export function applyDMResponseToState(
 ): UEEngineResponse {
   const state = clone(rawState && rawState.scene ? rawState : createStarterGameState())
   const events = extraEvents || makeEventSink()
+  if (reqMeta.kind === 'action') rememberAction(state, reqMeta.message, reqMeta.actorId)
 
   if (dmResp.rolls && dmResp.rolls.length > 0) {
     for (const r of dmResp.rolls) {
@@ -1678,6 +1714,12 @@ export function applyDMResponseToState(
       }
       return
     }
+    // grantPartyXp updates the roster as well as generating feedback.
+    if (fx.type === 'award_xp') {
+      const amount = Math.round(Number(fx.amount))
+      if (Number.isFinite(amount) && amount > 0) grantPartyXp(state, amount, 'Dungeon Master Reward', events)
+      return
+    }
     const prevIds = fx.type === 'spawn_npc' || fx.type === 'spawn_enemy' ? new Set(Object.keys(state.entities)) : null
     const fxLines = applyEffect(state, fx)
     if (fx.type === 'spawn_npc' || fx.type === 'spawn_enemy') {
@@ -1699,8 +1741,6 @@ export function applyDMResponseToState(
         addSfx(events, 'SFX_HealChime')
       }
       for (const l of fxLines) pushSystemLog(state, events, l)
-    } else if (fx.type === 'award_xp') {
-      grantPartyXp(state, Number(fx.amount) || 0, 'Dungeon Master Reward', events)
     } else if (fx.type === 'give_gold') {
       const leader = state.entities[state.leaderId]
       if (leader) events.floatingTexts.push({ x: leader.x, z: leader.z, text: `+${fx.amount} gp`, color: '#fbbf24' })
@@ -1779,6 +1819,7 @@ export function applyDMResponseToState(
     })
   }
 
+  if (state.scene?.id !== rawState?.scene?.id && !state.combat.active) addBanter(state, events, 'scene_enter')
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 
   return {
@@ -1822,6 +1863,7 @@ export interface UEActionPayload {
   slot?: string
   memberId?: string
   campId?: string
+  sceneId?: string
   exitId?: string
   label?: string
   leadsTo?: string
@@ -1863,7 +1905,9 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
   let fleeAssessment: UEFleeAssessmentPayload | undefined
   let levelUpOptions: UELevelUpOptionsPayload | undefined
 
-  if (action === 'move') {
+  if (action === 'skill_check' && !spendNarrativeAction(state, payload.actorId)) {
+    pushSystemLog(state, events, 'Select a conscious hero with an available action this turn.')
+  } else if (action === 'move') {
     const actor = currentActor(state, payload.actorId)
     if (!actor || actor.faction !== 'party' || actor.hp <= 0) {
       pushSystemLog(state, events, 'No conscious party champion selected to move.')
@@ -1968,6 +2012,19 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
     if (state.scene?.isCamp) {
       narration = returnPartyFromCamp(state, events)
     }
+  } else if (action === 'return_to_zone') {
+    const target = payload.sceneId ? state.scenes?.[payload.sceneId] : undefined
+    if (state.combat.active || state.scene?.isCamp) {
+      pushSystemLog(state, events, 'Finish combat or leave camp before travelling.')
+    } else if (!target || target.id !== payload.sceneId || target.isCamp || target.id === state.scene?.id ||
+      !state.visited.some(name => name.trim().toLowerCase() === target.name.trim().toLowerCase())) {
+      pushSystemLog(state, events, 'Choose a previously explored destination.')
+    } else {
+      enterScene(state, target)
+      addSfx(events, 'SFX_SpellCast')
+      narration = buildZoneArrivalMessage(state, target, { mode: 'travel' })
+      state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
+    }
   } else if (action === 'travel_exit') {
     const actor = currentActor(state, payload.actorId) || state.entities[state.leaderId]
     const exits = state.scene?.exits || []
@@ -1982,7 +2039,15 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
     const exitLabel = matchedExit?.label || payload.label || 'Passage'
     const leadsToRaw = (matchedExit?.leadsTo || payload.leadsTo || '').trim()
 
-    if (state.scene?.isCamp || isPlaceholderSceneName(leadsToRaw)) {
+    if (!matchedExit || !actor || actor.hp <= 0 || actor.faction !== 'party') {
+      pushSystemLog(state, events, 'Select a conscious hero and a valid exit.')
+    } else if (state.combat.active) {
+      pushSystemLog(state, events, 'Finish combat or flee before using an exit.')
+    } else if (matchedExit.locked) {
+      pushSystemLog(state, events, matchedExit.lockReason || 'The passage is sealed.')
+    } else if (Math.max(Math.abs(actor.x - matchedExit.x), Math.abs(actor.z - matchedExit.z)) > 1) {
+      pushSystemLog(state, events, 'Move next to the exit before travelling.')
+    } else if (state.scene?.isCamp || isPlaceholderSceneName(leadsToRaw)) {
       if (state.scene?.isCamp) {
         narration = returnPartyFromCamp(state, events)
       } else {
@@ -1994,13 +2059,6 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
           state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
         }
       }
-    } else if (matchedExit?.locked) {
-      addSfx(events, 'SFX_DiceFail')
-      pushSystemLog(
-        state,
-        events,
-        `${actor?.name || 'The party'} tries '${exitLabel}', but the passage is sealed! Unlock or force it first.`
-      )
     } else {
       const normLeadsTo = leadsToRaw.toLowerCase()
       const retained = leadsToRaw
@@ -2109,6 +2167,10 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
         critical: crit,
       }
       events.rolls.push(rerolled)
+      needsDmFollowUp = true
+      dmFollowUpPrompt = [actor.name, 'spent Heroic Inspiration. Use this final result for', label,
+        'instead of the previous roll:', total, 'vs DC', dc, success ? 'SUCCESS.' : 'FAILURE.',
+        'Narrate the outcome once.'].join(' ')
       const modStr = mod >= 0 ? `+ ${mod}` : `- ${Math.abs(mod)}`
       const msg = `${actor.name} spent Heroic Inspiration (${d1}, ${d2} -> kept ${bestDie}) ${modStr} = ${total}${dc > 0 ? ` vs DC ${dc}` : ''} (${success ? 'Success' : 'Failure'})`
       state.log.push(makeLog('roll', msg, { speaker: actor.name, roll: rerolled, ...sceneLogMeta(state) }))
@@ -2223,8 +2285,9 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
       const attr: Attribute = skillMap[key] || 'awareness'
       const lastDm = [...state.log].reverse().find((l) => l.kind === 'dm')?.text || ''
       const dcMatch = lastDm.match(/\bDC\s*(\d{1,2})\b/i)
-      const dc = dcMatch ? parseInt(dcMatch[1], 10) : 12
-      const label = `${(payload.skill || attr).replace(/_/g, ' ')} Check`
+      const dc = payload.rollDc ?? (dcMatch ? parseInt(dcMatch[1], 10) : 12)
+      const label = payload.rollLabel || `${(payload.skill || attr).replace(/_/g, ' ')} Check`
+      rememberAction(state, payload.actionTemplate, actor.id)
       const roll = rollCheck(actor, attr, dc, label)
       events.rolls.push(roll)
       const modStr = roll.modifier >= 0 ? `+ ${roll.modifier}` : `- ${Math.abs(roll.modifier)}`
@@ -2395,6 +2458,16 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
     }
   }
 
+  if (action === 'short_rest' || action === 'long_rest') {
+    if (!state.combat.active) addBanter(state, events, 'rest')
+  } else if (payload.state?.combat.active && !state.combat.active && action !== 'flee' &&
+    !hostiles(state).some(enemy => enemy.hp > 0) && party(state).some(hero => hero.hp > 0)) {
+    addBanter(state, events, 'combat_victory')
+    needsDmFollowUp = true
+    dmFollowUpPrompt = 'Describe the aftermath using actual rewards and surviving characters. Do not distribute rewards again. Offer meaningful next steps.'
+  } else if (payload.state && state.scene?.id !== payload.state.scene?.id && !state.combat.active) {
+    addBanter(state, events, 'scene_enter')
+  }
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)

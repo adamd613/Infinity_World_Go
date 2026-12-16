@@ -1,4 +1,4 @@
-import OpenAI from 'openai'
+import OpenAI, { type ClientOptions } from 'openai'
 import type { DMRequest, DMResponse, Effect, RollRecord, GameState, Entity } from '../../shared/types.js'
 import { DM_SYSTEM_PROMPT, buildStateContext } from './prompts.js'
 import {
@@ -10,14 +10,6 @@ import {
   reconcileCombatEffects,
 } from '../../shared/aiGeminiShared.js'
 import { createStarterGameState } from '../../shared/state.js'
-
-function getOpenAIClient(): OpenAI {
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) {
-    throw new Error('OPENAI_API_KEY is not set')
-  }
-  return new OpenAI({ apiKey })
-}
 
 export function isOpenAIAvailable(): boolean {
   return !!process.env.OPENAI_API_KEY
@@ -43,8 +35,8 @@ export async function askOpenAIDM(
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY is not set')
   }
-  const client = new OpenAI({ apiKey })
-  const model = options?.model || process.env.OPENAI_MODEL || 'gpt-4o-mini'
+  const client = new OpenAI({ apiKey, fetch: globalThis.fetch as ClientOptions["fetch"], timeout: 40000, maxRetries: 0 })
+  const model = options?.model || process.env.OPENAI_MODEL || 'gpt-5-mini'
   if (!req.state) {
     req.state = createStarterGameState()
   }
@@ -55,15 +47,16 @@ export async function askOpenAIDM(
     { role: 'user', content: buildDMUserPrompt(req) },
   ]
 
-  const isReasoningOrNewer = model.startsWith('o1') || model.startsWith('o3') || model.startsWith('gpt-5')
-  const primaryMaxTokens = Math.max(options?.maxTokens || 1200, 1200)
-  const followUpMaxTokens = Math.max(options?.maxTokens || 700, 700)
+  const isReasoningOrNewer = model.startsWith('o1') || model.startsWith('o3') || /^gpt-[56]/.test(model)
+  const primaryMaxTokens = Math.max(options?.maxTokens || 4096, 4096)
+  const followUpMaxTokens = Math.max(options?.maxTokens || 3072, 3072)
   const completionParams: any = {
     model,
     messages,
     tools: OPENAI_TOOLS,
   }
   if (isReasoningOrNewer) {
+    completionParams.reasoning_effort = "low"
     completionParams.max_completion_tokens = primaryMaxTokens
   } else {
     completionParams.max_tokens = primaryMaxTokens
@@ -119,7 +112,7 @@ export async function askOpenAIDM(
         ...choice.message.tool_calls.map((tc: any) => ({
           role: 'tool' as const,
           tool_call_id: tc.id,
-          content: JSON.stringify({ result: 'Action completed successfully.' }),
+          content: JSON.stringify({ rolls, effects: effects.map(e => e.type) }),
         })),
       ]
       const secondParams: any = {
@@ -158,7 +151,7 @@ export async function askOpenAIDM(
       rolls.push(...extra.rolls)
       if (extra.extraNarration) narration += extra.extraNarration
     } catch (fErr: any) {
-      console.warn('[OpenAI DM] Follow-up tool response narration generation failed:', fErr.message)
+      console.warn('Infinity World request failed or was interrupted.')
     }
   }
 

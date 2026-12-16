@@ -290,7 +290,7 @@ export async function synthesizeFreeNarration(opts: SynthesizeOptions): Promise<
       if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.toLowerCase().includes('quota')) {
         geminiTtsCooldownUntil = Date.now() + 30 * 60 * 1000
       }
-      console.warn('[TTS] Gemini free-tier TTS unavailable, falling back to local Kokoro:', msg)
+      console.warn('Infinity World request failed or was interrupted.')
     }
   }
 

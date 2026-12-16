@@ -1,3 +1,4 @@
+import { askClaudeDM } from './claude.js'
 import type { AIProviderId, DMRequest, DMResponse } from '../../shared/types.js'
 import { askGeminiDM, isGeminiAvailable } from './gemini.js'
 import { askOpenAIDM, isOpenAIAvailable } from './openai.js'
@@ -6,6 +7,7 @@ export function getAvailableProviders(): Record<AIProviderId, boolean> {
   return {
     gemini: isGeminiAvailable(),
     openai: isOpenAIAvailable(),
+    claude: !!process.env.ANTHROPIC_API_KEY,
   }
 }
 
@@ -15,6 +17,7 @@ export function getDefaultProvider(): AIProviderId {
   if (available[preferred]) return preferred
   if (available.gemini) return 'gemini'
   if (available.openai) return 'openai'
+  if (available.claude) return 'claude'
   return 'gemini'
 }
 
@@ -23,6 +26,7 @@ export async function askDM(
   userKeys?: {
     geminiKey?: string
     openaiKey?: string
+    claudeKey?: string
     provider?: AIProviderId
     geminiModel?: string
     openaiModel?: string
@@ -30,97 +34,31 @@ export async function askDM(
     temperature?: number
   }
 ): Promise<DMResponse> {
-  const geminiKey = userKeys?.geminiKey || process.env.GEMINI_API_KEY
-  const openaiKey = userKeys?.openaiKey || process.env.OPENAI_API_KEY
-
-  const geminiAvailable = !!geminiKey
-  const openaiAvailable = !!openaiKey
-
-  if (!geminiAvailable && !openaiAvailable) {
-    return {
-      narration: `⚠️ **AI Dungeon Master Key Required**\n\nInfinity World requires an active AI Dungeon Master to narrate the adventure, speak as characters, and adjudicate actions.\n\nPlease open **Settings (⚙️)** in the top right to enter your free Google Gemini API key (or OpenAI API key).`,
-      effects: [],
-      rolls: [],
-      provider: 'gemini',
-      error: 'AI_KEY_REQUIRED',
-    }
+  const keys = {
+    gemini: userKeys?.geminiKey || process.env.GEMINI_API_KEY,
+    openai: userKeys?.openaiKey || process.env.OPENAI_API_KEY,
+    claude: userKeys?.claudeKey || process.env.ANTHROPIC_API_KEY,
   }
-
-  let provider: AIProviderId = userKeys?.provider || req.provider || (geminiAvailable ? 'gemini' : 'openai')
-
-  if (provider === 'gemini' && !geminiAvailable) {
-    provider = 'openai'
-  } else if (provider === 'openai' && !openaiAvailable) {
-    provider = 'gemini'
-  }
-
-  console.log(`[AI Dispatcher] Querying provider: ${provider} (kind: ${req.kind}, UserKeyProvided: ${!!userKeys?.geminiKey || !!userKeys?.openaiKey})`)
-
-  if (provider === 'gemini' && geminiAvailable) {
+  const chosen = userKeys?.provider || req.provider
+  const order: AIProviderId[] = chosen ? [chosen] : [getDefaultProvider(), 'gemini', 'openai', 'claude']
+  let failed = false
+  for (const provider of new Set(order)) {
+    const key = keys[provider]
+    if (!key) continue
     try {
-      return await askGeminiDM(req, geminiKey, {
-        model: userKeys?.geminiModel,
-        maxTokens: userKeys?.maxTokens,
-        temperature: userKeys?.temperature,
-      })
-    } catch (err: any) {
-      console.warn('[Gemini Fail] Checking OpenAI fallback:', err.message)
-      if (openaiAvailable) {
-        try {
-          return await askOpenAIDM(req, openaiKey, {
-            model: userKeys?.openaiModel,
-            maxTokens: userKeys?.maxTokens,
-            temperature: userKeys?.temperature,
-          })
-        } catch (oErr: any) {
-          console.warn('[OpenAI Fallback Fail]:', oErr.message)
-        }
-      }
-      return {
-        narration: `⚠️ **AI Dungeon Master Service Notice**\n\nThe AI DM encountered an issue: ${err.message}\n\nPlease check your Gemini API key in Settings (⚙️) or try again in a moment.`,
-        effects: [],
-        rolls: [],
-        provider: 'gemini',
-        error: err.message,
-      }
+      if (provider === 'claude') return await askClaudeDM(req, key)
+      const opts = {model:provider === 'gemini' ? userKeys?.geminiModel : userKeys?.openaiModel,
+        temperature:userKeys?.temperature, maxTokens:userKeys?.maxTokens}
+      if (provider === 'openai') return await askOpenAIDM(req, key, opts)
+      if (provider === 'gemini') return await askGeminiDM(req, key, opts)
+    } catch {
+      failed = true
     }
   }
-
-  if (provider === 'openai' && openaiAvailable) {
-    try {
-      return await askOpenAIDM(req, openaiKey, {
-        model: userKeys?.openaiModel,
-        maxTokens: userKeys?.maxTokens,
-        temperature: userKeys?.temperature,
-      })
-    } catch (err: any) {
-      console.warn('[OpenAI Fail] Checking Gemini fallback:', err.message)
-      if (geminiAvailable) {
-        try {
-          return await askGeminiDM(req, geminiKey, {
-            model: userKeys?.geminiModel,
-            maxTokens: userKeys?.maxTokens,
-            temperature: userKeys?.temperature,
-          })
-        } catch (gErr: any) {
-          console.warn('[Gemini Fallback Fail]:', gErr.message)
-        }
-      }
-      return {
-        narration: `⚠️ **AI Dungeon Master Service Notice**\n\nThe AI DM encountered an issue: ${err.message}\n\nPlease check your OpenAI API key in Settings (⚙️) or try again in a moment.`,
-        effects: [],
-        rolls: [],
-        provider: 'openai',
-        error: err.message,
-      }
-    }
-  }
-
   return {
-    narration: `⚠️ **AI Dungeon Master Key Required**\n\nPlease enter your Gemini or OpenAI API key in Settings (⚙️).`,
-    effects: [],
-    rolls: [],
-    provider: 'gemini',
-    error: 'AI_KEY_REQUIRED',
+    provider: chosen || getDefaultProvider(), effects: [], rolls: [],
+    error: failed ? 'DM_UNAVAILABLE' : 'AI_KEY_REQUIRED',
+    narration: failed ? 'The selected DM could not respond. Check the API key and provider credits, then retry.'
+      : 'Open Settings and enter an API key for the selected Dungeon Master.',
   }
 }

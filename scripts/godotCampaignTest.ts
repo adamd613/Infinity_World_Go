@@ -1,0 +1,124 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { applyDMResponseToState, executeUEAction } from '../server/ueEngine.js'
+import { createStarterGameState, enterScene } from '../shared/state.js'
+import { defaultSpec, generateScene } from '../shared/sceneBuilder.js'
+import { detectCheckPrompt } from '../server/checks.js'
+
+test('DM remembers the player and grants each reward once', () => {
+  const state = createStarterGameState()
+  const xp = state.entities[state.leaderId].xp || 0
+  const result = applyDMResponseToState(state, {
+    provider: 'gemini', effects: [{type: 'award_xp', amount: 35}],
+    rolls: [], narration: 'The archivist accepts your evidence. +35 XP.'
+  }, {kind: 'action', message: 'I hand over the missing ledger.'})
+  assert.equal(result.state.entities[state.leaderId].xp, xp + 35)
+  assert.equal(result.state.log.filter(e => e.kind === 'player' && e.text.includes('ledger')).length, 1)
+})
+
+test('atlas restores the retained zone and refuses unknown locations', () => {
+  const state = createStarterGameState()
+  const scene = state.scene!
+  scene.description = 'A bell hangs over the shattered gate.'
+  enterScene(state, generateScene(defaultSpec('island','Moon Reef','A salt marsh','medium',1)))
+  const blocked = executeUEAction({state, action:'return_to_zone',sceneId:'unexplored'})
+  assert.equal(blocked.state.scene?.name, 'Moon Reef')
+  const result = executeUEAction({state, action:'return_to_zone',sceneId:scene.id})
+  assert.equal(result.state.scene?.description,scene.description)
+})
+
+test('choice tags preserve skill and DC through adjudication', () => {
+  const request = '[Arcana DC 17] Read the glyph.'
+  const check = detectCheckPrompt(request)!
+  assert.equal(check.attr,'intellect')
+  const result = executeUEAction({action:'skill_check', skill:check.attr, rollDc:check.dc,
+    rollLabel:check.label, actionTemplate:request, state:createStarterGameState()})
+  assert.equal(result.rolls?.[0].dc,17)
+  assert.ok(result.dmFollowUpPrompt?.includes(request))
+})
+
+import { askDM } from '../server/ai/provider.js'
+
+for (const provider of ['claude','openai'] as const) {
+  test(provider + ' uses the selected key and resolves tool outcomes once', async t => {
+    const state = createStarterGameState()
+    let count = 0
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers)
+      const body = JSON.parse(String(init.body))
+      const name = 'award_xp'
+      const input = {amount: 17}
+      const text = 'The archivist has recorded your deed.'
+      count++
+      if (provider === 'claude') {
+        assert.equal(String(url),'https://api.anthropic.com/v1/messages')
+        assert.equal(headers.get('x-api-key'),'claude-test')
+        assert.ok(body.tools.some((tool:any) => tool.name === name))
+        if (count > 1) assert.equal(body.messages[2].content[0].tool_use_id,'call1')
+        return Response.json({content:count === 1 ? [{type:'tool_use', id:'call1', name, input}] : [{type:'text',text}]})
+      }
+      assert.equal(String(url),'https://api.openai.com/v1/chat/completions')
+      assert.equal(headers.get('authorization'),'Bearer openai-test')
+      if (count > 1) assert.equal(body.messages.at(-1).tool_call_id,'call1')
+      const message = count === 1 ? {role:'assistant',content:null,tool_calls:[
+        {id:'call1',type:'function',function:{name,arguments:JSON.stringify(input)}}]} : {role:'assistant',content:text}
+      return Response.json({choices:[{message}]})
+    })
+    const result = await askDM({kind:'action', message:'Deliver the evidence', actorId:state.leaderId,state},
+      {provider, geminiKey:'unused', claudeKey:'claude-test', openaiKey:'openai-test'})
+    assert.equal(count,2)
+    assert.equal(result.provider,provider)
+    assert.match(result.narration,/archivist/)
+    assert.deepEqual(result.effects.filter(e=>e.type==='award_xp'),[{type:'award_xp',amount:17}])
+  })
+}
+
+function movementFixture() {
+  const state = createStarterGameState()
+  const hero = state.entities[state.leaderId]
+  hero.x = 2
+  hero.z = 3
+  state.entities = { [hero.id]: hero }
+  state.combat.active = false
+  Object.assign(state.scene!, {
+    obstacles: [{ type: 'wall', x: 3, z: 2, w: 1, d: 3 }],
+    heights: [], interactables: [], surfaces: [],
+    exits: [{id:'gate', x:6, z:3, label:'Right arch', leadsTo:'Golden Vale'}],
+  })
+  return state
+}
+
+test('Jump is a movement segment, never a projectile, and cannot cross a wall', () => {
+  const state = movementFixture()
+  const jump = (targetX: number, targetZ: number) => executeUEAction({state, action:'ability', abilityId:'jump', actorId:state.leaderId, targetX, targetZ})
+  const blocked = jump(4,3)
+  assert.equal(blocked.state.entities[state.leaderId].x, 2)
+  const ok = jump(2,5)
+  assert.deepEqual(ok.walkedPaths?.[state.leaderId], [{x:2,z:3},{x:2,z:5,jump:true}])
+  assert.equal(ok.actionAnims.length, 0)
+  assert.ok(!ok.sfxCues.includes('SFX_SpellCast'))
+})
+
+test('Walking takes a route around the entire wall without clipping a corner', () => {
+  const state = movementFixture()
+  const move = executeUEAction({state, action:'move', actorId:state.leaderId, targetX:4, targetZ:3})
+  const route = move.walkedPaths![state.leaderId]
+  assert.ok(route.length > 4)
+  assert.deepEqual(route.at(-1), {x:4,z:3})
+  for (const point of route) assert.ok(point.x !== 3 || point.z < 2 || point.z > 4)
+})
+
+test('Exit requires proximity, a valid unlocked gate and no combat', () => {
+  const state = movementFixture()
+  const travel = (exitId = 'gate') => executeUEAction({state, action:'travel_exit', actorId:state.leaderId, exitId})
+  assert.ok(!travel().needsDmFollowUp)
+  state.entities[state.leaderId].x = 5
+  assert.ok(!travel('missing').needsDmFollowUp)
+  state.scene!.exits[0].locked = true
+  assert.ok(!travel().needsDmFollowUp)
+  state.scene!.exits[0].locked = false
+  state.combat.active = true
+  assert.ok(!travel().needsDmFollowUp)
+  state.combat.active = false
+  assert.ok(travel().needsDmFollowUp)
+})

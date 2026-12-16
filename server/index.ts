@@ -1,18 +1,20 @@
+import { claudeJSON } from './ai/claude.js'
 import express from 'express'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import dotenv from 'dotenv'
-import type { GameState, DMRequest, Theme } from '../shared/types.js'
+import { DIFFICULT_TERRAIN, type GameState, type DMRequest, type Theme } from '../shared/types.js'
 import { askDM, getAvailableProviders, getDefaultProvider } from './ai/provider.js'
 import { getGeminiModelCandidates } from './ai/gemini.js'
 import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
 import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
-import { createPartyMember } from '../shared/rules.js'
+import { detectCheckPrompt } from './checks.js'
+import { ABILITIES, createPartyMember } from '../shared/rules.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
-import { applyDMResponseToState, executeUEAction, runUeTacticalQuery } from './ueEngine.js'
+import { spendNarrativeAction, applyDMResponseToState, executeUEAction, runUeTacticalQuery } from './ueEngine.js'
 import {
   ANTI_CLICHE_PROMPT_DIRECTIVES,
   getCreativeInspirationSpark,
@@ -27,7 +29,7 @@ dotenv.config()
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const app = express()
-const PORT = process.env.IW_SERVER_PORT || 8787
+const PORT = process.env.IW_SERVER_PORT || 8791
 
 // Vercel serverless URL & body normalization middleware (MUST run before express.json)
 app.use((req, _res, next) => {
@@ -75,8 +77,6 @@ app.use((req, _res, next) => {
         req.url = '/api/chat'
       } else if (body.character || body.premisePreset) {
         req.url = '/api/new-game'
-      } else if (body.geminiApiKey !== undefined || body.openaiApiKey !== undefined || body.defaultProvider !== undefined) {
-        req.url = '/api/settings'
       } else if (body.blueprint || body.id) {
         req.url = '/api/bake'
       } else if (body.theme || body.tone || body.prompt) {
@@ -111,6 +111,9 @@ app.get(['/api/health', '/health'], (_req, res) => {
   } catch {}
   res.json({
     ok: true,
+    client: 'infinity-godot',
+    abilities: ABILITIES,
+    difficultTerrain: DIFFICULT_TERRAIN,
     providers: getAvailableProviders(),
     defaultProvider: getDefaultProvider(),
     blender: isBlenderAvailable(),
@@ -129,14 +132,13 @@ app.get(['/api/gemini-models', '/gemini-models'], async (req, res) => {
   }
   try {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`,
-      { signal: AbortSignal.timeout(8000) }
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      { headers: { 'x-goog-api-key': apiKey },  signal: AbortSignal.timeout(8000) }
     )
     if (!resp.ok) {
-      const errJson = await resp.json().catch(() => ({}))
       res.status(resp.status).json({
         ok: false,
-        error: errJson?.error?.message || `HTTP ${resp.status}`,
+        error: `HTTP ${resp.status}`,
         models: [],
       })
       return
@@ -145,7 +147,7 @@ app.get(['/api/gemini-models', '/gemini-models'], async (req, res) => {
     const models = normalizeLiveGeminiModels(Array.isArray(data?.models) ? data.models : [])
     res.json({ ok: true, models })
   } catch (err: any) {
-    res.status(502).json({ ok: false, error: err?.message || 'Failed to fetch Gemini models', models: [] })
+    res.status(502).json({ ok: false, error: 'Failed to fetch Gemini models', models: [] })
   }
 })
 
@@ -158,6 +160,8 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || req.body.geminiApiKey || process.env.GEMINI_API_KEY
     const userOpenAIKey = (req.headers['x-openai-api-key'] as string) || req.body.openaiApiKey || process.env.OPENAI_API_KEY
 
+    const provider = req.get('x-ai-provider') || (!userGeminiKey && !userOpenAIKey ? getDefaultProvider() : undefined)
+    const claudeKey = req.get('x-claude-api-key') || process.env.ANTHROPIC_API_KEY
     const effectiveInspiration = style === 'silly' ? getSillyOfflinePremise().text : getCreativeInspirationSpark(theme, prompt)
     const userMsg = buildPremiseGenerationPrompt({
       theme,
@@ -187,7 +191,11 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
       }
     }
 
-    if (userGeminiKey) {
+    if (provider === 'claude' && claudeKey) {
+      res.json(formatGeneratedPremise(await claudeJSON(claudeKey, userMsg)))
+      return
+    }
+    if ((!provider || provider === 'gemini') && userGeminiKey) {
       try {
         const { GoogleGenAI } = await import('@google/genai')
         const ai = new GoogleGenAI({ apiKey: userGeminiKey })
@@ -210,7 +218,7 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
               break
             }
           } catch (modelErr: any) {
-            console.warn(`[Premise Generator] Model ${model} failed (${modelErr.message?.slice(0, 80)}), trying next candidate...`)
+            console.warn('Infinity World request failed or was interrupted.')
           }
         }
 
@@ -219,18 +227,17 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
           return
         }
       } catch (geminiOuterErr: any) {
-        console.warn('[Premise Generator] Gemini premise generation failed, checking OpenAI or fallback:', geminiOuterErr.message)
+        console.warn('Infinity World request failed or was interrupted.')
       }
     }
 
-    if (userOpenAIKey) {
+    if ((!provider || provider === 'openai') && userOpenAIKey) {
       try {
         const { OpenAI } = await import('openai')
         const openai = new OpenAI({ apiKey: userOpenAIKey })
         const comp = await openai.chat.completions.create({
-          model: process.env.OPENAI_MODEL || 'gpt-4o',
+          model: process.env.OPENAI_MODEL || 'gpt-5-mini',
           messages: [{ role: 'user', content: userMsg }],
-          temperature: style === 'silly' ? 1.15 : 0.85,
           response_format: { type: 'json_object' },
         })
         const content = comp.choices[0]?.message?.content
@@ -239,7 +246,7 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
           return
         }
       } catch (openAiErr: any) {
-        console.warn('[Premise Generator] OpenAI generation failed, using procedural fallback:', openAiErr.message)
+        console.warn('Infinity World request failed or was interrupted.')
       }
     }
 
@@ -365,8 +372,8 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
       ...(protagonistName ? { protagonistName } : {}),
     })
   } catch (err: any) {
-    console.error('Error generating premise:', err)
-    res.status(500).json({ error: err.message })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ error: "Request could not be completed" })
   }
 })
 
@@ -389,6 +396,7 @@ app.post(['/api/chat', '/chat'], async (req, res) => {
     const response = await askDM(dmReq, {
       geminiKey: userGeminiKey,
       openaiKey: userOpenAIKey,
+      claudeKey: req.get('x-claude-api-key'),
       provider: userProvider,
       geminiModel,
       openaiModel,
@@ -397,8 +405,8 @@ app.post(['/api/chat', '/chat'], async (req, res) => {
     })
     res.json(response)
   } catch (err: any) {
-    console.error('[API /api/chat Error]:', err)
-    res.status(500).json({ error: err.message })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ error: "Request could not be completed" })
   }
 })
 
@@ -409,8 +417,8 @@ app.post(['/api/ue/action', '/ue/action'], (req, res) => {
     const result = executeUEAction(rawBody)
     res.json(result)
   } catch (err: any) {
-    console.error('[API /api/ue/action Error]:', err)
-    res.status(500).json({ ok: false, error: err?.message || 'UE Engine action failed' })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ ok: false, error: 'UE Engine action failed' })
   }
 })
 
@@ -426,6 +434,16 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
     dmReq.actorId = actorId
     if (!dmReq.kind) dmReq.kind = 'action'
 
+    const check = dmReq.kind === 'action' ? detectCheckPrompt(dmReq.message || '') : null
+    if (check) {
+      res.json(executeUEAction({ state: dmReq.state, actorId, action: 'skill_check',
+        skill: check.attr, rollLabel: check.label, rollDc: check.dc, actionTemplate: dmReq.message }))
+      return
+    }
+    if (dmReq.kind === 'action' && !spendNarrativeAction(dmReq.state, actorId)) {
+      res.json({ ok: false, error: 'ACTION_UNAVAILABLE', narration: 'Choose a conscious hero with an available action this turn.' })
+      return
+    }
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || (dmReq as any).geminiApiKey || process.env.GEMINI_API_KEY
     const userOpenAIKey = (req.headers['x-openai-api-key'] as string) || (dmReq as any).openaiApiKey || process.env.OPENAI_API_KEY
     const userProvider = ((req.headers['x-ai-provider'] as string) || dmReq.provider) as any
@@ -437,6 +455,7 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
     const dmResp = await askDM(dmReq, {
       geminiKey: userGeminiKey,
       openaiKey: userOpenAIKey,
+      claudeKey: req.get('x-claude-api-key'),
       provider: userProvider,
       geminiModel,
       openaiModel,
@@ -451,8 +470,8 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
     })
     res.json(applied)
   } catch (err: any) {
-    console.error('[API /api/ue/chat Error]:', err)
-    res.status(500).json({ ok: false, error: err?.message || 'UE Engine AI DM chat failed' })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ ok: false, error: 'UE Engine AI DM chat failed' })
   }
 })
 
@@ -462,8 +481,8 @@ app.post(['/api/ue/tactical-query', '/ue/tactical-query'], (req, res) => {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
     res.json(runUeTacticalQuery(rawBody))
   } catch (err: any) {
-    console.error('[API /api/ue/tactical-query Error]:', err)
-    res.status(500).json({ ok: false, error: err?.message || 'Tactical query failed' })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ ok: false, error: 'Tactical query failed' })
   }
 })
 
@@ -479,67 +498,17 @@ app.post(['/api/bake', '/bake'], async (req, res) => {
     const result = await bakeSceneGlb(blueprint)
     res.json(result)
   } catch (err: any) {
-    console.error('[API /api/bake Error]:', err)
-    res.status(500).json({ ok: false, error: err.message })
-  }
-})
-
-function saveEnvVar(key: string, value: string) {
-  if (process.env.VERCEL) return
-  try {
-    const envPath = path.resolve(__dirname, '..', '.env')
-    let content = ''
-    if (fs.existsSync(envPath)) {
-      content = fs.readFileSync(envPath, 'utf8')
-    }
-    const regex = new RegExp(`^${key}=.*$`, 'm')
-    if (regex.test(content)) {
-      content = content.replace(regex, `${key}=${value}`)
-    } else {
-      content += `\n${key}=${value}`
-    }
-    fs.writeFileSync(envPath, content, 'utf8')
-  } catch (e) {
-    console.warn(`[saveEnvVar] Notice: Could not persist ${key} to disk (read-only environment):`, e)
-  }
-}
-
-// Update runtime settings & save API keys
-app.post(['/api/settings', '/settings'], (req, res) => {
-  try {
-    const { geminiApiKey, openaiApiKey, defaultProvider } = req.body
-    if (typeof geminiApiKey === 'string') {
-      process.env.GEMINI_API_KEY = geminiApiKey.trim()
-      saveEnvVar('GEMINI_API_KEY', geminiApiKey.trim())
-    }
-    if (typeof openaiApiKey === 'string') {
-      process.env.OPENAI_API_KEY = openaiApiKey.trim()
-      saveEnvVar('OPENAI_API_KEY', openaiApiKey.trim())
-    }
-    if (defaultProvider) {
-      process.env.DEFAULT_PROVIDER = defaultProvider
-      saveEnvVar('DEFAULT_PROVIDER', defaultProvider)
-    }
-
-    res.json({
-      ok: true,
-      providers: getAvailableProviders(),
-      defaultProvider: getDefaultProvider(),
-      blender: isBlenderAvailable(),
-    })
-  } catch (err: any) {
-    console.error('[API /api/settings Error]:', err)
-    res.status(500).json({ error: err.message })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ ok: false, error: "Request could not be completed" })
   }
 })
 
 async function generateOpeningSceneWithAI(
   premise: any,
   character: any,
-  userKeys?: { geminiKey?: string; openaiKey?: string }
+  userKeys: { geminiKey?: string; openaiKey?: string; claudeKey?: string }
 ): Promise<{ scene?: any; openingNarration?: string; campaignTitle?: string } | null> {
-  const geminiKey = userKeys?.geminiKey || process.env.GEMINI_API_KEY
-  const openaiKey = userKeys?.openaiKey || process.env.OPENAI_API_KEY
+  const { geminiKey, openaiKey, claudeKey } = userKeys
   const manualTitle = premise?.title?.trim() || ''
   const hook = premise?.text || getCreativeInspirationSpark(premise?.theme)
 
@@ -954,6 +923,7 @@ Return JSON strictly matching this schema:
 }`
 
   try {
+    if (claudeKey) return await claudeJSON(claudeKey, prompt)
     if (geminiKey) {
       const { GoogleGenAI } = await import('@google/genai')
       const ai = new GoogleGenAI({ apiKey: geminiKey })
@@ -975,14 +945,14 @@ Return JSON strictly matching this schema:
             return JSON.parse(resp.text)
           }
         } catch (mErr: any) {
-          console.warn(`[AI Opening Scene] Gemini model ${model} failed (${mErr.message?.slice(0, 80)}), trying next candidate...`)
+          console.warn('Infinity World request failed or was interrupted.')
         }
       }
     } else if (openaiKey) {
       const { OpenAI } = await import('openai')
       const openai = new OpenAI({ apiKey: openaiKey })
       const comp = await openai.chat.completions.create({
-        model: process.env.OPENAI_MODEL || 'gpt-4o',
+        model: process.env.OPENAI_MODEL || 'gpt-5-mini',
         messages: [{ role: 'user', content: prompt }],
         response_format: { type: 'json_object' },
       })
@@ -993,7 +963,7 @@ Return JSON strictly matching this schema:
       }
     }
   } catch (err: any) {
-    console.warn('[AI Opening Generator] AI generation failed, falling back to procedural:', err.message)
+    console.warn('Infinity World request failed or was interrupted.')
   }
 
   return null
@@ -1007,18 +977,21 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || rawBody.geminiApiKey || process.env.GEMINI_API_KEY
     const userOpenAIKey = (req.headers['x-openai-api-key'] as string) || rawBody.openaiApiKey || process.env.OPENAI_API_KEY
 
-    if (!userGeminiKey && !userOpenAIKey) {
+    const selected = req.get('x-ai-provider') || (req.get('x-claude-api-key') ? 'claude' : req.get('x-openai-api-key') ? 'openai' : req.get('x-gemini-api-key') ? 'gemini' : getDefaultProvider())
+    const keys = {
+      geminiKey: selected === 'gemini' ? userGeminiKey : undefined,
+      openaiKey: selected === 'openai' ? userOpenAIKey : undefined,
+      claudeKey: selected === 'claude' ? req.get('x-claude-api-key') || process.env.ANTHROPIC_API_KEY : undefined,
+    }
+    if (!keys.geminiKey && !keys.openaiKey && !keys.claudeKey) {
       res.status(400).json({
         error: 'AI_KEY_REQUIRED',
-        message: 'An active AI Game Master (Google Gemini or OpenAI) is required to architect your adventure. Please enter your API key in Settings.',
+        message: 'Enter a key for your selected Dungeon Master in Settings.',
       })
       return
     }
 
-    const aiResult = await generateOpeningSceneWithAI(premisePreset, character, {
-      geminiKey: userGeminiKey,
-      openaiKey: userOpenAIKey,
-    })
+    const aiResult = await generateOpeningSceneWithAI(premisePreset, character, keys)
 
     if (aiResult?.scene) {
       const isCustomPremiseDriven = !premisePreset?.theme || premisePreset.theme === 'premise_driven' || premisePreset.theme === 'auto'
@@ -1056,12 +1029,16 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
       return
     }
 
+    if (req.get('x-ai-provider')) {
+      res.status(502).json({message:'Your DM could not create this adventure. Check your API key and credits or retry.'})
+      return
+    }
     // Dynamic initial state with active AI requirement
     const initialGameState = createStarterGameState(rawBody)
     res.json(initialGameState)
   } catch (err: any) {
-    console.error('[API /api/new-game Error]:', err)
-    res.status(500).json({ error: err.message })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(500).json({ error: "Request could not be completed" })
   }
 })
 
@@ -1083,7 +1060,7 @@ app.post(['/api/tts', '/tts'], async (req, res) => {
       voice: req.body?.voice,
       personaId: req.body?.personaId,
       geminiApiKey: geminiApiKey ? String(geminiApiKey).trim() : undefined,
-      preferLocal: Boolean(req.body?.preferLocal),
+      preferLocal: Boolean(req.body?.preferLocal) || ['claude', 'openai'].includes(req.get('x-ai-provider') || ''),
     })
 
     res.setHeader('Content-Type', 'audio/wav')
@@ -1092,8 +1069,8 @@ app.post(['/api/tts', '/tts'], async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.send(result.wav)
   } catch (err: any) {
-    console.warn('[API /api/tts Error]:', err?.message || err)
-    res.status(502).json({ ok: false, error: err?.message || 'Free neural TTS synthesis failed.' })
+    console.warn('Infinity World request failed or was interrupted.')
+    res.status(502).json({ ok: false, error: 'Free neural TTS synthesis failed.' })
   }
 })
 
@@ -1113,7 +1090,7 @@ app.use((req, res, next) => {
 })
 
 if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
+  app.listen(Number(PORT), '127.0.0.1', () => {
     console.log(`[Infinity World Server] Running at http://localhost:${PORT}`)
     console.log(`[Infinity World Server] Blender available: ${isBlenderAvailable()}`)
     console.log(`[Infinity World Server] AI Providers:`, getAvailableProviders())

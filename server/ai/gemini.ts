@@ -62,7 +62,7 @@ export async function askGeminiDM(
       }
     } catch (mErr: any) {
       lastError = mErr
-      console.warn(`[Gemini DM] Model ${modelName} failed (${mErr.message?.slice(0, 80)}), trying next candidate...`)
+      console.warn('Infinity World request failed or was interrupted.')
     }
   }
 
@@ -115,7 +115,7 @@ export async function askGeminiDM(
         if (extra.extraNarration) narration += extra.extraNarration
       }
     } catch (fErr: any) {
-      console.warn('[Gemini DM] Follow-up tool response narration generation failed:', fErr.message)
+      console.warn('Infinity World request failed or was interrupted.')
     }
   }
 
