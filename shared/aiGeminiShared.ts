@@ -1577,9 +1577,28 @@ export function reconcileCombatEffects(
   rawNarration?: string,
   combatReason?: string
 ): void {
-  if (!effects.some((e) => e.type === 'start_combat')) return
   const state = req.state
   if (!state) return
+  // The player attacked someone who is here: that starts a fight, as in BG3, even when the
+  // model only narrated the swing and forgot to call trigger_combat.
+  const msg = req.message || ''
+  const figurative = /\b(?:strike|struck|hit)\s+(?:a|the|up\s+a)?\s*(?:deal|bargain|road|books|note|chord|pose|balance|jackpot)\b|\bkill\s+(?:time|the\s+(?:lights?|engine|mood))\b/i.test(msg)
+  if (!effects.some((e) => e.type === 'start_combat') && !state.combat?.active && !figurative && isDirectPlayerAggression(msg)) {
+    const party = new Set(state.partyIds || [])
+    const living = Object.values(state.entities || {}).filter((e) => e.hp > 0 && !party.has(e.id) && e.faction !== 'party')
+    const target = findMatchedLivingNpc(living, msg)
+    const lowerMsg = msg.toLowerCase()
+    const aimsAtObject = (state.scene?.interactables || []).some((it) => it.name && lowerMsg.includes(it.name.toLowerCase()))
+      || /\b(?:door|lock|chest|wall|barrel|crate|statue|rope|chain|seal|rune|altar|lever)\b/i.test(msg)
+    const hostileHere = living.some((e) => e.faction === 'enemy' || e.disposition === 'hostile')
+    if (target || (hostileHere && !aimsAtObject)) {
+      if (target && target.faction !== 'enemy' && target.disposition !== 'hostile') {
+        effects.push({ type: 'set_disposition', targetId: target.id, disposition: 'hostile' })
+      }
+      effects.push({ type: 'start_combat' })
+    }
+  }
+  if (!effects.some((e) => e.type === 'start_combat')) return
 
   const hasLivingHostileInState = Object.values(state.entities || {}).some(
     (e) => e.hp > 0 && (e.faction === 'enemy' || (e.faction === 'npc' && e.disposition === 'hostile'))
