@@ -275,6 +275,14 @@ func build_landing_diorama() -> Vector3:
 	# The camp: fire in the middle, a tent and supplies to one side.
 	_place_cached_prop("it_campfire", Vector3.ZERO, 0.0, 0.55, null)
 	_add_torch_light(Vector3(0.0, 0.9, 0.0), Color(1.0, 0.56, 0.22), 5.2, 9.5, true)
+	if vfx_manager:
+		# The flames themselves: a dense, short-lived core of soft glow above the logs.
+		var flame := vfx_manager.create_fire_particles(Color(1.0, 0.45, 0.12), 0.22)
+		flame.amount = 40
+		flame.lifetime = 0.55
+		flame.draw_pass_1 = VfxManager.glow_sprite_mesh(0.34, Color.WHITE, 1.4)
+		flame.position = Vector3(0.0, 0.2, 0.0)
+		light_container.add_child(flame)
 	_place_cached_prop("prop_tent", Vector3(-2.9, 0.0, -2.4), 40.0, 2.0, null)
 	_place_cached_prop("prop_crate", Vector3(-1.2, 0.0, -3.3), 15.0, 0.6, null)
 	_place_cached_prop("prop_barrel", Vector3(-0.5, 0.0, -3.6), 0.0, 0.8, null)
@@ -823,10 +831,12 @@ func _spawn_ambient_motes(w: int, d: int, theme: String, is_camp: bool) -> void:
 	particles.process_material = pmat
 
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.055, 0.055)
+	qm.size = Vector2(0.13, 0.13)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = VfxManager.soft_dot_texture()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	if is_camp or "tavern" in theme or "volcano" in theme:
 		mat.albedo_color = Color(1.0, 0.72, 0.34, 0.48)
@@ -1057,10 +1067,12 @@ func _add_weather(theme: String, w: int, depth: int) -> void:
 	flow.gravity = Vector3.ZERO
 	flow.scale_amount_min = 0.45
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(0.014, 0.32) if rain else Vector2(0.045, 0.045)
+	mesh.size = Vector2(0.014, 0.32) if rain else Vector2(0.11, 0.11)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if not rain:
+		mat.albedo_texture = VfxManager.soft_dot_texture()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.albedo_color = Color("98cbff60") if rain else (Color("ff8439dc") if sparks else Color("edfffbb0"))
 	mesh.material = mat

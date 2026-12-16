@@ -849,6 +849,8 @@ func _on_health_checked(ok: bool, info: Dictionary) -> void:
 
 
 func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
+	if not is_instance_valid(scene_builder) or not is_inside_tree():
+		return  # a late reply arriving while the game quits
 	landing_panel.visible = false
 	hero_studio.visible = false
 	tactical_cam.orbit_demo_mode = false

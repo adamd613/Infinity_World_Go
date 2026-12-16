@@ -1,6 +1,41 @@
 extends Node3D
 class_name VfxManager
 
+static var _soft_dot: GradientTexture2D
+
+
+## A round, soft-edged glow sprite shared by embers, sparks and motes (instead of square specks).
+static func soft_dot_texture() -> GradientTexture2D:
+	if _soft_dot == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.22, 0.6, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.22), Color(1, 1, 1, 0)])
+		_soft_dot = GradientTexture2D.new()
+		_soft_dot.gradient = g
+		_soft_dot.fill = GradientTexture2D.FILL_RADIAL
+		_soft_dot.fill_from = Vector2(0.5, 0.5)
+		_soft_dot.fill_to = Vector2(1.0, 0.5)
+		_soft_dot.width = 64
+		_soft_dot.height = 64
+	return _soft_dot
+
+
+## A camera-facing glowing particle quad. The particle's color (from the process material) tints it.
+static func glow_sprite_mesh(size: float, col: Color, energy: float) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = soft_dot_texture()
+	mat.albedo_color = Color(col.r * energy, col.g * energy, col.b * energy, col.a)
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material = mat
+	return q
+
 
 func spawn_floating_text(world_pos: Vector3, text: String, color_hex: String = "#facc15") -> void:
 	if text.is_empty():
@@ -75,15 +110,7 @@ func _spawn_burst_particles(world_pos: Vector3, col: Color, amount: int) -> void
 	pm.color = col
 	gp.process_material = pm
 
-	var qm := BoxMesh.new()
-	qm.size = Vector3(0.11, 0.11, 0.11)
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = col
-	bmat.emission_enabled = true
-	bmat.emission = col
-	bmat.emission_energy_multiplier = 3.5
-	qm.material = bmat
-	gp.draw_pass_1 = qm
+	gp.draw_pass_1 = glow_sprite_mesh(0.18, Color.WHITE, 1.6)
 
 	add_child(gp)
 	gp.emitting = true
@@ -112,15 +139,7 @@ func create_fire_particles(col: Color, radius: float = 0.35) -> GPUParticles3D:
 	pm.color = col
 	gp.process_material = pm
 
-	var m := BoxMesh.new()
-	m.size = Vector3(0.08, 0.08, 0.08)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 3.8
-	m.material = mat
-	gp.draw_pass_1 = m
+	gp.draw_pass_1 = glow_sprite_mesh(0.11, Color.WHITE, 1.8)
 	return gp
 
 
