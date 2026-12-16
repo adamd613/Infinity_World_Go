@@ -2385,6 +2385,14 @@ func _run_autotest_sequence() -> void:
 		])
 	print("[IWAutoTest] AUDIT Units=%d Upright=%d" % [total_units, upright_count])
 	await _capture_shot("autotest_02_playing.png")
+	# First use of each effect in this run (nothing has been cast yet), then a second use.
+	var hitch := []
+	for k in ["cast", "heal", "attack", "fire"]:
+		hitch.append("%s %.0f/%.0fms" % [k, await _measure_vfx_hitch(k), await _measure_vfx_hitch(k)])
+	print("[IWAutoTest] VFX_HITCH first/second worst frame: %s" % ", ".join(hitch))
+	if "--iw-hitch-only" in OS.get_cmdline_user_args():
+		get_tree().quit()
+		return
 	if log_filter != "story" or bottom_action_bar.get_global_rect().intersects(dm_panel.get_global_rect()):
 		push_error("HUD overlap or incorrect default filter")
 		get_tree().quit(1)
@@ -3178,4 +3186,24 @@ func _is_merchant(ent: Dictionary) -> bool:
 	var re := RegEx.new()
 	re.compile("(?i)\\b(merchant|trader|peddler|vendor|shop ?keep(er)?|store ?keeper|smith|blacksmith|armou?rer|weaponsmith|alchemist|apothecary|herbalist|innkeeper|barkeep|tavern ?keeper|quartermaster|fence|tinker|outfitter|fletcher|bowyer|jeweler|pawnbroker|chandler|sutler)\\b")
 	return re.search(" ".join([str(ent.get("name", "")), str(ent.get("role", "")), str(ent.get("description", "")), str(ent.get("template", ""))])) != null
+
+
+## Autotest: the worst frame time while an effect plays, to catch first-use shader stalls.
+func _measure_vfx_hitch(kind: String) -> float:
+	var u: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	var p := u.global_position if u else Vector3.ZERO
+	var worst := 0.0
+	var last := Time.get_ticks_usec()
+	scene_builder.vfx_manager.spawn_action_vfx(p, p + Vector3(3, 0, 1), kind)
+	if kind == "fire":
+		var f := scene_builder.vfx_manager.create_fire_particles(Color(1, 0.5, 0.2))
+		f.position = p
+		scene_builder.vfx_manager.add_child(f)
+		get_tree().create_timer(1.0).timeout.connect(f.queue_free)
+	for i in 45:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		worst = maxf(worst, (now - last) / 1000.0)
+		last = now
+	return worst
 
