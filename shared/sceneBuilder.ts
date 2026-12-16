@@ -44,6 +44,7 @@ import { ENEMY_TEMPLATES, ENEMY_TEMPLATE_IDS, getScaledEnemyStats } from './rule
 import { PARTY_LEVEL_THRESHOLDS, getEncounterMultiplier, getPartyThresholds, calculateEncounterRating, formatCr, xpToCr } from './combatRating.js'
 import { buildGrid, flood, idx, inBounds } from './grid.js'
 import { generateScenePuzzle } from './puzzles.js'
+import { inferExitKind, normalizeSceneExits } from './sceneTransitions.js'
 
 // ─────────────────────────────────────────── Theme data
 
@@ -2838,10 +2839,14 @@ export function sanitizeSpec(raw: any, fallbackTheme: Theme = 'ruins'): SceneSpe
     npcs,
     exits: arr(raw?.exits)
       .slice(0, 4)
-      .map((x: any) => ({
+      .map((x: any, i: number) => ({
         label: str(x?.label, 'Path', 40),
         leadsTo: str(x?.leadsTo, 'somewhere unknown', 120),
-        side: sides.includes(x?.side) ? x.side : 'north',
+        // No side given: spread exits around the map instead of stacking them all on the north edge.
+        side: sides.includes(x?.side) ? x.side : pickExitSide(`${raw?.name ?? ''}|${x?.label ?? ''}|${i}`),
+        kind: ['portal', 'door', 'path', 'stairs'].includes(x?.kind)
+          ? x.kind
+          : inferExitKind(str(x?.label, 'Path', 40), str(x?.leadsTo, '', 120), theme),
         locked: typeof x?.locked === 'boolean' ? x.locked : undefined,
         lockReason: typeof x?.lockReason === 'string' ? str(x.lockReason, '', 160) : undefined,
         unlockedByPuzzleId: typeof x?.unlockedByPuzzleId === 'string' ? str(x.unlockedByPuzzleId, '', 40) : undefined,
@@ -2860,7 +2865,18 @@ export function sanitizeSpec(raw: any, fallbackTheme: Theme = 'ruins'): SceneSpe
       }
       : undefined,
   }
-  if (!spec.exits.length) spec.exits = [{ label: 'Onward', leadsTo: 'deeper into the unknown', side: 'north' }]
+  // Models tend to put every exit on 'north' by habit, which makes every area feel the same.
+  // When all exits share north, treat it as "unspecified" and spread them around the map.
+  if (spec.exits.length && spec.exits.every((e) => e.side === 'north')) {
+    spec.exits.forEach((e, i) => {
+      e.side = pickExitSide(`${spec.name}|${e.label}|${i}`)
+    })
+  }
+  if (!spec.exits.length) {
+    const kind = inferExitKind('', '', theme)
+    const label = kind === 'door' ? 'Far Door' : kind === 'portal' ? 'Shimmering Rift' : kind === 'stairs' ? 'Descending Stair' : 'Winding Trail'
+    spec.exits = [{ label, leadsTo: 'deeper into the unknown', side: pickExitSide(`${raw?.name ?? ''}|onward`), kind }]
+  }
   if (!spec.interactables.length) spec.interactables = THEME_INTERACTABLES[theme].map((i) => ({ ...i }))
   spec.interactables = spec.interactables.map((it) => sanitizeModernWellInteractable(sanitizeCampfireInteractable(it, theme, resolvedLayout), theme))
   if (!spec.interactables.some((i) => i.hidden) && spec.interactables.length < 8) {
@@ -3007,8 +3023,18 @@ function addWallRuns(ctx: Ctx, allCells: GridPoint[], type: ObstacleType, h?: nu
   }
 }
 
-function exitCell(w: number, d: number, side: SceneSpec['exits'][number]['side'], slot: number, slots: number): GridPoint {
-  const frac = (slot + 1) / (slots + 1)
+const EXIT_JITTER_LAYOUTS = new Set<SceneLayout>(['open', 'cave', 'room', 'homestead', 'village_square', 'oasis_sanctum', 'winding_canyon', 'crescent', 'crossroads'])
+
+/** Deterministic side for an exit the AI didn't place; south is avoided because the party enters there. */
+function pickExitSide(seed: string): SceneSpec['exits'][number]['side'] {
+  const options = ['north', 'east', 'west', 'north', 'east', 'west', 'south'] as const
+  return options[hashString(seed) % options.length]
+}
+
+function exitCell(w: number, d: number, side: SceneSpec['exits'][number]['side'], slot: number, slots: number, rng?: Rng): GridPoint {
+  // Each exit owns a slice of its edge; jitter within the slice so exits don't always sit dead-centre.
+  const jitter = rng ? (rng() - 0.5) * 1.4 : 0
+  const frac = Math.min(0.88, Math.max(0.12, (slot + 1 + jitter) / (slots + 1)))
   switch (side) {
     case 'north':
       return { x: Math.round(1 + frac * (w - 3)), z: 0 }
@@ -3453,11 +3479,17 @@ export function buildBlueprint(spec: SceneSpec, id: string): SceneBlueprint {
   const bySide = new Map<string, number>()
   for (const e of spec.exits) bySide.set(e.side, (bySide.get(e.side) ?? 0) + 1)
   const slotUsed = new Map<string, number>()
+  // Separate stream so jittering exits doesn't reshuffle the rest of the layout. Built layouts
+  // (courtyards, halls, cathedrals...) carve their architecture around centred gates, so only
+  // free-form layouts slide exits along the edge.
+  const exitRng = EXIT_JITTER_LAYOUTS.has(spec.layout as SceneLayout)
+    ? mulberry32(hashString(`${id}|${spec.name}|exits`))
+    : undefined
   spec.exits.forEach((e, i) => {
     const slot = slotUsed.get(e.side) ?? 0
     slotUsed.set(e.side, slot + 1)
-    const p = exitCell(w, d, e.side, slot, bySide.get(e.side)!)
-    exits.push({ id: `${id}_x${i}`, x: p.x, z: p.z, label: e.label, leadsTo: e.leadsTo })
+    const p = exitCell(w, d, e.side, slot, bySide.get(e.side)!, exitRng)
+    exits.push({ id: `${id}_x${i}`, x: p.x, z: p.z, label: e.label, leadsTo: e.leadsTo, side: e.side, kind: e.kind })
     reserve(ctx, p.x, p.z, 1)
   })
 
@@ -10527,7 +10559,9 @@ function ambientFor(theme: Theme, mood: SceneSpec['mood'], spec?: Pick<SceneSpec
 
 export function generateScene(spec: SceneSpec, id?: string): SceneBlueprint {
   const sid = id ?? `scene_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`
-  return buildBlueprint(spec, sid)
+  const scene = buildBlueprint(spec, sid)
+  normalizeSceneExits(scene)
+  return scene
 }
 
 export interface CampThemeConfig {

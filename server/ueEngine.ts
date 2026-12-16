@@ -99,6 +99,7 @@ import {
 import { adjacentReachable, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
 import { calculateEncounterRating } from '../shared/combatRating.js'
 import { buildCampBlueprint } from '../shared/sceneBuilder.js'
+import { exitSideOf, inferExitKind } from '../shared/sceneTransitions.js'
 import {
   detectCombatDamageFromText,
   detectProvokedExistingNpc,
@@ -2047,21 +2048,28 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
       pushSystemLog(state, events, matchedExit.lockReason || 'The passage is sealed.')
     } else if (Math.max(Math.abs(actor.x - matchedExit.x), Math.abs(actor.z - matchedExit.z)) > 1) {
       pushSystemLog(state, events, 'Move next to the exit before travelling.')
-    } else if (state.scene?.isCamp || isPlaceholderSceneName(leadsToRaw)) {
-      if (state.scene?.isCamp) {
-        narration = returnPartyFromCamp(state, events)
-      } else {
-        const destTarget = Object.values(state.scenes || {}).find((s) => !s.isCamp && s.id !== state.scene?.id)
-        if (destTarget) {
-          enterScene(state, destTarget)
-          addSfx(events, 'SFX_SpellCast')
-          narration = buildZoneArrivalMessage(state, destTarget, { mode: 'leave_camp' })
-          state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
+    } else if (state.scene?.isCamp) {
+      narration = returnPartyFromCamp(state, events)
+    } else {
+      // Remember which exit was used so the destination gets a linked way back at the matching edge.
+      const kind = matchedExit.kind || inferExitKind(matchedExit.label, matchedExit.leadsTo, state.scene?.theme)
+      if (state.scene) {
+        state.pendingTravel = {
+          fromSceneId: state.scene.id,
+          fromSceneName: state.scene.name,
+          exitId: matchedExit.id,
+          side: exitSideOf(matchedExit, state.scene.width, state.scene.depth),
+          kind,
         }
       }
-    } else {
       const normLeadsTo = leadsToRaw.toLowerCase()
-      const retained = leadsToRaw
+      const isBackPlaceholder = /^(?:back\s+the\s+way\s+the\s+party\s+came|the\s+way\s+you\s+came|previous_location)$/i.test(leadsToRaw)
+      const linked = matchedExit.linkedSceneId ? state.scenes?.[matchedExit.linkedSceneId] : undefined
+      const retained = linked && !linked.isCamp
+        ? linked
+        : isBackPlaceholder
+          ? Object.values(state.scenes || {}).find((s) => !s.isCamp && s.id !== state.scene?.id)
+          : leadsToRaw && !isPlaceholderSceneName(leadsToRaw)
         ? state.scenes?.[leadsToRaw] ||
           state.scenes?.[normLeadsTo] ||
           Object.values(state.scenes || {}).find(
@@ -2075,9 +2083,11 @@ export function executeUEAction(payload: UEActionPayload): UEEngineResponse {
         state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
       } else {
         addSfx(events, 'SFX_SpellCast')
-        const destDisplay = leadsToRaw || 'the next chamber'
+        const destDisplay = leadsToRaw && !isPlaceholderSceneName(leadsToRaw) ? leadsToRaw : 'somewhere new'
+        const how =
+          kind === 'door' ? 'through the door' : kind === 'stairs' ? 'down/up the stairs' : kind === 'portal' ? 'through the portal' : 'along the path'
         needsDmFollowUp = true
-        dmFollowUpPrompt = `${actor?.name || 'The party'} leads the party through the exit '${exitLabel}' toward ${destDisplay}, transitioning to the new location.`
+        dmFollowUpPrompt = `${actor?.name || 'The party'} leads the party ${how} '${exitLabel}' toward ${destDisplay}, transitioning to the new location. The new area should connect believably to this ${kind} (a way back to ${state.scene?.name || 'the previous area'} will appear where they arrive).`
       }
     }
   } else if (action === 'flee') {

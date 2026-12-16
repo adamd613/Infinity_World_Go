@@ -11,6 +11,7 @@
     "build": "npm run typecheck && bash tools/build_release.sh",
     "typecheck": "tsc --noEmit",
     "test:rules": "tsx scripts/smokeTest.ts",
+    "test:transitions": "tsx scripts/sceneTransitionsTest.ts",
     "test:leveling": "tsx scripts/levelingTest.ts",
     "test:creator": "tsx scripts/creatorTest.ts",
     "test:save": "tsx scripts/saveTest.ts",

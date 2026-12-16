@@ -8,6 +8,7 @@ import { ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUse
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, nearestFree } from './grid.js'
+import { linkArrival } from './sceneTransitions.js'
 import { drainSurfaceArea, evaluatePuzzles, applyPuzzleReward, type PuzzleEvaluationResult } from './puzzles.js'
 import { resolveSurfaceAlchemy } from './surfaceAlchemy.js'
 import { applyCompanionApproval, applyFactionReputation, applyStoryBeat, ensureStoryState, markRecurringNpcSlain } from './storyEngine.js'
@@ -684,6 +685,11 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   // 2. Synchronize fellowship XP so all companions stay on pace
   syncCompanyXp(state)
 
+  // Which exit (if any) the party just stepped through; only valid for the scene being left.
+  const origin = state.scene
+  const travel = origin && state.pendingTravel?.fromSceneId === origin.id ? state.pendingTravel : undefined
+  delete state.pendingTravel
+
   // If leaving an existing scene, archive its latest state (e.g. looted chests, defeated enemies, living NPCs)
   if (state.scene) {
     // Tag any untagged logs from the outgoing scene, lock its historical DM choices, and refresh its ZoneSummary
@@ -728,6 +734,13 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
     Object.values(state.scenes).find((s) => s.name.toLowerCase().trim() === normDest)
 
   const activeScene = retained || scene
+  // Link both ends of the route and find where the party arrives. A way back is only created
+  // when walking through an exit or reaching a brand-new area (not fast travel or camp).
+  const originIsCamp = !origin || isCampScene(origin, origin.name, state)
+  const arrivalAnchor =
+    !isDestCamp && !originIsCamp
+      ? linkArrival(origin, activeScene, travel, Boolean(travel) || !retained)
+      : null
   if (isDestCamp) {
     const prevVisits =
       state.zoneSummaries?.[scene.id]?.visitCount ||
@@ -754,8 +767,9 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   members.sort((a, b) => (a.id === state.leaderId ? -1 : b.id === state.leaderId ? 1 : 0))
   const grid = buildGrid(activeScene)
   const taken = new Set<number>()
+  if (arrivalAnchor) taken.add(idx(grid, arrivalAnchor.x, arrivalAnchor.z))
   members.forEach((m, i) => {
-    const s = activeScene.partySpawns[i] ?? activeScene.partySpawns[0] ?? { x: 1, z: 1 }
+    const s = arrivalAnchor ?? activeScene.partySpawns[i] ?? activeScene.partySpawns[0] ?? { x: 1, z: 1 }
     const p = nearestFree(grid, s.x, s.z, taken) ?? s
     taken.add(idx(grid, p.x, p.z))
     m.x = p.x

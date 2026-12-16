@@ -548,13 +548,58 @@ func _spawn_interactable(it: Dictionary) -> void:
 
 func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 	var ex_id := str(ex.get("id", ex.get("label", "exit")))
-	var side := str(ex.get("side", "north")).to_lower()
-	var gx := int(ex.get("x", w / 2 if side in ["north", "south"] else (w - 2 if side == "east" else 1)))
-	var gz := int(ex.get("z", 1 if side == "north" else (d - 2 if side == "south" else d / 2)))
-	var pos := Vector3((gx + 0.5) * tile_size, ground_y(int(gx), int(gz)), (gz + 0.5) * tile_size)
+	var side := str(ex.get("side", "")).to_lower()
+	var gx := int(ex.get("x", w / 2))
+	var gz := int(ex.get("z", 1))
+	if not side in ["north", "south", "east", "west"]:
+		# Older saves: infer the edge from the position.
+		var best := gz
+		side = "north"
+		if d - 1 - gz < best:
+			best = d - 1 - gz
+			side = "south"
+		if gx < best:
+			best = gx
+			side = "west"
+		if w - 1 - gx < best:
+			side = "east"
+	var kind := str(ex.get("kind", "portal")).to_lower()
+	var is_return := bool(ex.get("isReturn", false))
+	var pos := Vector3((gx + 0.5) * tile_size, ground_y(gx, gz), (gz + 0.5) * tile_size)
+	# Unit vector pointing out of the map through this edge, and a facing so arches/doors span the passage.
+	var outward := Vector3(0, 0, -1)
+	match side:
+		"south":
+			outward = Vector3(0, 0, 1)
+		"west":
+			outward = Vector3(-1, 0, 0)
+		"east":
+			outward = Vector3(1, 0, 0)
+	var rot_deg := 90.0 if side in ["east", "west"] else 0.0
 
-	_place_cached_prop("it_portal_arch", pos, 0.0, 2.4, weathered_stone_mat)
-	_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
+	var tag := "EXIT"
+	var label_col := Color(0.45, 0.95, 1.0)
+	match kind:
+		"door":
+			tag = "DOOR"
+			label_col = Color(1.0, 0.82, 0.55)
+			if not _place_cached_prop("it_door_frame", pos, rot_deg, 2.4, weathered_wood_mat):
+				_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
+			_add_torch_light(pos + Vector3(0, 2.0, 0) - outward * 0.4, Color(1.0, 0.66, 0.32), 2.6, 8.0, false)
+		"stairs":
+			tag = "STAIRS"
+			label_col = Color(0.85, 0.88, 0.95)
+			_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
+			_spawn_exit_steps(pos, outward)
+			_add_torch_light(pos + Vector3(0, 1.6, 0), Color(0.95, 0.78, 0.55), 2.0, 7.0, false)
+		"path":
+			tag = "PATH"
+			label_col = Color(0.86, 0.95, 0.62)
+			_spawn_exit_trail(pos, outward, rot_deg)
+		_:
+			tag = "PORTAL"
+			_place_cached_prop("it_portal_arch", pos, rot_deg, 2.4, weathered_stone_mat)
+			_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
 
 	var body := StaticBody3D.new()
 	body.set_meta("exit_id", ex_id)
@@ -568,13 +613,58 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.position = Vector3(0.0, 2.65, 0.0)
-	lbl.text = "[EXIT] %s" % str(ex.get("label", "Travel"))
+	lbl.position = Vector3(0.0, 2.65 if kind != "path" else 2.0, 0.0)
+	lbl.text = "%s[%s] %s" % ["« " if is_return else "", tag, str(ex.get("label", "Travel"))]
 	lbl.font_size = 30
 	lbl.pixel_size = 0.0046
-	lbl.modulate = Color(0.45, 0.95, 1.0)
+	lbl.modulate = label_col
 	body.add_child(lbl)
 	static_scene_container.add_child(body)
+
+
+## Stone steps dropping away past a stair exit, so it reads as leading down and out of the map.
+func _spawn_exit_steps(pos: Vector3, outward: Vector3) -> void:
+	for i in range(3):
+		var step := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var along := absf(outward.x) > 0.5
+		bm.size = Vector3(0.35 if along else 1.3, 0.18, 1.3 if along else 0.35)
+		bm.material = weathered_stone_mat
+		step.mesh = bm
+		step.position = pos + outward * (0.35 + i * 0.32) + Vector3(0, -0.09 - i * 0.18, 0)
+		static_scene_container.add_child(step)
+
+
+## An implied path: worn stepping stones running off the edge, a signpost, and a faint glow on the ground.
+func _spawn_exit_trail(pos: Vector3, outward: Vector3, rot_deg: float) -> void:
+	var stone_mat := weathered_stone_mat.duplicate() as StandardMaterial3D
+	stone_mat.albedo_color = Color(0.62, 0.58, 0.50)
+	var side_vec := Vector3(outward.z, 0, -outward.x)
+	for i in range(4):
+		var stone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.26 - i * 0.03
+		cm.bottom_radius = cm.top_radius + 0.04
+		cm.height = 0.06
+		cm.material = stone_mat
+		stone.mesh = cm
+		var wobble := 0.18 if i % 2 == 0 else -0.18
+		stone.position = pos + outward * (-0.6 + i * 0.55) + side_vec * wobble + Vector3(0, 0.03, 0)
+		static_scene_container.add_child(stone)
+	_place_cached_prop("it_sign", pos - outward * 0.2 + side_vec * 0.7, rot_deg, 1.3, weathered_wood_mat)
+	var glow := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 0.9
+	gm.bottom_radius = 0.9
+	gm.height = 0.02
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gmat.albedo_color = Color(0.95, 0.88, 0.55, 0.16)
+	gm.material = gmat
+	glow.mesh = gm
+	glow.position = pos + Vector3(0, 0.025, 0)
+	static_scene_container.add_child(glow)
 
 
 func _rebuild_surfaces(scene: Dictionary) -> void:

@@ -1238,6 +1238,26 @@ export interface Exit {
   locked?: boolean
   lockReason?: string
   unlockedByPuzzleId?: string
+  /** How the transition looks in the world: a magic portal, a door, an open path/trail, or stairs. */
+  kind?: ExitKind
+  /** Map edge the exit sits on (derived from its position when omitted). */
+  side?: 'north' | 'south' | 'east' | 'west'
+  /** Scene id this exit is linked to once it has been travelled (so it always leads back to the same place). */
+  linkedSceneId?: string
+  /** True for the way back that is added at the arrival point of a newly reached area. */
+  isReturn?: boolean
+}
+
+/** Visual/narrative style of an area transition. */
+export type ExitKind = 'portal' | 'door' | 'path' | 'stairs'
+
+/** Recorded when the party steps through an exit, so the destination can add a linked way back. */
+export interface PendingTravel {
+  fromSceneId: string
+  fromSceneName: string
+  exitId: string
+  side?: 'north' | 'south' | 'east' | 'west'
+  kind?: ExitKind
 }
 
 export interface SceneAmbient {
@@ -1445,7 +1465,7 @@ export interface SceneSpec {
   }[]
   enemies: { template: EnemyTemplateId; name: string; count: number; placement?: PlacementZone; x?: number; z?: number; isBoss?: boolean }[]
   npcs: { name: string; description: string; disposition: Disposition; role?: string; dialogue?: string; lore?: string; placement?: PlacementZone; x?: number; z?: number; gender?: 'female' | 'male' | 'nonbinary'; bodyFrame?: BodyFrame; race?: RaceId; hairStyle?: HairStyle }[]
-  exits: { label: string; leadsTo: string; side: 'north' | 'south' | 'east' | 'west'; locked?: boolean; lockReason?: string; unlockedByPuzzleId?: string }[]
+  exits: { label: string; leadsTo: string; side: 'north' | 'south' | 'east' | 'west'; kind?: ExitKind; locked?: boolean; lockReason?: string; unlockedByPuzzleId?: string }[]
   /** Optional multi-tile walkable buildings, houses, inns, or embedded stone dungeons placed inside the map. */
   structures?: SceneStructureSpec[]
   /** Optional AI-authored puzzle intent built deterministically into the scene blueprint. */
@@ -1621,6 +1641,8 @@ export interface GameState {
   partyGroups?: Record<string, string>
   /** Coalesced client-side map/puzzle state changes pending delivery into the next DM prompt. */
   pendingWorldEvents?: string[]
+  /** Exit the party just stepped through; consumed by enterScene to link a way back. */
+  pendingTravel?: PendingTravel
   /** Hidden 3-act narrative campaign spine & world consequences. */
   campaignArc?: CampaignArc
   /** Hidden campaign canon generated once from the root prompt. */
