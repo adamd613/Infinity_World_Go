@@ -96,6 +96,8 @@ export type { Race, RaceId, Trait, CompanionProfile }
 // ─────────────────────────────────────────── Conditions
 
 export const CONDITIONS: Record<ConditionId, { name: string; icon: string; description: string }> = {
+  surrendered: { name: 'Surrendered', icon: '🏳️', description: 'Has thrown down their weapon and begs for mercy. Out of the fight.' },
+  fleeing: { name: 'Fleeing', icon: '💨', description: 'Broke and ran from the fight.' },
   prone: { name: 'Prone', icon: '🛌', description: 'Knocked down. Melee attacks against it have advantage; ranged attacks have disadvantage.' },
   burning: { name: 'Burning', icon: '🔥', description: 'Takes 1d4 fire damage at the start of each turn.' },
   poisoned: { name: 'Poisoned', icon: '☠️', description: 'Attack rolls have disadvantage.' },
@@ -4628,11 +4630,15 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
   }
 
   // 3. Pick best target (prioritize lowest-HP or closest) and best ability
-  const sortedTargets = [...livingParty].sort((a, b) => {
-    const scoreA = chebyshev(enemy, a) * 2 + (a.hp / Math.max(1, a.maxHp)) * 4
-    const scoreB = chebyshev(enemy, b) * 2 + (b.hp / Math.max(1, b.maxHp)) * 4
-    return scoreA - scoreB
-  })
+  // Lower is better: close, wounded, one blow from falling, or the hero the pack is already on.
+  const focusId = state.combat?.focusTargetId
+  const targetScore = (h: Entity) => {
+    let s = chebyshev(enemy, h) * 2 + (h.hp / Math.max(1, h.maxHp)) * 4
+    if (h.id === focusId) s -= 2.5
+    if (expectedValue(enemy, abilities[0], h) >= h.hp) s -= 3
+    return s
+  }
+  const sortedTargets = [...livingParty].sort((a, b) => targetScore(a) - targetScore(b))
   const primary = sortedTargets[0]
 
   const bestAbility =
@@ -4680,6 +4686,15 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
         } else {
           if (dTarget <= 1) score += 8
           score += elev * 2
+          // Flank: stand across the target from an ally instead of queueing behind them.
+          if (dTarget <= 1) {
+            const cx = x - primary.x
+            const cz = z - primary.z
+            const flanked = allLiving.some((o) =>
+              o.id !== enemy.id && (o.faction === 'enemy' || o.disposition === 'hostile') && chebyshev(o, primary) <= 1 &&
+              (o.x - primary.x) * cx + (o.z - primary.z) * cz < 0)
+            if (flanked) score += 5
+          }
         }
 
         // Slight tie-breaker preferring shorter walk distance

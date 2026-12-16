@@ -98,6 +98,7 @@ import {
 } from '../shared/equipment.js'
 import { adjacentReachable, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
 import { calculateEncounterRating } from '../shared/combatRating.js'
+import { attrMod, rollD20 } from '../shared/dice.js'
 import { buildCampBlueprint } from '../shared/sceneBuilder.js'
 import { exitSideOf, inferExitKind } from '../shared/sceneTransitions.js'
 import {
@@ -570,12 +571,77 @@ function gatherAoETargets(state: GameState, actor: Entity, ab: Ability, centerTa
   })
 }
 
+const MINDLESS_FOE = /skeleton|zombie|golem|ooze|cube|construct|sentinel|wight|ghoul|spawn|mimic|devourer|treant|behemoth|elemental|undead|wraith|specter|revenant/i
+const BEAST_FOE = /wolf|bear|drake|owlbear|harpy|beast|gryphon|spider|basilisk|stalker|hound|boar|rat|bat|serpent|crocodile|cat/i
+
+/**
+ * Badly hurt and losing, a living foe may break: beasts flee, people throw down their weapons and
+ * beg for mercy, so a fight can end in talk. Bosses and the mindless fight on. Returns true when the
+ * enemy broke (their turn is spent).
+ */
+export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventSink, rng: () => number = Math.random): boolean {
+  if (enemy.moraleTested || enemy.isBoss || enemy.tier === 'boss') return false
+  const kind = `${enemy.template || ''} ${enemy.name || ''}`
+  if (MINDLESS_FOE.test(kind)) return false
+  const foes = hostiles(state).filter((e) => e.hp > 0)
+  const heroes = party(state).filter((p) => p.hp > 0)
+  const ratio = enemy.hp / Math.max(1, enemy.maxHp)
+  const alone = foes.length === 1
+  const outnumbered = heroes.length >= foes.length * 2
+  if (!((ratio <= 0.25 && (alone || outnumbered)) || (ratio <= 0.4 && alone && heroes.length >= 3))) return false
+  enemy.moraleTested = true
+  const roll = rollD20('none', rng).kept
+  const total = roll + attrMod(enemy.attributes?.presence ?? 10)
+  if (total >= 12) {
+    pushCombatLog(state, events, `${enemy.name} grits their teeth and fights on (morale ${total} vs 12).`)
+    return false
+  }
+  const beast = BEAST_FOE.test(kind)
+  state.combat.order = state.combat.order.filter((id) => id !== enemy.id)
+  enemy.faction = 'npc'
+  enemy.isNpc = true
+  enemy.disposition = 'neutral'
+  enemy.conditions = [...(enemy.conditions || []).filter((c) => c.id !== 'surrendered' && c.id !== 'fleeing'),
+    { id: beast ? 'fleeing' : 'surrendered', name: beast ? 'Fleeing' : 'Surrendered', turns: -1 }]
+  if (beast && state.scene) {
+    // Bolt as far from the party as this turn allows.
+    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemy.id] })
+    const speed = effectiveSpeed(enemy, state.combat.round || 1, true)
+    const field = flood(grid, { x: enemy.x, z: enemy.z }, Math.max(1, speed))
+    let best: GridPoint | null = null
+    let bestD = -1
+    for (let z = 0; z < grid.d; z++) {
+      for (let x = 0; x < grid.w; x++) {
+        if (!Number.isFinite(field.dist[idx(grid, x, z)])) continue
+        const d = Math.min(...heroes.map((h) => chebyshev(h, { x, z })))
+        if (d > bestD) { bestD = d; best = { x, z } }
+      }
+    }
+    if (best) {
+      const path = pathTo(grid, field, best)
+      if (path && path.length) {
+        events.walkedPaths[enemy.id] = [{ x: enemy.x, z: enemy.z }, ...path]
+        enemy.x = best.x
+        enemy.z = best.z
+      }
+    }
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'FLEES', color: '#facc15' })
+    pushCombatLog(state, events, `${enemy.name} breaks and flees the fight!`)
+  } else {
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'SURRENDERS', color: '#facc15' })
+    pushCombatLog(state, events, `${enemy.name} throws down their weapon and begs for mercy! You could question them, let them go, or finish it.`)
+  }
+  return true
+}
+
 function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSink) {
   const enemy = state.entities[enemyId]
   if (!enemy || enemy.hp <= 0) return
+  if (enemy.faction !== 'enemy' && enemy.disposition !== 'hostile') return
 
   const livingParty = party(state).filter((p) => p.hp > 0)
   if (livingParty.length === 0) return
+  if (checkEnemyMorale(state, enemy, events)) return
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
@@ -746,7 +812,13 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   const livingNow = party(state).filter((p) => p.hp > 0)
   livingNow.sort((a, b) => chebyshev(a, { x: curX, z: curZ }) - chebyshev(b, { x: curX, z: curZ }))
-  const attackTarget = livingNow[0]
+  // Keep to the planned target (wounded, flanked, or the one the pack is on) when it is in reach;
+  // otherwise take the most wounded hero in reach, and only then the nearest.
+  const here = { x: curX, z: curZ }
+  const reachable = (h: Entity) => isWithinAbilityRange(here, h, pickBestEnemyAbility(here, h))
+  const planned = livingNow.find((h) => h.id === target.id && reachable(h))
+  const wounded = [...livingNow].filter(reachable).sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0]
+  const attackTarget = planned || wounded || livingNow[0]
   if (attackTarget) {
     ab = pickBestEnemyAbility({ x: curX, z: curZ }, attackTarget)
   }
@@ -786,6 +858,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       center: targetPos,
     })
     applyOutcomeWithFeedback(state, enemy, ab, targetPos, affectedTargets, outcome, events)
+    if (!canCastSelf && attackTarget.hp > 0) state.combat.focusTargetId = attackTarget.id
   } else {
     pushCombatLog(state, events, `${enemy.name} advances into tactical position.`)
   }

@@ -173,6 +173,8 @@ export type EnemyTemplateId =
 
 export type ConditionId =
   | 'prone'
+  | 'surrendered'
+  | 'fleeing'
   | 'burning'
   | 'poisoned'
   | 'hidden'
@@ -314,6 +316,8 @@ export interface Entity {
   bossTitle?: string
   /** Enemy threat classification */
   tier?: 'minion' | 'standard' | 'elite' | 'boss'
+  /** Morale already tested this fight (an enemy breaks at most once). */
+  moraleTested?: boolean
 }
 
 export interface Feat {
@@ -1495,6 +1499,8 @@ export interface CombatState {
   movementLeft: number
   /** Per-combatant turn resources for BG3-style shared initiative and independent character budgets */
   combatantResources?: Record<string, CombatantResource>
+  /** The hero enemies are ganging up on this round (focus fire). */
+  focusTargetId?: string
 }
 
 export type LogKind = 'dm' | 'player' | 'roll' | 'system' | 'combat'
