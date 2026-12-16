@@ -1,5 +1,6 @@
 import { claudeJSON } from './claude.js'
-import { getGeminiModelCandidates } from './gemini.js'
+import { geminiErrorStatus, getGeminiModelCandidates } from './gemini.js'
+import { logDMFailure } from '../dmFailureLog.js'
 import { geminiThinkingConfig } from '../../shared/aiGeminiShared.js'
 import { WORLD_BIBLE_SCHEMA, buildWorldBiblePrompt, sanitizeWorldBible, type WorldBible } from '../../shared/worldBible.js'
 
@@ -23,7 +24,7 @@ export async function generateWorldBible(
       const { GoogleGenAI } = await import('@google/genai')
       const ai = new GoogleGenAI({ apiKey: keys.geminiKey })
       for (const model of getGeminiModelCandidates(geminiModel)) {
-        try {
+        for (let attempt = 0; attempt < 2 && !raw; attempt++) try {
           const resp = await ai.models.generateContent({
             model,
             contents: prompt,
@@ -38,11 +39,19 @@ export async function generateWorldBible(
           })
           if (resp?.text) {
             raw = JSON.parse(resp.text)
-            if (sanitizeWorldBible(raw, title)) break
+            if (!sanitizeWorldBible(raw, title)) {
+              raw = null
+              logDMFailure({ provider: 'gemini', model, attempt, note: 'world bible: unusable JSON' })
+            }
           }
-        } catch {
-          // try the next candidate model
+        } catch (err) {
+          const status = geminiErrorStatus(err)
+          logDMFailure({ provider: 'gemini', model, status, attempt, note: 'world bible' })
+          // Servers busy: one short retry on this model; anything else, try the next model.
+          if (status >= 500 && status !== 501 && attempt === 0) await new Promise((r) => setTimeout(r, 1500))
+          else break
         }
+        if (raw) break
       }
     } else if (keys.openaiKey) {
       const { OpenAI } = await import('openai')
