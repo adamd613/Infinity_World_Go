@@ -874,6 +874,20 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 	var is_camp := bool(scene.get("isCamp", false))
 	var in_combat := bool(state.get("combat", {}).get("active", false))
 
+	# In dark places one hero carries a torch: the party leader, or the first conscious member.
+	var theme := str(scene.get("theme", "")).to_lower()
+	var is_dark := not is_camp and RegEx.create_from_string("crypt|cave|cavern|sewer|dungeon|catacomb|tomb|mine|abyss|vault|underdark|barrow").search(theme) != null
+	var torchbearer := ""
+	if is_dark:
+		var party_ids: Array = state.get("partyIds", [])
+		var lead := str(state.get("leaderId", ""))
+		var order: Array = ([lead] if lead in party_ids else []) + party_ids
+		for pid in order:
+			var pe: Dictionary = entities.get(pid, {})
+			if not pe.is_empty() and int(pe.get("hp", 1)) > 0:
+				torchbearer = str(pid)
+				break
+
 	var keep_ids := {}
 	for eid in entities.keys():
 		var ent: Dictionary = entities[eid]
@@ -899,6 +913,7 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			var u: UnitController = units_by_id[eid]
 			u.update_from_state(ent, path_cells, in_combat)
 			u.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
+			u.set_torchbearer(eid == torchbearer)
 			u.set_selected(eid == active_id)
 		else:
 			var nu := UnitController.new()
@@ -906,6 +921,7 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			unit_scene_container.add_child(nu)
 			nu.setup(ent, tile_size)
 			nu.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
+			nu.set_torchbearer(eid == torchbearer)
 			nu.set_selected(eid == active_id)
 			units_by_id[eid] = nu
 

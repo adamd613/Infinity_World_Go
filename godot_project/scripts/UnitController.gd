@@ -71,6 +71,87 @@ func _idle_key() -> String:
 	return "idle_combat" if is_in_combat else rest_idle
 
 
+var torch: Node3D
+var torch_light: OmniLight3D
+var torch_flicker: float = 0.0
+
+
+## Carry a lit torch in the left hand and idle with it raised (dark places). Off puts it away.
+func set_torchbearer(on: bool) -> void:
+	if on == (torch != null):
+		if on:
+			set_rest_idle("idle_torch")
+		return
+	if not on:
+		if is_instance_valid(torch):
+			torch.get_parent().queue_free()
+		torch = null
+		torch_light = null
+		if rest_idle == "idle_torch":
+			set_rest_idle("idle")
+		return
+	if model_root == null or not clip_map.has("idle_torch"):
+		return
+	var skels := model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty() or (skels[0] as Skeleton3D).find_bone("DEF-hand.L") < 0:
+		return
+	var att := BoneAttachment3D.new()
+	att.bone_name = "DEF-hand.L"
+	skels[0].add_child(att)
+	torch = Node3D.new()
+	torch.name = "Torch"
+	att.add_child(torch)
+	var stick := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.03
+	cyl.bottom_radius = 0.022
+	cyl.height = 0.5
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.30, 0.19, 0.10)
+	wood.roughness = 0.9
+	cyl.material = wood
+	stick.mesh = cyl
+	stick.position.y = 0.12
+	torch.add_child(stick)
+	var head := MeshInstance3D.new()
+	var wrap := CylinderMesh.new()
+	wrap.top_radius = 0.045
+	wrap.bottom_radius = 0.035
+	wrap.height = 0.1
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(0.16, 0.10, 0.06)
+	cloth.emission_enabled = true
+	cloth.emission = Color(1.0, 0.45, 0.12)
+	cloth.emission_energy_multiplier = 0.6
+	wrap.material = cloth
+	head.mesh = wrap
+	head.position.y = 0.38
+	torch.add_child(head)
+	if terrain and terrain.vfx_manager:
+		var flame := terrain.vfx_manager.create_fire_particles(Color(1.0, 0.62, 0.22), 0.05)
+		flame.position.y = 0.44
+		flame.amount = 24
+		flame.local_coords = false
+		torch.add_child(flame)
+	torch_light = OmniLight3D.new()
+	torch_light.light_color = Color(1.0, 0.66, 0.32)
+	torch_light.light_energy = 2.3
+	torch_light.omni_range = 7.0
+	torch_light.omni_attenuation = 1.4
+	torch_light.position.y = 0.5
+	torch.add_child(torch_light)
+	set_rest_idle("idle_torch")
+
+
+## The torch follows the hand but stays upright and at real size, whatever the bone's axes and scale.
+func _update_torch(delta: float) -> void:
+	if not is_instance_valid(torch):
+		return
+	torch.global_basis = Basis.IDENTITY
+	torch_flicker += delta * 9.0
+	torch_light.light_energy = 2.3 + sin(torch_flicker) * 0.18 + sin(torch_flicker * 2.7) * 0.12
+
+
 ## Sit down by the fire (or stand back up). Takes effect at the next idle.
 func set_rest_idle(key: String) -> void:
 	if not clip_map.has(key):
@@ -490,12 +571,16 @@ func _build_animation_tree() -> bool:
 
 	var gait_trans := AnimationNodeTransition.new()
 	gait_trans.xfade_time = 0.22
-	gait_trans.input_count = 5
+	gait_trans.input_count = 6
 	gait_trans.set_input_name(0, "idle")
 	gait_trans.set_input_name(1, "idle_combat")
 	gait_trans.set_input_name(2, "walk")
 	gait_trans.set_input_name(3, "run")
 	gait_trans.set_input_name(4, "idle_sit")
+	gait_trans.set_input_name(5, "idle_torch")
+
+	var torch_anim := AnimationNodeAnimation.new()
+	torch_anim.animation = clip_map.get("idle_torch", clip_map["idle"])
 
 	var sit_anim := AnimationNodeAnimation.new()
 	sit_anim.animation = clip_map.get("idle_sit", clip_map["idle"])
@@ -523,6 +608,7 @@ func _build_animation_tree() -> bool:
 	blend_tree.add_node("WalkAnim", walk_anim)
 	blend_tree.add_node("RunAnim", run_anim)
 	blend_tree.add_node("SitAnim", sit_anim)
+	blend_tree.add_node("TorchAnim", torch_anim)
 	blend_tree.add_node("GaitTransition", gait_trans)
 	blend_tree.add_node("LocomotionScale", loco_scale)
 	blend_tree.add_node("ActionClip", action_clip)
@@ -535,6 +621,7 @@ func _build_animation_tree() -> bool:
 	blend_tree.connect_node("GaitTransition", 2, "WalkAnim")
 	blend_tree.connect_node("GaitTransition", 3, "RunAnim")
 	blend_tree.connect_node("GaitTransition", 4, "SitAnim")
+	blend_tree.connect_node("GaitTransition", 5, "TorchAnim")
 	blend_tree.connect_node("LocomotionScale", 0, "GaitTransition")
 	blend_tree.connect_node("ActionOneShot", 0, "LocomotionScale")
 	blend_tree.connect_node("ActionOneShot", 1, "ActionClip")
@@ -577,7 +664,7 @@ func _play_canonical(key: String) -> void:
 			if was_downed:
 				was_downed = false
 				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
-			if key in ["idle", "idle_combat", "walk", "run", "idle_sit"]:
+			if key in ["idle", "idle_combat", "walk", "run", "idle_sit", "idle_torch"]:
 				_set_gait(key, 1.0)
 			current_clip = "anim_tree:" + key
 		return
@@ -963,6 +1050,7 @@ func _remaining_path_distance() -> float:
 
 
 func _process(delta: float) -> void:
+	_update_torch(delta)
 	# Motion runs at render rate so movement stays smooth on high refresh displays.
 	_tick_motion(delta)
 	if hp_bar_root and hp_bar_root.visible:

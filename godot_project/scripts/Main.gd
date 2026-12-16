@@ -2387,6 +2387,8 @@ func _run_autotest_sequence() -> void:
 	for k in ["cast", "heal", "attack", "fire"]:
 		hitch.append("%s %.0f/%.0fms" % [k, await _measure_vfx_hitch(k), await _measure_vfx_hitch(k)])
 	print("[IWAutoTest] VFX_HITCH first/second worst frame: %s" % ", ".join(hitch))
+	var anim_report := _check_all_animations()
+	print("[IWAutoTest] ANIMCHECK Models=%d Clips=%d Problems=%d %s" % [anim_report.models, anim_report.clips, anim_report.problems.size(), "; ".join(anim_report.problems.slice(0, 12))])
 	if "--iw-hitch-only" in OS.get_cmdline_user_args():
 		get_tree().quit()
 		return
@@ -3203,4 +3205,70 @@ func _measure_vfx_hitch(kind: String) -> float:
 		worst = maxf(worst, (now - last) / 1000.0)
 		last = now
 	return worst
+
+
+## Autotest: loads every character and creature model, plays every clip at a few points and checks
+## for missing core clips, zero-length clips and broken poses (NaN, collapsed or exploded bones).
+func _check_all_animations() -> Dictionary:
+	var report := {"models": 0, "clips": 0, "problems": []}
+	# Run is optional: units without one jog with a faster walk.
+	var humanoid_needs := ["idle", "walk", "attack", "hit", "death"]
+	var creature_needs := ["idle", "walk", "attack"]
+	for dir_path in ["res://assets/overrides", "res://assets/characters", "res://assets/creatures"]:
+		var dir := DirAccess.open(dir_path)
+		if dir == null:
+			continue
+		for file in dir.get_files():
+			if not file.ends_with(".glb"):
+				continue
+			var packed := load(dir_path.path_join(file)) as PackedScene
+			if packed == null:
+				report.problems.append("%s: won't load" % file)
+				continue
+			var inst := packed.instantiate() as Node3D
+			inst.position = Vector3(0, -400, 0)
+			add_child(inst)
+			report.models += 1
+			var players := inst.find_children("*", "AnimationPlayer", true, false)
+			var skels := inst.find_children("*", "Skeleton3D", true, false)
+			if players.is_empty() or skels.is_empty():
+				if dir_path != "res://assets/characters":
+					report.problems.append("%s: no animations or skeleton" % file)
+				inst.queue_free()
+				continue
+			var ap := players[0] as AnimationPlayer
+			var sk := skels[0] as Skeleton3D
+			var names := ap.get_animation_list()
+			var joined := " ".join(names).to_lower()
+			for need in (creature_needs if dir_path.ends_with("creatures") else humanoid_needs):
+				var alt: String = {"hit": "flinch", "death": "downed"}.get(need, need)
+				if not (need in joined or alt in joined):
+					report.problems.append("%s: no %s clip" % [file, need])
+			var height := 0.0
+			for b in sk.get_bone_count():
+				height = maxf(height, sk.get_bone_global_rest(b).origin.y)
+			for clip in names:
+				report.clips += 1
+				var anim := ap.get_animation(clip)
+				if anim == null or anim.length <= 0.01:
+					report.problems.append("%s: %s is empty" % [file, clip])
+					continue
+				ap.play(clip)
+				for f in [0.0, 0.5, 0.95]:
+					ap.seek(anim.length * f, true)
+					var bad := ""
+					for b in sk.get_bone_count():
+						var o := sk.get_bone_global_pose(b).origin
+						if not (is_finite(o.x) and is_finite(o.y) and is_finite(o.z)):
+							bad = "NaN pose"
+						elif height > 0.01 and o.length() > height * 4.0:
+							bad = "a bone flies off (%s)" % sk.get_bone_name(b)
+						if not bad.is_empty():
+							break
+					if not bad.is_empty():
+						report.problems.append("%s: %s has %s" % [file, clip, bad])
+						break
+				ap.stop()
+			inst.queue_free()
+	return report
 
