@@ -950,6 +950,21 @@ func _process(delta: float) -> void:
 				hp_bar_root.global_basis = cam.global_basis
 
 
+## Eases onto the height of the cell underfoot: a quick step up or down at each ledge, like
+## taking a stair, and settles exactly on the waypoint's height on arrival.
+func _follow_ground(delta: float, target_y: float, dist_left: float, dir: Vector3) -> void:
+	var gy := target_y
+	if terrain:
+		# Step up slightly before the ledge (so feet don't clip into it), step down just after.
+		var here := terrain.get_world_y(global_position.x, global_position.z)
+		var ahead := terrain.get_world_y(global_position.x + dir.x * 0.28, global_position.z + dir.z * 0.28)
+		gy = maxf(here, ahead) if ahead > here else here
+	if dist_left < 0.05:
+		gy = target_y
+	var rate := 16.0 if gy > global_position.y else 11.0
+	global_position.y = lerpf(global_position.y, gy, minf(1.0, delta * rate))
+
+
 func _tick_motion(delta: float) -> void:
 	if selection_ring and selection_ring.visible and is_selected_unit:
 		ring_pulse_time += delta
@@ -993,7 +1008,10 @@ func _tick_motion(delta: float) -> void:
 			path_queue.remove_at(0)
 			start_jump(target)
 			return
+		# Walk on the flat; height comes from the ground underfoot (below), not from a straight line
+		# between waypoints, which floated over drops and sank into steps on long string-pulled legs.
 		var to_target := target - global_position
+		to_target.y = 0.0
 		var dist := to_target.length()
 		# Round corners: hand off to the next waypoint a little early unless it is the last or a jump.
 		var corner_cut := 0.08
@@ -1028,7 +1046,8 @@ func _tick_motion(delta: float) -> void:
 		var step_dist := minf(dist, current_speed * delta)
 		var prev_pos := global_position
 		global_position += dir * step_dist
-		max_frame_jump = maxf(max_frame_jump, prev_pos.distance_to(global_position))
+		_follow_ground(delta, target.y, dist - step_dist, dir)
+		max_frame_jump = maxf(max_frame_jump, Vector2(prev_pos.x - global_position.x, prev_pos.z - global_position.z).length())
 		var actual_v := step_dist / maxf(delta, 0.0001)
 		peak_speed = maxf(peak_speed, actual_v)
 

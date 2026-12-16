@@ -2402,6 +2402,10 @@ func _run_autotest_sequence() -> void:
 				loc.get("peak_speed", 0.0), loc.get("max_jump", 0.0),
 				str(adbg.get("current_gait", "")), str(adbg.get("anim_tree", false))
 			])
+			while u.is_moving():
+				await get_tree().process_frame
+			await get_tree().create_timer(0.3).timeout
+			print("[IWAutoTest] GROUND Gap=%.3f" % absf(u.global_position.y - scene_builder.get_world_y(u.global_position.x, u.global_position.z)))
 
 	if not await _test_dm_presentation():
 		push_error("DM presentation (narration, dialogue, leave) failed")
