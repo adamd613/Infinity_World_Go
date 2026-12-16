@@ -1,5 +1,6 @@
 import type { DMRequest, Effect, RollRecord, SceneBlueprint, SceneSpec, GameState, Entity, Theme, ObstacleType, PlacementZone, RaceId } from './types.js'
 import { rollCheck } from './rules.js'
+import { averageDice, rollDice } from './dice.js'
 import { generateScene, sanitizeSpec, detectThemeFromPrompt } from './sceneBuilder.js'
 import { hasDistinctNonPartyNpc, isNameAlreadyInCompany, isRecruitmentPlayerIntent } from './recruitment.js'
 import { findEntity, isPlaceholderSceneName, orderEffectsForExecution } from './state.js'
@@ -141,27 +142,31 @@ export const GEMINI_TOOLS_CONFIG = [
     functionDeclarations: [
       {
         name: 'deal_damage',
-        description: 'Deal damage to an entity (party member, enemy, or NPC).',
+        description: 'Deal damage to an entity (party member, enemy, or NPC). Say how hard it hits; the engine rolls the dice. Never write damage numbers in your prose.',
         parametersJsonSchema: {
           type: 'object',
           properties: {
             targetId: { type: 'string', description: 'ID or exact name of the entity taking damage' },
-            amount: { type: 'integer', description: 'Amount of damage' },
+            severity: {
+              type: 'string',
+              enum: ['graze', 'light', 'moderate', 'heavy', 'deadly'],
+              description: 'graze: a scratch; light: a solid blow; moderate: a serious wound; heavy: a crushing hit; deadly: could fell a hero outright',
+            },
             damageType: { type: 'string', description: 'slashing, piercing, bludgeoning, fire, cold, necrotic, radiant, force' },
           },
-          required: ['targetId', 'amount'],
+          required: ['targetId', 'severity'],
         },
       },
       {
         name: 'heal_target',
-        description: 'Restore HP to an entity.',
+        description: 'Restore HP to an entity. Say how much it helps; the engine rolls the dice.',
         parametersJsonSchema: {
           type: 'object',
           properties: {
             targetId: { type: 'string', description: 'ID or exact name of the entity being healed' },
-            amount: { type: 'integer', description: 'Amount of HP restored' },
+            strength: { type: 'string', enum: ['minor', 'moderate', 'major'], description: 'minor: a bandage or sip; moderate: a potion or prayer; major: powerful magic' },
           },
-          required: ['targetId', 'amount'],
+          required: ['targetId', 'strength'],
         },
       },
       {
@@ -1644,6 +1649,47 @@ export interface ProcessedToolCalls {
   combatReason?: string
 }
 
+/** Dice for DM-declared damage and healing, scaled to the party's level (tier 1 at levels 1-2). */
+export function narrativeDice(kind: 'damage' | 'heal', band: string, partyLevel: number): string {
+  const t = Math.max(1, Math.min(5, Math.ceil(partyLevel / 2)))
+  if (kind === 'heal') {
+    return band === 'major' ? `${4 * t}d4+${4 * t}` : band === 'moderate' ? `${2 * t}d4+${2 * t}` : `1d4+${t}`
+  }
+  switch (band) {
+    case 'graze': return `1d4`
+    case 'light': return `${t}d6`
+    case 'heavy': return `${t + 1}d10`
+    case 'deadly': return `${t + 2}d10`
+    default: return `${t + 1}d6`
+  }
+}
+
+/**
+ * The engine, not the model, decides how much: a named band is rolled; an old-style raw amount
+ * is snapped to the nearest band for the party's level and rolled, so invented numbers can't
+ * one-shot a hero or heal a whole party.
+ */
+export function rollNarrativeAmount(kind: 'damage' | 'heal', band: unknown, rawAmount: unknown, state: GameState, rng: () => number = Math.random) {
+  const heroes = (state.partyIds || []).map((id) => state.entities?.[id]).filter(Boolean) as Entity[]
+  const level = heroes.length ? Math.round(heroes.reduce((s, h) => s + (h.level || 1), 0) / heroes.length) : 1
+  const bands = kind === 'heal' ? ['minor', 'moderate', 'major'] : ['graze', 'light', 'moderate', 'heavy', 'deadly']
+  let chosen = typeof band === 'string' && bands.includes(band.toLowerCase()) ? band.toLowerCase() : ''
+  const raw = Number(rawAmount)
+  if (!chosen && Number.isFinite(raw) && raw > 0) {
+    chosen = bands.reduce((best, b) =>
+      Math.abs(averageDice(narrativeDice(kind, b, level)) - raw) < Math.abs(averageDice(narrativeDice(kind, best, level)) - raw) ? b : best, bands[0])
+  }
+  if (!chosen) chosen = kind === 'heal' ? 'moderate' : 'light'
+  const expr = narrativeDice(kind, chosen, level)
+  const res = rollDice(expr, rng)
+  return { ...res, total: Math.max(1, res.total), expr, band: chosen }
+}
+
+function narrativeRollRecord(kind: 'damage' | 'heal', r: ReturnType<typeof rollNarrativeAmount>, targetName: string, damageType?: unknown): RollRecord {
+  const what = kind === 'heal' ? 'Healing' : `${String(damageType || '').trim() ? String(damageType).trim() + ' ' : ''}damage`.replace(/^./, (c) => c.toUpperCase())
+  return { kind, label: `${what} (${r.band}, ${r.expr}) → ${targetName}`, actorName: 'Dungeon Master', dice: r.dice, sides: r.sides, modifier: r.bonus, total: r.total }
+}
+
 export function processGeminiFunctionCalls(
   functionCalls: any[],
   req: DMRequest,
@@ -1664,19 +1710,14 @@ export function processGeminiFunctionCalls(
 
     if (callName === 'deal_damage') {
       const targetId = resolveTargetId(String(args.targetId), req.state)
-      effects.push({
-        type: 'damage',
-        targetId,
-        amount: Number(args.amount) || 1,
-        damageType: args.damageType,
-      })
+      const r = rollNarrativeAmount('damage', args.severity, args.amount, req.state)
+      effects.push({ type: 'damage', targetId, amount: r.total, damageType: args.damageType })
+      rolls.push(narrativeRollRecord('damage', r, req.state.entities?.[targetId]?.name || String(args.targetId), args.damageType))
     } else if (callName === 'heal_target') {
       const targetId = resolveTargetId(String(args.targetId), req.state)
-      effects.push({
-        type: 'heal',
-        targetId,
-        amount: Number(args.amount) || 1,
-      })
+      const r = rollNarrativeAmount('heal', args.strength ?? args.severity, args.amount, req.state)
+      effects.push({ type: 'heal', targetId, amount: r.total })
+      rolls.push(narrativeRollRecord('heal', r, req.state.entities?.[targetId]?.name || String(args.targetId)))
     } else if (callName === 'apply_condition') {
       const targetId = resolveTargetId(String(args.targetId), req.state)
       effects.push({
