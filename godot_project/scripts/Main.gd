@@ -2495,6 +2495,30 @@ func _run_autotest_sequence() -> void:
 	sheet.save_png(ProjectSettings.globalize_path("res://../autotest_screenshots/autotest_02d_portraits.png"))
 	print("[IWAutoTest] PORTRAITS Made=%d Units=%d" % [portrait_studio._cache.size(), scene_builder.units_by_id.size()])
 
+	# Left-drag pans the map; a press and release without moving is still a click.
+	tactical_cam.follow_target = null
+	var pan_start := tactical_cam.target_position
+	var mid := get_viewport().get_visible_rect().size * 0.5
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = mid
+	tactical_cam._unhandled_input(press)
+	for step in 6:
+		var mv := InputEventMouseMotion.new()
+		mv.position = mid + Vector2(30.0 * (step + 1), 0.0)
+		mv.relative = Vector2(30.0, 0.0)
+		tactical_cam._unhandled_input(mv)
+	var release := press.duplicate() as InputEventMouseButton
+	release.pressed = false
+	release.position = mid + Vector2(180.0, 0.0)
+	tactical_cam._unhandled_input(release)
+	var panned := tactical_cam.target_position.distance_to(pan_start)
+	print("[IWAutoTest] DRAG_PAN Moved=%.2f Panning=%s" % [panned, tactical_cam.lmb_panning])
+	if panned < 1.0:
+		push_error("Left-drag did not pan the camera")
+	tactical_cam.target_position = pan_start
+
 	# Gear on the model: put a helm, a hood and a wizard hat on the party with magic weapons.
 	var gear_names := ["Iron Helm", "Shadow Hood", "Wizard Hat", "Silver Circlet", "Horned Helm"]
 	var gear_rar := ["rare", "uncommon", "epic", "legendary", "common"]

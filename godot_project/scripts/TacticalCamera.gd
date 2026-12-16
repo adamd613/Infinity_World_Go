@@ -41,6 +41,11 @@ var last_hover_eid: String = ""
 var last_hover_it: String = ""
 var rmb_press_pos: Vector2 = Vector2.ZERO
 var rmb_drag_dist: float = 0.0
+## Left button: a click picks on release; holding and dragging past a few pixels pans the map instead.
+var lmb_down: bool = false
+var lmb_press_pos: Vector2 = Vector2.ZERO
+var lmb_panning: bool = false
+const LMB_PAN_THRESHOLD := 7.0
 var shake_trauma: float = 0.0
 var shake_time: float = 0.0
 
@@ -436,11 +441,21 @@ func _unhandled_input(event: InputEvent) -> void:
 					right_click_pressed.emit()
 					if not suppress_next_context_menu:
 						_check_context_menu(mb.position)
-		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			if mb.shift_pressed:
-				_check_context_menu(mb.position)
-			else:
-				_pick_screen_point(mb.position)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if mb.shift_pressed:
+					_check_context_menu(mb.position)
+				else:
+					lmb_down = true
+					lmb_panning = false
+					lmb_press_pos = mb.position
+			elif lmb_down:
+				lmb_down = false
+				if lmb_panning:
+					lmb_panning = false
+					Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+				else:
+					_pick_screen_point(lmb_press_pos)
 	elif event is InputEventMagnifyGesture:
 		# Trackpad pinch: spread fingers to zoom in.
 		var mg := event as InputEventMagnifyGesture
@@ -450,11 +465,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		var pg := event as InputEventPanGesture
 		if absf(pg.delta.y) > absf(pg.delta.x) * 0.5:
 			zoom_by(pg.delta.y * 0.55)
+	elif event is InputEventMouseMotion and lmb_down and not dragging_orbit:
+		var lm := event as InputEventMouseMotion
+		if not lmb_panning and lm.position.distance_to(lmb_press_pos) > LMB_PAN_THRESHOLD:
+			lmb_panning = true
+			Input.set_default_cursor_shape(Input.CURSOR_DRAG)
+			# Apply the movement so far, so the map doesn't jump when the drag starts.
+			_drag_pan(lm.position - lmb_press_pos)
+		elif lmb_panning:
+			_drag_pan(lm.relative)
 	elif event is InputEventMouseMotion and dragging_orbit:
 		var mm := event as InputEventMouseMotion
 		rmb_drag_dist += mm.relative.length()
 		yaw_deg -= mm.relative.x * 0.32
 		pitch_deg = clampf(pitch_deg - mm.relative.y * 0.22, -72.0, -22.0)
+
+
+## Grab the ground and drag it: the point under the cursor stays under the cursor.
+func _drag_pan(pixels: Vector2) -> void:
+	if cinematic:
+		return
+	var vp_h := maxf(1.0, get_viewport().get_visible_rect().size.y)
+	var world_per_px := 2.0 * distance * tan(deg_to_rad(cam.fov) * 0.5) / vp_h
+	var yaw_rad := deg_to_rad(yaw_deg)
+	var forward := Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))
+	var right := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad))
+	# Looking down at an angle stretches the ground along the view direction.
+	var depth_stretch := 1.0 / maxf(0.35, sin(deg_to_rad(-pitch_deg)))
+	target_position += (-right * pixels.x + forward * pixels.y * depth_stretch) * world_per_px
+	follow_paused_by_pan = true
 
 
 func _check_context_menu(screen_pos: Vector2) -> void:
