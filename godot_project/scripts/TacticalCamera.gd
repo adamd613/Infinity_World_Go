@@ -43,6 +43,14 @@ var rmb_drag_dist: float = 0.0
 var shake_trauma: float = 0.0
 var shake_time: float = 0.0
 
+# Conversation camera: an over-the-shoulder shot that cuts between speaker and listener.
+var cinematic: bool = false
+var cine_blend: float = 0.0
+var cine_pos: Vector3 = Vector3.ZERO
+var cine_look: Vector3 = Vector3.ZERO
+var cine_goal_pos: Vector3 = Vector3.ZERO
+var cine_goal_look: Vector3 = Vector3.ZERO
+
 
 func _ready() -> void:
 	cam = Camera3D.new()
@@ -86,6 +94,28 @@ func set_follow_target(node: Node3D, resume_follow: bool = true) -> void:
 		follow_paused_by_pan = false
 		if node and is_instance_valid(node):
 			focus_world_point(node.global_position)
+
+
+## Close shot of `subject`, seen from the side facing `other` (BG3-style shot/reverse-shot).
+func cine_frame(subject: Vector3, other: Vector3) -> void:
+	var dir := other - subject
+	dir.y = 0.0
+	if dir.length() < 0.2:
+		dir = Vector3(sin(deg_to_rad(yaw_deg)), 0.0, cos(deg_to_rad(yaw_deg)))
+	dir = dir.normalized()
+	var right := dir.cross(Vector3.UP).normalized()
+	# Swing wider to the side when the other person stands close, so they don't block the shot.
+	var close := clampf(1.0 - ((other - subject).length() - 1.0) / 3.0, 0.0, 1.0)
+	cine_goal_look = subject + Vector3(0.0, 1.4, 0.0)
+	cine_goal_pos = subject + dir * lerpf(2.8, 2.3, close) + right * lerpf(0.9, 1.7, close) + Vector3(0.0, 1.8, 0.0)
+	if not cinematic:
+		cinematic = true
+		cine_pos = cam.global_position
+		cine_look = global_position + Vector3(0.0, 0.85, 0.0)
+
+
+func cine_exit() -> void:
+	cinematic = false
 
 
 func focus_world_point(world_pos: Vector3) -> void:
@@ -240,6 +270,24 @@ func _process(delta: float) -> void:
 
 	_update_hover_ring()
 	_apply_transform(minf(1.0, delta * 12.0))
+	_apply_cinematic(delta)
+
+
+func _apply_cinematic(delta: float) -> void:
+	cine_blend = move_toward(cine_blend, 1.0 if cinematic else 0.0, delta * (1.6 if cinematic else 2.2))
+	if cine_blend <= 0.0:
+		return
+	if cinematic:
+		var k := minf(1.0, delta * 3.2)
+		cine_pos = cine_pos.lerp(cine_goal_pos, k)
+		cine_look = cine_look.lerp(cine_goal_look, k)
+	var t := smoothstep(0.0, 1.0, cine_blend)
+	var normal_look := global_position + Vector3(0.0, 0.85, 0.0)
+	cam.global_position = cam.global_position.lerp(cine_pos, t)
+	var look := normal_look.lerp(cine_look, t)
+	if not cam.global_position.is_equal_approx(look):
+		cam.look_at(look, Vector3.UP)
+	cam.fov = lerpf(44.0, 36.0, t)
 
 
 func _terrain_hit(origin: Vector3, direction: Vector3, distance_to_plane: float) -> Vector3:

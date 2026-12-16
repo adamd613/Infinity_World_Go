@@ -1,0 +1,405 @@
+class_name DialogueStage
+extends Control
+## BG3-style presentation of DM text.
+##  ambient   - subtitle above the action bar that fades on its own; play never stops
+##  narration - subtitle that lingers; after a reading pause the choices slide up with a reply box
+##  dialogue / event - letterboxed conversation: speaker name, numbered choices, Leave always available
+
+signal choice_made(message: String)
+signal leave_requested
+signal dismissed
+
+const READ_CHARS_PER_SEC := 70.0
+
+var mode: String = ""
+var bottom_margin: float = 150.0
+
+var bar_top: ColorRect
+var bar_bottom: ColorRect
+var panel: PanelContainer
+var speaker_lbl: Label
+var body_lbl: RichTextLabel
+var choices_box: VBoxContainer
+var input_row: HBoxContainer
+var input_edit: LineEdit
+var hint_lbl: Label
+var close_btn: Button
+var head: HBoxContainer
+
+var _reveal_tw: Tween
+var _fade_tw: Tween
+var _bars_tw: Tween
+var _pending_options: Array = []
+var _serial: int = 0
+var _waiting: bool = false
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	bar_top = _make_bar(0.0)
+	bar_bottom = _make_bar(1.0)
+
+	panel = PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sb := UIStyle.make_panel_box(Color(0.03, 0.04, 0.07, 0.80), UIStyle.GOLD_BORDER, 10, 1, 16)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.visible = false
+	add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	panel.add_child(vb)
+
+	head = HBoxContainer.new()
+	vb.add_child(head)
+	speaker_lbl = Label.new()
+	speaker_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speaker_lbl.add_theme_font_override("font", UIStyle.font_cinzel_bold())
+	speaker_lbl.add_theme_font_size_override("font_size", 15)
+	speaker_lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	head.add_child(speaker_lbl)
+	close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.flat = true
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Dismiss (Esc)"
+	close_btn.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	close_btn.pressed.connect(_on_close_pressed)
+	head.add_child(close_btn)
+
+	body_lbl = RichTextLabel.new()
+	body_lbl.bbcode_enabled = true
+	body_lbl.fit_content = true
+	body_lbl.scroll_active = false
+	body_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	body_lbl.add_theme_font_override("normal_font", UIStyle.font_body())
+	body_lbl.add_theme_font_size_override("normal_font_size", 16)
+	body_lbl.add_theme_font_size_override("bold_font_size", 16)
+	body_lbl.add_theme_font_size_override("italics_font_size", 16)
+	body_lbl.add_theme_color_override("default_color", UIStyle.TEXT_PARCHMENT)
+	body_lbl.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			skip_reveal()
+	)
+	vb.add_child(body_lbl)
+
+	choices_box = VBoxContainer.new()
+	choices_box.add_theme_constant_override("separation", 4)
+	vb.add_child(choices_box)
+
+	input_row = HBoxContainer.new()
+	input_row.add_theme_constant_override("separation", 6)
+	vb.add_child(input_row)
+	input_edit = LineEdit.new()
+	input_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input_edit.placeholder_text = "Say or do something else..."
+	input_edit.add_theme_font_override("font", UIStyle.font_body())
+	input_edit.text_submitted.connect(func(_t: String) -> void: _submit_input())
+	input_row.add_child(input_edit)
+	var send := Button.new()
+	send.text = "Send"
+	UIStyle.style_button_gold(send)
+	send.pressed.connect(_submit_input)
+	input_row.add_child(send)
+
+	hint_lbl = Label.new()
+	hint_lbl.add_theme_font_override("font", UIStyle.font_body())
+	hint_lbl.add_theme_font_size_override("font_size", 11)
+	hint_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vb.add_child(hint_lbl)
+
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+
+
+func _make_bar(edge: float) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = Color(0, 0, 0, 0.92)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.anchor_left = 0.0
+	r.anchor_right = 1.0
+	r.anchor_top = edge
+	r.anchor_bottom = edge
+	r.offset_left = 0.0
+	r.offset_right = 0.0
+	r.offset_top = 0.0
+	r.offset_bottom = 0.0
+	add_child(r)
+	return r
+
+
+func is_conversation() -> bool:
+	return mode == "dialogue" or mode == "event"
+
+
+func is_showing() -> bool:
+	return panel.visible
+
+
+## Shows one DM reply. `options` come from Main._split_choices (tag, desc).
+func present(body: String, options: Array, pres_mode: String, speaker: String) -> void:
+	_serial += 1
+	_waiting = false
+	var was_conv := is_conversation()
+	mode = pres_mode
+	if _fade_tw:
+		_fade_tw.kill()
+	panel.modulate.a = 1.0
+	panel.visible = true
+	speaker_lbl.text = speaker.to_upper() if not speaker.is_empty() else ("" if mode == "ambient" else "Dungeon Master".to_upper())
+	speaker_lbl.visible = not speaker_lbl.text.is_empty() or mode != "ambient"
+	close_btn.visible = mode != "ambient"
+	head.visible = mode != "ambient" or not speaker.is_empty()
+	var bb := _md_to_bbcode(body)
+	body_lbl.text = "[center][i]%s[/i][/center]" % bb if mode == "ambient" and speaker.is_empty() else bb
+	_pending_options = options.duplicate()
+	if is_conversation() and not _has_leave(_pending_options):
+		_pending_options.append({"tag": "Leave", "desc": "End the conversation.", "local": true})
+	_clear_choices()
+	input_row.visible = false
+	hint_lbl.text = ""
+	if is_conversation() != was_conv:
+		_set_bars(is_conversation())
+	_layout()
+
+	# Typewriter reveal, then a short reading pause before the choices.
+	body_lbl.visible_ratio = 0.0
+	if _reveal_tw:
+		_reveal_tw.kill()
+	var chars := body_lbl.get_total_character_count()
+	var dur := clampf(chars / READ_CHARS_PER_SEC, 0.4, 5.0)
+	var serial := _serial
+	_reveal_tw = create_tween()
+	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
+	_reveal_tw.tween_callback(func() -> void: _after_reveal(serial))
+	_layout.call_deferred()
+
+
+func skip_reveal() -> void:
+	if _reveal_tw and _reveal_tw.is_running():
+		_reveal_tw.kill()
+		body_lbl.visible_ratio = 1.0
+		_after_reveal(_serial, true)
+
+
+func _after_reveal(serial: int, skipped: bool = false) -> void:
+	if serial != _serial:
+		return
+	body_lbl.visible_ratio = 1.0
+	if mode == "ambient":
+		var words := body_lbl.get_parsed_text().split(" ", false).size()
+		_fade_out_after(clampf(words * 0.3, 3.5, 10.0))
+		return
+	var pause := 0.0 if skipped else (0.9 if is_conversation() else 1.4)
+	get_tree().create_timer(pause).timeout.connect(func() -> void:
+		if serial == _serial:
+			_show_choices()
+	)
+
+
+func _show_choices() -> void:
+	_clear_choices()
+	var n := 0
+	for opt: Dictionary in _pending_options:
+		n += 1
+		var tag := str(opt.get("tag", ""))
+		var desc := str(opt.get("desc", ""))
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", UIStyle.font_body())
+		btn.add_theme_font_size_override("font_size", 14)
+		var is_check := "DC" in tag
+		var tag_txt := "" if tag in ["Dialogue", "Choice", "Action", "Freeform Action"] else "[%s] " % tag
+		btn.text = "%d.  %s%s" % [n, tag_txt, desc]
+		var normal := StyleBoxFlat.new()
+		normal.bg_color = Color(0, 0, 0, 0)
+		normal.content_margin_left = 6
+		normal.content_margin_top = 3
+		normal.content_margin_bottom = 3
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(0.83, 0.69, 0.22, 0.16)
+		hover.corner_radius_top_left = 4
+		hover.corner_radius_bottom_left = 4
+		hover.corner_radius_top_right = 4
+		hover.corner_radius_bottom_right = 4
+		btn.add_theme_stylebox_override("normal", normal)
+		btn.add_theme_stylebox_override("hover", hover)
+		btn.add_theme_stylebox_override("pressed", hover)
+		btn.add_theme_color_override("font_color", Color("f0bc66") if is_check else (UIStyle.TEXT_MUTED if opt.get("local", false) else UIStyle.TEXT_PARCHMENT))
+		btn.add_theme_color_override("font_hover_color", UIStyle.GOLD_LIGHT)
+		var o := opt
+		btn.pressed.connect(func() -> void: _pick(o))
+		btn.modulate.a = 0.0
+		choices_box.add_child(btn)
+		var tw := create_tween()
+		tw.tween_interval(0.05 * n)
+		tw.tween_property(btn, "modulate:a", 1.0, 0.22)
+	input_row.visible = true
+	hint_lbl.text = "1-%d choose  ·  Enter to type  ·  Esc to %s" % [n, "leave" if is_conversation() else "dismiss"] if n > 0 else "Enter to type  ·  Esc to dismiss"
+	_layout()
+
+
+func _pick(opt: Dictionary) -> void:
+	if _waiting:
+		return
+	if opt.get("local", false):
+		leave_requested.emit()
+		return
+	AudioManager.play_sfx("SFX_UiClick")
+	choice_made.emit("[%s] %s" % [str(opt.get("tag", "")), str(opt.get("desc", ""))])
+
+
+func _submit_input() -> void:
+	var t := input_edit.text.strip_edges()
+	if t.is_empty() or _waiting:
+		return
+	input_edit.text = ""
+	input_edit.release_focus()
+	choice_made.emit(t)
+
+
+## Shown while the DM answers a choice made in this panel.
+func show_waiting(player_line: String) -> void:
+	_serial += 1
+	_waiting = true
+	_clear_choices()
+	input_row.visible = false
+	if is_conversation():
+		body_lbl.text = "[i][color=#9aa3b5]%s[/color][/i]\n\n[color=#9aa3b5]…[/color]" % _md_to_bbcode(player_line)
+		body_lbl.visible_ratio = 1.0
+		hint_lbl.text = ""
+	else:
+		hide_now()
+
+
+func open_input() -> void:
+	if panel.visible and input_row.visible:
+		input_edit.grab_focus()
+		return
+	_serial += 1
+	mode = "input"
+	if _fade_tw:
+		_fade_tw.kill()
+	panel.modulate.a = 1.0
+	panel.visible = true
+	speaker_lbl.text = "WHAT DO YOU DO?"
+	head.visible = true
+	close_btn.visible = true
+	body_lbl.text = ""
+	_clear_choices()
+	input_row.visible = true
+	hint_lbl.text = "Enter to send  ·  Esc to cancel"
+	_layout()
+	input_edit.grab_focus()
+
+
+func choose_index(i: int) -> bool:
+	if i < 0 or i >= choices_box.get_child_count():
+		return false
+	(choices_box.get_child(i) as Button).pressed.emit()
+	return true
+
+
+## Ends any presentation. Conversation exit is Main's job (camera, HUD), via leave_requested.
+func hide_now() -> void:
+	_serial += 1
+	_waiting = false
+	if is_conversation():
+		_set_bars(false)
+	mode = ""
+	if _reveal_tw:
+		_reveal_tw.kill()
+	if _fade_tw:
+		_fade_tw.kill()
+	if panel.visible:
+		_fade_tw = create_tween()
+		_fade_tw.tween_property(panel, "modulate:a", 0.0, 0.2)
+		_fade_tw.tween_callback(func() -> void: panel.visible = false)
+	input_edit.release_focus()
+
+
+func _on_close_pressed() -> void:
+	if is_conversation():
+		leave_requested.emit()
+	else:
+		hide_now()
+		dismissed.emit()
+
+
+func _fade_out_after(secs: float) -> void:
+	if _fade_tw:
+		_fade_tw.kill()
+	var serial := _serial
+	_fade_tw = create_tween()
+	_fade_tw.tween_interval(secs)
+	_fade_tw.tween_property(panel, "modulate:a", 0.0, 0.8)
+	_fade_tw.tween_callback(func() -> void:
+		if serial == _serial:
+			panel.visible = false
+			mode = ""
+	)
+
+
+func _set_bars(on: bool) -> void:
+	if _bars_tw:
+		_bars_tw.kill()
+	var h := get_viewport_rect().size.y * 0.085 if on else 0.0
+	_bars_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE)
+	_bars_tw.tween_property(bar_top, "offset_bottom", h, 0.45)
+	_bars_tw.tween_property(bar_bottom, "offset_top", -h, 0.45)
+	_bars_tw.chain().tween_callback(_layout)
+
+
+func _layout() -> void:
+	hint_lbl.visible = not hint_lbl.text.is_empty()
+	var vp := get_viewport_rect().size
+	var w := clampf(vp.x * 0.5, 560.0, 860.0)
+	panel.custom_minimum_size.x = w
+	panel.offset_left = -w * 0.5
+	panel.offset_right = w * 0.5
+	var bottom := bottom_margin
+	if is_conversation():
+		bottom = vp.y * 0.085 + 18.0
+	# Bottom-anchored and growing upward, so the panel always fits its content.
+	panel.offset_bottom = -bottom
+	panel.offset_top = -bottom
+
+
+func _clear_choices() -> void:
+	for c in choices_box.get_children():
+		choices_box.remove_child(c)
+		c.queue_free()
+
+
+func _has_leave(options: Array) -> bool:
+	for o: Dictionary in options:
+		var t := (str(o.get("tag", "")) + " " + str(o.get("desc", ""))).to_lower()
+		if t.begins_with("leave") or "[leave" in t or "end the conversation" in t or t.begins_with("goodbye"):
+			return true
+	return false
+
+
+static func _md_to_bbcode(t: String) -> String:
+	var s := t.replace("[", "[lb]")
+	var bold := RegEx.new()
+	bold.compile(r"\*\*(.+?)\*\*")
+	s = bold.sub(s, "[b]$1[/b]", true)
+	var ital := RegEx.new()
+	ital.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
+	s = ital.sub(s, "[i]$1[/i]", true)
+	return s.replace("\n\n\n", "\n\n").strip_edges()

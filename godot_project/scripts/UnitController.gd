@@ -605,6 +605,13 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 	anim_player.play(raw, 0.10)
 
 
+## Turns smoothly to look at a world point (used to face a conversation partner).
+func face_point(world: Vector3, dur: float = 0.35) -> void:
+	var d := world - global_position
+	if Vector2(d.x, d.z).length() > 0.05:
+		_turn_to(atan2(-d.x, -d.z), dur)
+
+
 func _turn_to(target_yaw: float, dur: float) -> void:
 	if face_tween and face_tween.is_valid():
 		face_tween.kill()

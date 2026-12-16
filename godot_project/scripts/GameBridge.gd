@@ -15,6 +15,8 @@ signal busy_changed(is_busy: bool)
 signal status_changed(text: String)
 signal combat_alert_received(text: String)
 
+## How the last DM reply should be shown (mode, speakerId, speakerName); empty for engine replies.
+var last_presentation: Dictionary = {}
 var SERVER_URL := "http://127.0.0.1:%d" % (int(OS.get_environment("IW_SERVER_PORT")) if OS.has_environment("IW_SERVER_PORT") else 8791)
 var config_path := "user://iw_settings.cfg"
 const SAVES_DIR := "user://saves"
@@ -543,6 +545,7 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if not calert.is_empty():
 		combat_alert_received.emit(calert)
 
+	last_presentation = data.get("presentation", {}) if typeof(data.get("presentation")) == TYPE_DICTIONARY else {}
 	var nar := str(data.get("narration", "")).strip_edges()
 	if not nar.is_empty():
 		if not opening:

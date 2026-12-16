@@ -11,6 +11,7 @@ import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
 import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
+import { classifyPresentation, extractPresentationTag } from './presentation.js'
 import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember } from '../shared/rules.js'
@@ -405,7 +406,9 @@ app.post(['/api/chat', '/chat'], async (req, res) => {
       maxTokens,
       temperature,
     })
-    res.json(response)
+    const tag = extractPresentationTag(response.narration)
+    response.narration = tag.text
+    res.json({ ...response, presentation: classifyPresentation(dmReq, response, tag) })
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
     res.status(500).json({ error: "Request could not be completed" })
@@ -465,12 +468,15 @@ app.post(['/api/ue/chat', '/ue/chat'], async (req, res) => {
       temperature,
     })
 
+    const tag = extractPresentationTag(dmResp.narration)
+    dmResp.narration = tag.text
+    const presentation = classifyPresentation(dmReq, dmResp, tag)
     const applied = applyDMResponseToState(dmReq.state, dmResp, {
       kind: dmReq.kind,
       message: dmReq.message,
       actorId,
     })
-    res.json(applied)
+    res.json({ ...applied, presentation })
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
     res.status(500).json({ ok: false, error: 'UE Engine AI DM chat failed' })

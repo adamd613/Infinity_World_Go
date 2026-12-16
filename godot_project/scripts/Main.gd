@@ -107,6 +107,11 @@ var roll_chip_tween: Tween
 var context_target_eid: String = ""
 var context_target_it: String = ""
 var flee_dialog: ConfirmationDialog
+var dialogue_stage: DialogueStage
+var conv_speaker_id: String = ""
+var chronicle_unread: bool = false
+var leave_dialog: ConfirmationDialog
+var hidden_world_labels: Array = []
 
 
 func _ready() -> void:
@@ -127,6 +132,7 @@ func _ready() -> void:
 	_build_roll_chip()
 	_build_targeting_banner()
 	_build_dm_weaving_card()
+	_build_dialogue_stage()
 
 	hover_query_timer = Timer.new()
 	hover_query_timer.one_shot = true
@@ -285,6 +291,8 @@ func _ready() -> void:
 		last_turn_owner_id = ""
 		scene_builder.current_scene_id = ""
 		d20_overlay.visible = false
+		_end_conversation()
+		dialogue_stage.hide_now()
 	)
 	GameBridge.state_updated.connect(_on_state_updated)
 	GameBridge.combat_alert_received.connect(func(msg: String) -> void:
@@ -304,12 +312,15 @@ func _ready() -> void:
 	GameBridge.narration_received.connect(func(txt: String) -> void:
 		_append_log("story", txt)
 		_refresh_quick_chips(txt)
+		_present_dm(txt, GameBridge.last_presentation)
 	)
 	GameBridge.combat_line_received.connect(func(txt: String) -> void:
 		_append_log("combat", txt)
 	)
 	GameBridge.system_message_received.connect(func(txt: String) -> void:
 		_append_log("system", txt)
+		if dialogue_stage._waiting:
+			_present_dm(txt, {"mode": "narration"})
 		if log_filter != "all" and game_hud.visible:
 			_show_xp_banner(txt.left(70))
 	)
@@ -325,6 +336,10 @@ func _ready() -> void:
 		flee_dialog.dialog_text = str(info.get("summary", "Attempt to disengage and flee? (DC %d)" % dc))
 		flee_dialog.popup_centered()
 	)
+
+	# The Chronicle starts closed; the arrow or J opens it as a transcript.
+	if not dm_collapsed:
+		_toggle_dm_collapse()
 
 	AudioManager.play_music_for_context("main")
 	if is_autotest:
@@ -543,7 +558,8 @@ func _toggle_roster_collapse() -> void:
 
 func _toggle_dm_collapse() -> void:
 	dm_collapsed = not dm_collapsed
-	dm_collapse_btn.text = "◀" if dm_collapsed else "▶"
+	chronicle_unread = false
+	_refresh_chronicle_arrow()
 	all_tab_btn.visible = not dm_collapsed
 	story_tab_btn.visible = not dm_collapsed
 	combat_tab_btn.visible = not dm_collapsed
@@ -622,13 +638,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			if kc == KEY_ESCAPE:
 				d20_overlay.accept_result()
 			return
+		if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
+			if kc == KEY_ESCAPE:
+				if dialogue_stage.is_conversation():
+					_end_conversation()
+				else:
+					dialogue_stage.hide_now()
+				get_viewport().set_input_as_handled()
+				return
+			if kc >= KEY_1 and kc <= KEY_9 and dialogue_stage.choose_index(int(kc - KEY_1)):
+				get_viewport().set_input_as_handled()
+				return
+		if kc == KEY_ENTER or kc == KEY_KP_ENTER:
+			if not GameBridge.game_state.get("combat", {}).get("active", false):
+				dialogue_stage.open_input()
+				get_viewport().set_input_as_handled()
+			return
 		match kc:
 			KEY_C:
 				modals_overlay.open_mode("sheet")
 			KEY_I:
 				modals_overlay.open_mode("bag")
 			KEY_J:
-				modals_overlay.open_mode("journal")
+				_toggle_dm_collapse()
 			KEY_M:
 				modals_overlay.open_mode("map")
 			KEY_F:
@@ -750,6 +782,7 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	_sync_targeting_ui()
 
 	# Sync initial Chronicle entries cleanly so it is never blank
+	var fresh_log := log_entries.is_empty()
 	if log_entries.is_empty():
 		var logs: Variant = state.get("log", state.get("logs", []))
 		if typeof(logs) == TYPE_ARRAY and not logs.is_empty():
@@ -770,6 +803,12 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 				_append_log("story", "**%s**\n%s\n\n*Click ground tiles to explore, click enemies to engage, or describe any creative action below.*" % [str(scene.get("name", "Realm")), sc_desc])
 			else:
 				_append_log("story", "**%s**\nA hushed tension hangs over the chamber. Choose your next move." % str(scene.get("name", "Realm")))
+	# A new or loaded campaign opens on its latest DM passage, as narration with its choices.
+	if fresh_log and not is_autotest:
+		for i in range(log_entries.size() - 1, -1, -1):
+			if str(log_entries[i].get("cat", "")) == "story":
+				_present_dm(str(log_entries[i].get("raw", "")), {"mode": "narration"})
+				break
 
 	# XP notification check
 	var hero_ent: Dictionary = state.get("entities", {}).get(GameBridge.active_entity_id, {})
@@ -1426,6 +1465,8 @@ func _guess_portrait_key(ent: Dictionary) -> String:
 func _on_exit_clicked(exit_id: String) -> void:
 	if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
 		return
+	if _world_click_blocked():
+		return
 	_cancel_targeting()
 	var state := GameBridge.game_state
 	var hero: Dictionary = state.entities.get(GameBridge.active_entity_id, {})
@@ -1472,6 +1513,8 @@ func _on_exit_clicked(exit_id: String) -> void:
 func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.game_state.is_empty():
 		return
+	if _world_click_blocked():
+		return
 	if GameBridge.pending_action == "ability":
 		var ability := GameBridge.pending_ability_id
 		var spec: Dictionary = GameBridge.abilities.get(ability, {})
@@ -1493,6 +1536,8 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 
 
 func _on_entity_clicked(eid: String) -> void:
+	if _world_click_blocked():
+		return
 	var entities: Dictionary = GameBridge.game_state.get("entities", {})
 	if not entities.has(eid):
 		return
@@ -1545,6 +1590,8 @@ func _on_entity_clicked(eid: String) -> void:
 
 
 func _on_interactable_clicked(it_id: String) -> void:
+	if _world_click_blocked():
+		return
 	var interacts: Variant = GameBridge.game_state.get("scene", {}).get("interactables", [])
 	var hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
 	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
@@ -1593,10 +1640,158 @@ func _submit_dm_prompt() -> void:
 
 
 func _send_player_message(txt: String) -> void:
+	if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
+		return
 	for chip in quick_chips_row.get_children():
 		chip.disabled = true
 	_append_log("player", txt)
+	if dialogue_stage.is_conversation():
+		dialogue_stage.show_waiting(txt)
+		_frame_conversation(true)
+	elif dialogue_stage.is_showing():
+		dialogue_stage.hide_now()
 	GameBridge.send_dm_chat(txt, "action")
+
+
+# ───────────────────────────── BG3-style DM presentation
+
+func _build_dialogue_stage() -> void:
+	dialogue_stage = DialogueStage.new()
+	dialogue_stage.name = "DialogueStage"
+	game_hud.add_child(dialogue_stage)
+	dialogue_stage.choice_made.connect(func(msg: String) -> void: _send_player_message(msg))
+	dialogue_stage.leave_requested.connect(_end_conversation)
+	bottom_action_bar.resized.connect(_place_dialogue_stage)
+	_place_dialogue_stage()
+	leave_dialog = ConfirmationDialog.new()
+	leave_dialog.title = "Leave the conversation?"
+	leave_dialog.dialog_text = "Walk away from this conversation?"
+	leave_dialog.ok_button_text = "Leave"
+	leave_dialog.cancel_button_text = "Stay"
+	leave_dialog.confirmed.connect(_end_conversation)
+	add_child(leave_dialog)
+
+
+func _place_dialogue_stage() -> void:
+	var vp_h := get_viewport().get_visible_rect().size.y
+	var bar_top := bottom_action_bar.get_global_rect().position.y
+	var margin := vp_h - bar_top + 12.0 if bottom_action_bar.visible and bar_top > vp_h * 0.5 else 190.0
+	dialogue_stage.bottom_margin = clampf(margin, 120.0, vp_h * 0.4)
+	dialogue_stage._layout()
+
+
+func _refresh_chronicle_arrow() -> void:
+	dm_collapse_btn.text = ("◀ •" if chronicle_unread else "◀") if dm_collapsed else "▶"
+	dm_collapse_btn.tooltip_text = "Open the Chronicle transcript (J)" if dm_collapsed else "Hide the Chronicle (J)"
+	dm_collapse_btn.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if chronicle_unread else UIStyle.TEXT_PARCHMENT)
+
+
+## Clicks in the world dismiss narration; in a conversation they ask before walking away.
+func _world_click_blocked() -> bool:
+	if dialogue_stage.is_conversation():
+		if not leave_dialog.visible:
+			leave_dialog.popup_centered(Vector2i(340, 120))
+		return true
+	if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
+		dialogue_stage.hide_now()
+	return false
+
+
+func _present_dm(text: String, pres: Dictionary) -> void:
+	var split := _split_choices(text)
+	var body := str(split.body)
+	var options: Array = split.options
+	if body.is_empty() and options.is_empty():
+		return
+	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+	var mode := str(pres.get("mode", ""))
+	if mode.is_empty():
+		# Engine replies (skill checks, interactions) carry no tag: stay inside an open conversation.
+		if dialogue_stage.is_conversation():
+			mode = dialogue_stage.mode
+		else:
+			mode = "narration" if not options.is_empty() else "ambient"
+	if in_combat:
+		mode = "ambient"
+	var speaker_id := str(pres.get("speakerId", conv_speaker_id if dialogue_stage.is_conversation() else ""))
+	var speaker := str(pres.get("speakerName", ""))
+	if speaker.is_empty() and not speaker_id.is_empty():
+		speaker = str(GameBridge.game_state.get("entities", {}).get(speaker_id, {}).get("name", ""))
+	_place_dialogue_stage()
+	if mode in ["dialogue", "event"]:
+		_begin_conversation(speaker_id)
+	elif dialogue_stage.is_conversation():
+		_end_conversation()
+	dialogue_stage.present(body, options, mode, speaker)
+	if dialogue_stage.is_conversation():
+		_frame_conversation(false)
+
+
+func _begin_conversation(speaker_id: String) -> void:
+	conv_speaker_id = speaker_id if scene_builder.units_by_id.has(speaker_id) else ""
+	if dialogue_stage.is_conversation():
+		return
+	_cancel_targeting()
+	for n: Control in [left_roster, bottom_action_bar, dm_panel, hover_hud_panel]:
+		n.visible = false
+	_set_world_labels(false)
+	var hero_u: Variant = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	var spk_u: Variant = scene_builder.units_by_id.get(conv_speaker_id)
+	if is_instance_valid(hero_u) and is_instance_valid(spk_u):
+		(hero_u as UnitController).face_point((spk_u as UnitController).global_position)
+		(spk_u as UnitController).face_point((hero_u as UnitController).global_position)
+
+
+## Over-the-shoulder shot: on the speaker while they talk, on the hero while the hero answers.
+func _frame_conversation(on_hero: bool) -> void:
+	var hero_u: Variant = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	if not is_instance_valid(hero_u):
+		return
+	var hero_pos := (hero_u as Node3D).global_position
+	var spk_u: Variant = scene_builder.units_by_id.get(conv_speaker_id)
+	if not is_instance_valid(spk_u):
+		# An event with no single speaker: a low dramatic shot from behind the hero.
+		var yaw := deg_to_rad(tactical_cam.yaw_deg)
+		var behind := hero_pos + Vector3(sin(yaw), 0.0, cos(yaw)) * 4.0
+		tactical_cam.cine_frame(hero_pos, behind)
+		return
+	var spk_pos := (spk_u as Node3D).global_position
+	if on_hero:
+		tactical_cam.cine_frame(hero_pos, spk_pos)
+	else:
+		tactical_cam.cine_frame(spk_pos, hero_pos)
+
+
+func _end_conversation() -> void:
+	if leave_dialog and leave_dialog.visible:
+		leave_dialog.hide()
+	var was := dialogue_stage.is_conversation()
+	conv_speaker_id = ""
+	tactical_cam.cine_exit()
+	if was:
+		dialogue_stage.hide_now()
+	if was:
+		for n: Control in [left_roster, bottom_action_bar, dm_panel]:
+			n.visible = true
+		_set_world_labels(true)
+
+
+## Name plates and object labels are tuned for the tactical view; hide them in close-ups.
+func _set_world_labels(on: bool) -> void:
+	for u: Variant in scene_builder.units_by_id.values():
+		if is_instance_valid(u):
+			(u as UnitController).set_overhead_enabled(on)
+	if on:
+		for l: Variant in hidden_world_labels:
+			if is_instance_valid(l):
+				(l as Node3D).visible = true
+		hidden_world_labels.clear()
+		return
+	for l: Node in scene_builder.find_children("*", "Label3D", true, false):
+		var lbl := l as Label3D
+		if lbl.visible:
+			lbl.visible = false
+			hidden_world_labels.append(lbl)
 
 
 func _style_log_filters() -> void:
@@ -1626,6 +1821,9 @@ func _append_log(cat: String, raw_line: String) -> void:
 	var entry := {"cat": cat, "raw": raw_line}
 	if not log_entries.is_empty() and log_entries.back() == entry and cat != "player":
 		return
+	if dm_collapsed and cat != "player" and not chronicle_unread:
+		chronicle_unread = true
+		_refresh_chronicle_arrow()
 	log_entries.append(entry)
 	if log_entries.size() > 70:
 		log_entries.remove_at(0)
@@ -1792,6 +1990,11 @@ func _run_autotest_sequence() -> void:
 				loc.get("peak_speed", 0.0), loc.get("max_jump", 0.0),
 				str(adbg.get("current_gait", "")), str(adbg.get("anim_tree", false))
 			])
+
+	if not await _test_dm_presentation():
+		push_error("DM presentation (narration, dialogue, leave) failed")
+		get_tree().quit(1)
+		return
 
 	_set_action_bar_tab("skills")
 	_set_pending_mode("cast")
@@ -1988,4 +2191,46 @@ func _test_local_settings() -> bool:
 			return false
 		GameBridge.claude_api_key = "fixture-claude"
 		GameBridge.openai_api_key = "fixture-openai"
+	return true
+
+
+func _test_dm_presentation() -> bool:
+	if not dm_collapsed:
+		push_error("Chronicle should start collapsed")
+		return false
+	var sample := "The lantern gutters. **Old Brand** sets down his ale and watches you.\n* **[Insight • DC 12]** Read his face.\n* **[Dialogue]** \"What happened on the ridge?\"\n* **[Travel]** Head for the ridge."
+	_present_dm(sample, {"mode": "narration"})
+	await get_tree().create_timer(3.6).timeout
+	var narr_choices := dialogue_stage.choices_box.get_child_count()
+	await _capture_shot("autotest_03b_narration.png")
+	if narr_choices != 3 or dialogue_stage.is_conversation() or not bottom_action_bar.visible:
+		push_error("Narration choices=%d" % narr_choices)
+		return false
+	var npc_id := ""
+	for eid: String in GameBridge.game_state.get("entities", {}):
+		var ent: Dictionary = GameBridge.game_state.entities[eid]
+		if str(ent.get("faction", "")) != "party" and scene_builder.units_by_id.has(eid):
+			if npc_id.is_empty() or str(ent.get("faction", "")) == "npc":
+				npc_id = eid
+	var talk := "\"You have the look of someone who has seen the seal,\" the stranger says, leaning closer.\n* **[Dialogue]** \"Which seal?\"\n* **[Persuasion • DC 13]** \"Tell me everything, and I'll make it worth your while.\""
+	_present_dm(talk, {"mode": "dialogue", "speakerId": npc_id})
+	await get_tree().create_timer(3.4).timeout
+	var conv_choices := dialogue_stage.choices_box.get_child_count()
+	await _capture_shot("autotest_03c_dialogue.png")
+	print("[IWAutoTest] DIALOGUE Speaker=%s Choices=%d Cinematic=%s HudHidden=%s Letterbox=%s/%s" % [npc_id, conv_choices, str(tactical_cam.cinematic), str(not bottom_action_bar.visible), str(dialogue_stage.bar_top.get_global_rect()), str(dialogue_stage.bar_bottom.get_global_rect())])
+	if not dialogue_stage.is_conversation() or conv_choices != 3 or bottom_action_bar.visible:
+		return false
+	if not _world_click_blocked() or not leave_dialog.visible:
+		push_error("Clicking the world during a conversation should ask to leave")
+		return false
+	leave_dialog.hide()
+	_end_conversation()
+	await get_tree().create_timer(1.2).timeout
+	if dialogue_stage.is_conversation() or tactical_cam.cinematic or not bottom_action_bar.visible:
+		return false
+	_present_dm("A cold draft stirs the dust along the floor.", {"mode": "ambient"})
+	await get_tree().create_timer(1.0).timeout
+	await _capture_shot("autotest_03d_ambient.png")
+	dialogue_stage.hide_now()
+	print("[IWAutoTest] PRESENTATION narration, dialogue, leave and ambient passed")
 	return true

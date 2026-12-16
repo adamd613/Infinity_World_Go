@@ -7,6 +7,7 @@ import { generateWorldBible } from '../server/ai/worldBible.js'
 import { applyWorldBible, type WorldBible } from '../shared/worldBible.js'
 import { createStarterGameState } from '../shared/state.js'
 import type { DMRequest, DMResponse, GameState } from '../shared/types.js'
+import { classifyPresentation, extractPresentationTag, type PresentationMode } from '../server/presentation.js'
 
 dotenv.config()
 const arg = (name: string, fallback: string) => {
@@ -30,6 +31,7 @@ const CLICHES = [/fabric of (reality|spacetime|the weave)/i, /edge of the univer
 type Check = { name: string; ok: boolean; note?: string }
 type Scenario = {
   name: string
+  expect?: PresentationMode[]
   kind: DMRequest['kind']
   message: (s: GameState) => string
   checks: (r: DMResponse, s: GameState, bible: WorldBible | null) => Check[]
@@ -53,6 +55,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'talk to an NPC',
     kind: 'interact',
+    expect: ['dialogue'],
     message: (s) => `I approach ${firstNpc(s)?.name || 'the nearest stranger'} and ask what they know about the trouble here.`,
     checks: (r, s) => {
       const npc = firstNpc(s)
@@ -87,6 +90,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'leave the area',
     kind: 'travel',
+    expect: ['narration'],
     message: () => 'We leave this place and head toward the next lead.',
     checks: (r) => [{ name: 'moves to a new scene', ok: r.effects.some((e: any) => e.type === 'new_scene'), note: r.effects.map((e: any) => e.type).join(',') }],
   },
@@ -131,12 +135,17 @@ async function main() {
           r = { narration: '', effects: [], rolls: [], provider: 'gemini', error: String(e?.message || e) }
         }
         const ms = Date.now() - t
+        const tag = extractPresentationTag(r.narration)
+        r.narration = tag.text
+        const pres = classifyPresentation(req, r, tag)
         summary[model].ms.push(ms)
-        const checks = [...common(r), ...sc.checks(r, state, bible)]
+        const checks = [...common(r), ...sc.checks(r, state, bible),
+          { name: 'model sent a presentation tag', ok: !!tag.mode, note: tag.mode }]
+        if (sc.expect) checks.push({ name: `presented as ${sc.expect.join('/')}`, ok: sc.expect.includes(pres.mode), note: `${pres.mode}${pres.speakerName ? ' ' + pres.speakerName : ''}` })
         const passed = checks.filter((c) => c.ok).length
         summary[model].pass += passed
         summary[model].total += checks.length
-        console.log(`- ${sc.name}: ${passed}/${checks.length} in ${ms} ms`)
+        console.log(`- ${sc.name}: ${passed}/${checks.length} in ${ms} ms [${pres.mode}${pres.speakerName ? ': ' + pres.speakerName : ''}]`)
         for (const c of checks.filter((c) => !c.ok)) console.log(`    FAIL ${c.name}${c.note ? ` (${c.note})` : ''}`)
         if (process.argv.includes('--verbose')) console.log(`    > ${r.narration.replace(/\n+/g, ' ').slice(0, 400)}`)
       }

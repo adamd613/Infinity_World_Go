@@ -320,7 +320,16 @@ FORMATTING & CRITICAL RULES:
 - Always format player choices at the end of your message as bullet items starting with '* **[Tag or Skill Check]** Description' so they render as clickable buttons.
 - Bold important names, locations, and actions with **double asterisks**.
 - Enclose only physical combat resolution or attack rolls in narrative brackets, e.g. [Attack: 17 vs DEF 14 - Hit! 8 Slashing Damage].
-- Maintain an engaging, fair, and epic dark fantasy tone.
+- Maintain an engaging, fair, and epic tone that fits the campaign's World Bible.
+
+PRESENTATION TAG (REQUIRED):
+- Start EVERY reply with exactly one tag on its own first line, which the game strips before display:
+  [[ambient]]  a brief passing detail that should not interrupt play (1 to 3 sentences, usually no choices).
+  [[narration]]  describing a new place or the outcome of an action, followed by choices.
+  [[dialogue: Exact NPC Name]]  an NPC is speaking with the party and the player must answer; put that NPC's words in quotes and end with reply choices. Use the NPC's exact name from the scene.
+  [[event]]  a dramatic moment that demands a decision but has no single speaker (an ambush reveal, a collapsing bridge, a vision).
+- In dialogue, write choices as things the hero says or does in the conversation (e.g. '* **[Dialogue]** "Who sent you?"'), and include a way to end it (e.g. '* **[Leave]** Nod and step away.').
+- Use [[ambient]] during combat.
 `
 
 export function buildStateContext(state?: GameState | null, actorId?: string): string {
