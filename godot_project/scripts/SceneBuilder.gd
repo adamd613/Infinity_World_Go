@@ -8,6 +8,11 @@ signal focus_requested(world_pos: Vector3)
 @export var tile_size: float = 2.0
 
 var unit_scene_container: Node3D
+var vision_container: Node3D
+## Mirrors shared/stealth.ts: what enemies see of a hidden hero.
+const VISION_HALF_ANGLE := 55.0
+const VISION_CONE_HIDDEN := 4.5
+const VISION_NEAR_HIDDEN := 1.5
 var static_scene_container: Node3D
 var light_container: Node3D
 var surface_container: Node3D
@@ -125,6 +130,10 @@ func _ready() -> void:
 	unit_scene_container = Node3D.new()
 	unit_scene_container.name = "Units"
 	add_child(unit_scene_container)
+
+	vision_container = Node3D.new()
+	vision_container.name = "VisionCones"
+	add_child(vision_container)
 
 	light_container = Node3D.new()
 	light_container.name = "MoodLights"
@@ -924,6 +933,76 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			nu.set_torchbearer(eid == torchbearer)
 			nu.set_selected(eid == active_id)
 			units_by_id[eid] = nu
+	_update_vision_cones(state)
+
+
+## While a hero is hidden outside combat, show each enemy's sight: the cone it watches and the small
+## circle around it where it hears footsteps. Walking into either gets the hero spotted.
+func _update_vision_cones(state: Dictionary) -> void:
+	for c in vision_container.get_children():
+		c.queue_free()
+	var entities: Dictionary = state.get("entities", {})
+	if bool(state.get("combat", {}).get("active", false)) or bool(state.get("scene", {}).get("isCamp", false)):
+		return
+	var sneaking := false
+	for pid in state.get("partyIds", []):
+		for cond: Variant in entities.get(pid, {}).get("conditions", []):
+			if typeof(cond) == TYPE_DICTIONARY and str(cond.get("id", "")) == "hidden":
+				sneaking = true
+	if not sneaking:
+		return
+	for eid in entities.keys():
+		var en: Dictionary = entities[eid]
+		if int(en.get("hp", 0)) <= 0 or not (str(en.get("faction", "")) == "enemy" or str(en.get("disposition", "")) == "hostile"):
+			continue
+		if not en.has("facing"):
+			continue
+		var cx := (int(en.get("x", 0)) + 0.5) * tile_size
+		var cz := (int(en.get("z", 0)) + 0.5) * tile_size
+		var y := ground_y(int(en.get("x", 0)), int(en.get("z", 0))) + 0.06
+		var mesh := _vision_mesh(float(en["facing"]))
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.position = Vector3(cx, y, cz)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		vision_container.add_child(mi)
+
+
+func _vision_mesh(facing_deg: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cone_col := Color(1.0, 0.36, 0.22, 0.24)
+	var edge_col := Color(1.0, 0.36, 0.22, 0.04)
+	var near_col := Color(1.0, 0.30, 0.20, 0.38)
+	# Directions use the stealth convention: 0 = -z, 90 = +x.
+	var dir := func(deg: float) -> Vector3:
+		var r := deg_to_rad(deg)
+		return Vector3(sin(r), 0.0, -cos(r))
+	var steps := 18
+	var r_cone := VISION_CONE_HIDDEN * tile_size
+	for i in steps:
+		var a0: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * i / steps
+		var a1: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * (i + 1) / steps
+		st.set_color(cone_col)
+		st.add_vertex(Vector3.ZERO)
+		st.set_color(edge_col)
+		st.add_vertex(dir.call(a1) * r_cone)
+		st.add_vertex(dir.call(a0) * r_cone)
+	var r_near := VISION_NEAR_HIDDEN * tile_size
+	for i in 24:
+		st.set_color(near_col)
+		st.add_vertex(Vector3.ZERO)
+		st.set_color(Color(near_col, 0.05))
+		st.add_vertex(dir.call(360.0 * (i + 1) / 24.0) * r_near)
+		st.add_vertex(dir.call(360.0 * i / 24.0) * r_near)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = false
+	st.set_material(mat)
+	return st.commit()
 
 
 func apply_graphics_settings(bloom: bool, fog: bool, shadows: bool) -> void:

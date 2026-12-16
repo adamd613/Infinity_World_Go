@@ -2387,6 +2387,23 @@ func _run_autotest_sequence() -> void:
 	for k in ["cast", "heal", "attack", "fire"]:
 		hitch.append("%s %.0f/%.0fms" % [k, await _measure_vfx_hitch(k), await _measure_vfx_hitch(k)])
 	print("[IWAutoTest] VFX_HITCH first/second worst frame: %s" % ", ".join(hitch))
+	# Stealth: hide the active hero (client-side only) and look at the enemies' vision cones.
+	var sneak_hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	if not sneak_hero.is_empty():
+		var saved_conds: Variant = sneak_hero.get("conditions", []).duplicate(true)
+		sneak_hero["conditions"] = [{"id": "hidden", "name": "Hidden", "duration": 2}]
+		scene_builder._update_vision_cones(GameBridge.game_state)
+		var cam_follow := tactical_cam.follow_target
+		if scene_builder.vision_container.get_child_count() > 0:
+			tactical_cam.follow_target = null
+			tactical_cam.snap_world_point((scene_builder.vision_container.get_child(0) as Node3D).global_position)
+		await get_tree().create_timer(0.5).timeout
+		await _capture_shot("autotest_02c_stealth_cones.png")
+		print("[IWAutoTest] STEALTH Cones=%d" % scene_builder.vision_container.get_child_count())
+		tactical_cam.set_follow_target(cam_follow)
+		sneak_hero["conditions"] = saved_conds
+		scene_builder._update_vision_cones(GameBridge.game_state)
+
 	var anim_report := _check_all_animations()
 	print("[IWAutoTest] ANIMCHECK Models=%d Clips=%d Problems=%d %s" % [anim_report.models, anim_report.clips, anim_report.problems.size(), "; ".join(anim_report.problems.slice(0, 12))])
 	if "--iw-hitch-only" in OS.get_cmdline_user_args():

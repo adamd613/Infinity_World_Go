@@ -1,4 +1,5 @@
 import { claudeJSON } from './ai/claude.js'
+import { ensureFacings } from '../shared/stealth.js'
 import express from 'express'
 import path from 'path'
 import fs from 'fs'
@@ -396,7 +397,10 @@ async function handleDmChat(req: express.Request, res: express.Response, stream:
       message: dmReq.message,
       actorId,
     })
-    if (applied.state) annotateGear(applied.state)
+    if (applied.state) {
+      annotateGear(applied.state)
+      ensureFacings(applied.state)
+    }
     if (applied.state && !dmResp.error) {
       recordNpcInteraction(applied.state, {
         speakerId: presentation.speakerId,
@@ -966,6 +970,7 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
         applyWorldBible(initialGameState, bible)
       }
 
+      ensureFacings(initialGameState)
       res.json(initialGameState)
       return
     }
@@ -976,7 +981,8 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
     }
     // Dynamic initial state with active AI requirement
     const initialGameState = createStarterGameState(rawBody)
-    res.json(initialGameState)
+    ensureFacings(initialGameState)
+      res.json(initialGameState)
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
     res.status(500).json({ error: "Request could not be completed" })

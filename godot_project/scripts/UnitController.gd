@@ -72,6 +72,8 @@ func _idle_key() -> String:
 
 
 var torch: Node3D
+var has_facing: bool = false
+var facing_yaw: float = 0.0
 var torch_light: OmniLight3D
 var torch_flicker: float = 0.0
 
@@ -831,6 +833,11 @@ func snap_to_grid(gx: int, gz: int) -> void:
 
 func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> void:
 	is_in_combat = in_combat
+	# Sentries look where the server says (shared/stealth.ts): 0 = north (-z), 90 = east (+x).
+	if ent.has("facing"):
+		var f := deg_to_rad(float(ent["facing"]))
+		facing_yaw = atan2(-sin(f), cos(f))
+		has_facing = true
 	var hp := int(ent.get("hp", 0))
 	var max_hp := maxi(1, int(ent.get("maxHp", 10)))
 	if hp <= 0 and not is_downed:
@@ -1184,6 +1191,8 @@ func _tick_motion(delta: float) -> void:
 	else:
 		current_speed = move_toward(current_speed, 0.0, delta * 16.0)
 		speed_blend = move_toward(speed_blend, 0.0, delta * 10.0)
+		if has_facing and not is_in_combat and not is_downed and (face_tween == null or not face_tween.is_running()):
+			rotation.y = rotate_toward(rotation.y, facing_yaw, delta * 2.2)
 		var idle_gait := _idle_key()
 		if anim_tree != null and anim_tree.active:
 			_set_gait(idle_gait, 1.0)

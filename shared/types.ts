@@ -248,6 +248,8 @@ export interface DeathSaves {
 export interface Entity {
   id: string
   name: string
+  /** Where an enemy is looking, in degrees (0 = north/-z, 90 = east/+x). See shared/stealth.ts. */
+  facing?: number
   faction: Faction
   archetype?: ArchetypeId
   template?: EnemyTemplateId

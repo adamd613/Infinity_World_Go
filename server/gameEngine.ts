@@ -1,4 +1,5 @@
 import { annotateGear } from '../shared/equipment.js'
+import { advanceSentries, ensureFacings, inVision } from '../shared/stealth.js'
 import { buyFromMerchant, ensureShopStock, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
 import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
@@ -1222,14 +1223,13 @@ function moveActorWithPath(
 
     const enemies = hostiles(state)
     const isHidden = hasCondition(actor, 'hidden')
-    const detectionRadius = isHidden ? 3.5 : 8.0
     let spottedStep = -1
     let spotterEnemy: Entity | null = null
     for (let i = 0; i < path.length; i++) {
       const pt = path[i]
       for (const en of enemies) {
         if (en.hp <= 0) continue
-        if (Math.hypot(en.x - pt.x, en.z - pt.z) <= detectionRadius && lineOfSight(grid, { x: en.x, z: en.z }, pt)) {
+        if (inVision(en, pt, isHidden) && lineOfSight(grid, { x: en.x, z: en.z }, pt)) {
           spottedStep = i
           spotterEnemy = en
           break
@@ -1272,6 +1272,7 @@ function moveActorWithPath(
       const outcome = resolveSurfaceEffect(actor, surf.type)
       applyOutcomeWithFeedback(state, actor, ABILITIES['cleaving_strike'], finalPt, [actor], outcome, events)
     }
+    advanceSentries(state)
     return { moved: true, interrupted: false }
   }
 
@@ -1872,9 +1873,7 @@ export function applyDMResponseToState(
       if (en.hp <= 0) continue
       for (const h of heroes) {
         if (h.hp <= 0) continue
-        const dist = Math.hypot(en.x - h.x, en.z - h.z)
-        const detRad = hasCondition(h, 'hidden') ? 3.5 : 8.0
-        if (dist <= detRad && lineOfSight(g, { x: en.x, z: en.z }, { x: h.x, z: h.z })) {
+        if (inVision(en, h, hasCondition(h, 'hidden')) && lineOfSight(g, { x: en.x, z: en.z }, { x: h.x, z: h.z })) {
           events.floatingTexts.push({ x: en.x, z: en.z, text: 'ALERT!', color: '#ef4444' })
           pendingStartCombat = { spotterInfo: { enemyName: en.name, heroName: h.name } }
           break
@@ -2401,6 +2400,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         pushSystemLog(state, events, res.message)
       }
       annotateGear(state)
+      ensureFacings(state)
       const stock = ensureShopStock(state, npc)
       shop = {
         npcId: npc.id,
@@ -2581,6 +2581,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   annotateGear(state)
+  ensureFacings(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 
   return {
