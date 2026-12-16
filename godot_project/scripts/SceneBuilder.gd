@@ -274,9 +274,7 @@ func build_landing_diorama() -> Vector3:
 		u.setup(guard, tile_size)
 		u.global_position = guard["world"]
 		u.rotation.y = guard["rot"]
-		u.nameplate.visible = false
-		if u.hp_bar_root:
-			u.hp_bar_root.visible = false
+		u.set_overhead_enabled(false)
 		u.set_selected(false)
 		units_by_id[guard["id"]] = u
 

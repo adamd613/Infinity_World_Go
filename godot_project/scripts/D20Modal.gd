@@ -22,6 +22,8 @@ var final_die: int = 17
 var final_total: int = 20
 var final_dc: int = 14
 var final_success: bool = true
+var breakdown_final: String = ""
+var reroll_allowed: bool = false
 var start_rot: Vector3 = Vector3.ZERO
 var target_rot: Vector3 = Vector3.ZERO
 
@@ -249,12 +251,19 @@ func show_roll(roll: Dictionary, instant: bool = false) -> void:
 
 	title_lbl.text = "%s · %s" % [who, skill]
 	var mod_sign := "+" if modifier >= 0 else ""
-	breakdown_lbl.text = "Natural %d  %s%d Mod  =  Total %d   |   Target DC %d" % [final_die, mod_sign, modifier, final_total, final_dc]
+	var dice: Array = roll.get("dice", []) if typeof(roll.get("dice")) == TYPE_ARRAY else []
+	var nat_txt := str(final_die)
+	if dice.size() > 1:
+		nat_txt = "%d (%s)" % [final_die, ", ".join(dice.map(func(d: Variant) -> String: return str(int(d))))]
+	breakdown_final = "Natural %s  %s%d Mod  =  Total %d   |   Target DC %d" % [nat_txt, mod_sign, modifier, final_total, final_dc]
+	# Keep the result hidden until the die lands.
+	breakdown_lbl.text = "%s%d Mod   |   Target DC %d" % [mod_sign, modifier, final_dc] if not instant else breakdown_final
 	outcome_lbl.text = "FATE CASTING..."
 	outcome_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 
 	var insp := int(GameBridge.game_state.get("inspiration", 0))
-	reroll_btn.visible = not GameBridge.pending_check.is_empty() and insp > 0 and not final_success and roll.get("kind") == "check"
+	reroll_allowed = not GameBridge.pending_check.is_empty() and insp > 0 and not final_success and roll.get("kind") == "check"
+	reroll_btn.visible = false
 	reroll_btn.text = "★ Spend Inspiration to Reroll (%d Left)" % insp
 
 	start_rot = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
@@ -298,6 +307,8 @@ func _process(delta: float) -> void:
 
 func _finish_landing() -> void:
 	face_num_lbl.text = str(final_die)
+	breakdown_lbl.text = breakdown_final
+	reroll_btn.visible = reroll_allowed
 	die_pivot.position.y = 0.0
 	die_pivot.rotation = Vector3(0.18, 0.25, 0.0)
 	die_pivot.scale = Vector3.ONE * 1.18

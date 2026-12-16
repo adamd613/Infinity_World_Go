@@ -101,6 +101,9 @@ var targeting_lbl: Label
 var dm_weaving_card: PanelContainer
 var xp_banner: PanelContainer
 var xp_banner_lbl: Label
+var roll_chip: PanelContainer
+var roll_chip_lbl: RichTextLabel
+var roll_chip_tween: Tween
 var context_target_eid: String = ""
 var context_target_it: String = ""
 var flee_dialog: ConfirmationDialog
@@ -121,6 +124,7 @@ func _ready() -> void:
 	hero_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_landing_atmosphere()
 	_build_xp_banner()
+	_build_roll_chip()
 	_build_targeting_banner()
 	_build_dm_weaving_card()
 
@@ -310,7 +314,11 @@ func _ready() -> void:
 			_show_xp_banner(txt.left(70))
 	)
 	GameBridge.dice_roll_received.connect(func(r: Dictionary) -> void:
-		d20_overlay.show_roll(r)
+		# Skill checks and death saves get the full d20 moment; attacks and saves get a quick chip.
+		if str(r.get("kind", "check")) in ["check", "death_save"]:
+			d20_overlay.show_roll(r)
+		else:
+			_show_roll_chip(r)
 	)
 	GameBridge.flee_assessed.connect(func(info: Dictionary) -> void:
 		var dc := int(info.get("dc", 12))
@@ -383,6 +391,60 @@ func _build_xp_banner() -> void:
 	UIStyle.apply_cinzel_heading(xp_banner_lbl, 14, UIStyle.GOLD_LIGHT)
 	m.add_child(xp_banner_lbl)
 	game_hud.add_child(xp_banner)
+
+
+func _build_roll_chip() -> void:
+	roll_chip = PanelContainer.new()
+	roll_chip.visible = false
+	roll_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	roll_chip.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	roll_chip.offset_left = -230
+	roll_chip.offset_right = 230
+	roll_chip.offset_top = 140
+	roll_chip.offset_bottom = 176
+	UIStyle.style_pill_panel(roll_chip)
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 14)
+	m.add_theme_constant_override("margin_right", 14)
+	m.add_theme_constant_override("margin_top", 5)
+	m.add_theme_constant_override("margin_bottom", 5)
+	roll_chip.add_child(m)
+	roll_chip_lbl = RichTextLabel.new()
+	roll_chip_lbl.bbcode_enabled = true
+	roll_chip_lbl.fit_content = true
+	roll_chip_lbl.scroll_active = false
+	roll_chip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	roll_chip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	roll_chip_lbl.add_theme_font_size_override("normal_font_size", 13)
+	m.add_child(roll_chip_lbl)
+	game_hud.add_child(roll_chip)
+
+
+func _show_roll_chip(r: Dictionary) -> void:
+	var dice: Array = r.get("dice", []) if typeof(r.get("dice")) == TYPE_ARRAY else []
+	var modifier := int(r.get("modifier", 0))
+	var total := int(r.get("total", 0))
+	var natural := total - modifier
+	var success := bool(r.get("success", total >= int(r.get("dc", 10))))
+	var crit := natural == 20 or bool(r.get("critical", false))
+	var verdict := "[color=#f6d36b]CRITICAL[/color]" if crit else ("[color=#6ee7a8]HIT[/color]" if success else "[color=#f87171]MISS[/color]")
+	if str(r.get("kind", "")) == "save":
+		verdict = "[color=#6ee7a8]SAVED[/color]" if success else "[color=#f87171]FAILED[/color]"
+	var dice_txt := str(natural)
+	if dice.size() > 1:
+		dice_txt = "%d [color=#8b95a8](%s)[/color]" % [natural, ", ".join(dice.map(func(d: Variant) -> String: return str(int(d))))]
+	roll_chip_lbl.text = "[b]%s[/b] · %s   d20 %s %s%d = [b]%d[/b] vs %d   %s" % [
+		str(r.get("actorName", "")), str(r.get("label", "")), dice_txt, "+" if modifier >= 0 else "", modifier, total, int(r.get("dc", 10)), verdict]
+	AudioManager.play_sfx("SFX_DiceSuccess" if success else "SFX_DiceFail")
+	if roll_chip_tween and roll_chip_tween.is_valid():
+		roll_chip_tween.kill()
+	roll_chip.modulate.a = 0.0
+	roll_chip.visible = true
+	roll_chip_tween = create_tween()
+	roll_chip_tween.tween_property(roll_chip, "modulate:a", 1.0, 0.15)
+	roll_chip_tween.tween_interval(2.4)
+	roll_chip_tween.tween_property(roll_chip, "modulate:a", 0.0, 0.4)
+	roll_chip_tween.tween_callback(func() -> void: roll_chip.visible = false)
 
 
 func _build_targeting_banner() -> void:
@@ -1506,12 +1568,20 @@ func _on_interactable_clicked(it_id: String) -> void:
 			var step_cell: Dictionary = lcells[maxi(0, lcells.size() - 2)]
 			var scene_id_before := scene_builder.current_scene_id
 			GameBridge.send_action("move", {"targetX": int(step_cell.get("x", it_x)), "targetZ": int(step_cell.get("z", it_z))}, false)
-			get_tree().create_timer(0.65).timeout.connect(func() -> void:
-				if scene_builder and scene_builder.current_scene_id == scene_id_before:
-					GameBridge.send_action("interact", {"interactableId": it_id}, true)
-			)
+			_interact_after_arrival(it_id, scene_id_before)
 			return
 	GameBridge.send_action("interact", {"interactableId": it_id}, true)
+
+
+# Waits for the move reply, then for the hero to finish walking, before interacting.
+func _interact_after_arrival(it_id: String, scene_id_before: String) -> void:
+	while GameBridge.is_busy:
+		await GameBridge.busy_changed
+	var mover: Variant = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	if is_instance_valid(mover) and (mover as UnitController).is_moving():
+		await (mover as UnitController).arrived
+	if scene_builder.current_scene_id == scene_id_before and not GameBridge.is_busy:
+		GameBridge.send_action("interact", {"interactableId": it_id}, true)
 
 
 func _submit_dm_prompt() -> void:

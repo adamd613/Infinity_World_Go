@@ -1,6 +1,8 @@
 extends CharacterBody3D
 class_name UnitController
 
+signal arrived
+
 var entity_id: String = ""
 var entity_name: String = ""
 var faction: String = "party"
@@ -47,6 +49,10 @@ var is_hovered_unit: bool = false
 var base_model_pos: Vector3 = Vector3.ZERO
 var hit_alt: bool = false
 var punch_alt: bool = false
+var path_use_run: bool = false
+var overhead_enabled: bool = true
+var hp_ratio_now: float = 1.0
+var face_tween: Tween
 
 
 var terrain: SceneBuilder
@@ -553,7 +559,7 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 		var dx := face_world.x - global_position.x
 		var dz := face_world.z - global_position.z
 		if absf(dx) + absf(dz) > 0.05:
-			rotation.y = atan2(-dx, -dz)
+			_turn_to(atan2(-dx, -dz), 0.12)
 
 	var chosen_key := canonical_key
 	if chosen_key == "attack":
@@ -599,6 +605,14 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 	anim_player.play(raw, 0.10)
 
 
+func _turn_to(target_yaw: float, dur: float) -> void:
+	if face_tween and face_tween.is_valid():
+		face_tween.kill()
+	var from_yaw := rotation.y
+	face_tween = create_tween()
+	face_tween.tween_method(func(t: float) -> void: rotation.y = lerp_angle(from_yaw, target_yaw, t), 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
 func trigger_hit_impact(from_world: Vector3, is_crit: bool = false) -> void:
 	if model_root == null:
 		return
@@ -619,13 +633,19 @@ func trigger_hit_impact(from_world: Vector3, is_crit: bool = false) -> void:
 	flash_mat.albedo_color = Color(1.0, 0.85, 0.35, 0.55) if is_crit else Color(1.0, 0.25, 0.22, 0.45)
 
 	var meshes := model_root.find_children("*", "MeshInstance3D", true, false)
+	var prior: Dictionary = {}
 	for m in meshes:
 		if m is MeshInstance3D:
-			(m as MeshInstance3D).material_overlay = flash_mat
+			var mi := m as MeshInstance3D
+			if not mi.has_meta("iw_flash"):
+				prior[mi] = mi.material_overlay
+			mi.set_meta("iw_flash", true)
+			mi.material_overlay = flash_mat
 	get_tree().create_timer(0.14).timeout.connect(func() -> void:
-		for m in meshes:
-			if is_instance_valid(m) and m is MeshInstance3D:
-				(m as MeshInstance3D).material_overlay = null
+		for mi: Variant in prior.keys():
+			if is_instance_valid(mi):
+				(mi as MeshInstance3D).material_overlay = prior[mi]
+				(mi as MeshInstance3D).remove_meta("iw_flash")
 	)
 
 
@@ -672,10 +692,10 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 					var upper_c := c_str.to_upper()
 					if not (upper_c in cond_tags) and cond_tags.size() < 2:
 						cond_tags.append(upper_c)
-	var hp_line := "[%d/%d]" % [hp, max_hp]
+	var plate := str(ent.get("name", "Unit"))
 	if not cond_tags.is_empty():
-		hp_line += " · " + " · ".join(cond_tags)
-	nameplate.text = "%s\n%s" % [str(ent.get("name", "Unit")), hp_line]
+		plate += "\n" + " · ".join(cond_tags)
+	nameplate.text = plate
 	var is_hostile := (faction == "enemy" or str(ent.get("disposition", "")) == "hostile")
 	if faction == "party":
 		nameplate.modulate = Color(0.96, 0.86, 0.50) if not is_downed else Color(0.65, 0.65, 0.70)
@@ -685,9 +705,11 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		nameplate.modulate = Color(0.45, 0.88, 0.68)
 
 	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	hp_ratio_now = hp_ratio
 	if hp_bar_root and hp_fill_pivot and hp_bar_fill_mat:
-		hp_bar_root.visible = nameplate.visible and not is_downed
-		hp_fill_pivot.scale.x = hp_ratio
+		if absf(hp_fill_pivot.scale.x - hp_ratio) > 0.001:
+			var hp_tw := create_tween()
+			hp_tw.tween_property(hp_fill_pivot, "scale:x", maxf(hp_ratio, 0.001), 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		if faction == "party":
 			hp_bar_fill_mat.albedo_color = Color(0.95, 0.35, 0.28, 0.96) if hp_ratio < 0.35 else Color(0.22, 0.80, 0.48, 0.96)
 		elif is_hostile:
@@ -707,6 +729,8 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 			var cell: Dictionary = path_cells[i]
 			var point := Vector3((float(cell.x) + 0.5) * tile_size, _height(int(cell.x), int(cell.z)), (float(cell.z) + 0.5) * tile_size)
 			path_queue.append({"point": point, "jump": cell.get("jump", false)})
+		# Pick walk or run once for the whole route so the gait never downshifts mid-path.
+		path_use_run = _remaining_path_distance() > 10.5
 	elif new_x != grid_x or new_z != grid_z:
 		# State corrections and teleports have no validated walking route.
 		snap_to_grid(new_x, new_z)
@@ -717,6 +741,25 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		_play_canonical("downed")
 	elif was_downed:
 		_play_canonical("idle_combat" if is_in_combat else "idle")
+	_refresh_overhead()
+
+
+func is_moving() -> bool:
+	return not path_queue.is_empty() or jump_duration > 0.0
+
+
+func set_overhead_enabled(on: bool) -> void:
+	overhead_enabled = on
+	_refresh_overhead()
+
+
+# BG3-style overhead: name on hover or selection, HP bar in combat or once damaged.
+func _refresh_overhead() -> void:
+	var focused := is_selected_unit or is_hovered_unit
+	if nameplate:
+		nameplate.visible = overhead_enabled and focused
+	if hp_bar_root:
+		hp_bar_root.visible = overhead_enabled and not is_downed and (is_in_combat or focused or hp_ratio_now < 0.999)
 
 
 func set_selected(selected: bool) -> void:
@@ -730,6 +773,7 @@ func set_hovered(hovered: bool) -> void:
 
 
 func _refresh_selection_ring() -> void:
+	_refresh_overhead()
 	if not selection_ring:
 		return
 	selection_ring.visible = jump_duration <= 0.0 and (is_selected_unit or is_hovered_unit)
@@ -780,7 +824,9 @@ func _remaining_path_distance() -> float:
 	return total
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Motion runs at render rate so movement stays smooth on high refresh displays.
+	_tick_motion(delta)
 	if hp_bar_root and hp_bar_root.visible:
 		var vp := get_viewport()
 		if vp:
@@ -789,7 +835,7 @@ func _process(_delta: float) -> void:
 				hp_bar_root.global_basis = cam.global_basis
 
 
-func _physics_process(delta: float) -> void:
+func _tick_motion(delta: float) -> void:
 	if selection_ring and selection_ring.visible and is_selected_unit:
 		ring_pulse_time += delta
 		var pulse_s := 1.14 if is_hovered_unit else (1.02 + 0.045 * sin(ring_pulse_time * 3.8))
@@ -806,6 +852,8 @@ func _physics_process(delta: float) -> void:
 			_refresh_selection_ring()
 			AudioManager.play_sfx("SFX_Footstep")
 			_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
+			if path_queue.is_empty():
+				arrived.emit()
 		return
 	if is_downed:
 		current_speed = 0.0
@@ -830,20 +878,26 @@ func _physics_process(delta: float) -> void:
 			return
 		var to_target := target - global_position
 		var dist := to_target.length()
-		if dist < 0.08:
-			global_position = target
+		# Round corners: hand off to the next waypoint a little early unless it is the last or a jump.
+		var corner_cut := 0.08
+		if path_queue.size() > 1 and not path_queue[1].jump:
+			corner_cut = 0.32
+		if dist < corner_cut:
+			if path_queue.size() == 1:
+				global_position = target
 			path_queue.remove_at(0)
 			if path_queue.is_empty():
 				current_speed = 0.0
 				speed_blend = 0.0
 				_play_canonical("idle_combat" if is_in_combat else "idle")
+				arrived.emit()
 			return
 
 		var rem_dist := _remaining_path_distance()
-		var use_run := (rem_dist > 10.5)
+		var use_run := path_use_run
 		var desired_speed := 4.55 if use_run else 3.20
-		if rem_dist < 0.70:
-			desired_speed = maxf(2.2, rem_dist * 3.5)
+		# Ease into the final tile instead of stopping dead.
+		desired_speed = minf(desired_speed, 1.1 + rem_dist * 2.2)
 
 		current_speed = move_toward(current_speed, desired_speed, delta * 14.0)
 		var dir := to_target / dist
