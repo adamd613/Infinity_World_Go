@@ -224,6 +224,16 @@ func _resolve_model_path(ent: Dictionary) -> String:
 
 	var override_key := ""
 	var combined := n + " " + aid + " " + tmpl
+	var is_named_hero := false
+	for hero_name in ["brannoc", "sable", "ilyra", "oswin", "kaelan", "lyra", "valka", "malakor", "jian"]:
+		if hero_name in combined:
+			is_named_hero = true
+	var in_party: bool = entity_id in GameBridge.game_state.get("partyIds", [])
+	if not ent.get("isPlayer", false) and not is_named_hero and not in_party:
+		# NPCs and creatures: match what the DM wrote about them against the model catalog.
+		var picked := CharacterCatalog.pick_model_path(ent, GameBridge.game_state, entity_id)
+		if not picked.is_empty():
+			return picked
 	if ent.get("isPlayer", false) and arch in HeroStudioModal.CLASS_MODELS:
 		override_key = HeroStudioModal.CLASS_MODELS[arch]
 	elif "brannoc" in combined:
