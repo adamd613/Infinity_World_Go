@@ -1128,6 +1128,13 @@ app.post(['/api/tts', '/tts'], async (req, res) => {
       personaId: req.body?.personaId,
       geminiApiKey: geminiApiKey ? String(geminiApiKey).trim() : undefined,
       preferLocal: Boolean(req.body?.preferLocal) || ['claude', 'openai'].includes(req.get('x-ai-provider') || ''),
+      speaker: req.body?.speaker && typeof req.body.speaker.name === 'string'
+        ? {
+            name: String(req.body.speaker.name).slice(0, 60),
+            gender: ['f', 'm'].includes(req.body.speaker.gender) ? req.body.speaker.gender : '',
+            role: typeof req.body.speaker.role === 'string' ? String(req.body.speaker.role).slice(0, 60) : undefined,
+          }
+        : undefined,
     })
 
     res.setHeader('Content-Type', 'audio/wav')

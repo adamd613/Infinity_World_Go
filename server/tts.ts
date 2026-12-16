@@ -69,6 +69,33 @@ const VOICE_MAP: Record<FreeNeuralVoiceId, VoiceMapping> = {
   },
 }
 
+/** Who is talking in a dialogue line, so they keep one voice across the campaign. */
+export interface TtsSpeaker {
+  name: string
+  gender?: 'f' | 'm' | ''
+  role?: string
+}
+
+const GEMINI_FEMALE = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Sulafat']
+const GEMINI_MALE = ['Puck', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Rasalgethi', 'Alnilam', 'Schedar']
+const KOKORO_FEMALE = ['bf_emma', 'bf_isabella', 'af_bella', 'af_heart']
+const KOKORO_MALE = ['bm_george', 'bm_daniel', 'am_michael']
+
+function nameHash(s: string): number {
+  let h = 2166136261
+  for (const c of s.toLowerCase()) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return Math.abs(h)
+}
+
+/** A stable voice for this speaker: same name, same voice, never the narrator's own. */
+export function speakerVoice(speaker: TtsSpeaker, engine: 'gemini' | 'kokoro', narratorVoice: string): string {
+  const h = nameHash(speaker.name)
+  const female = speaker.gender === 'f' || (speaker.gender !== 'm' && h % 2 === 0)
+  const pool = (engine === 'gemini' ? (female ? GEMINI_FEMALE : GEMINI_MALE) : (female ? KOKORO_FEMALE : KOKORO_MALE))
+    .filter((v) => v !== narratorVoice)
+  return pool[h % pool.length]
+}
+
 export interface SpeechSegment {
   text: string
   isDialogue: boolean
@@ -78,8 +105,9 @@ export interface SpeechSegment {
 /**
  * Splits prose narration from quoted character dialogue so voices alternate naturally.
  */
-export function splitNarrationAndDialogue(text: string, voiceId: FreeNeuralVoiceId): SpeechSegment[] {
+export function splitNarrationAndDialogue(text: string, voiceId: FreeNeuralVoiceId, speaker?: TtsSpeaker): SpeechSegment[] {
   const mapping = VOICE_MAP[voiceId] || VOICE_MAP.onyx
+  const fixedVoice = speaker?.name ? speakerVoice(speaker, 'kokoro', mapping.narratorKokoro) : ""
   const normalized = text.replace(/[“”]/g, '"').trim()
   if (!normalized) return []
 
@@ -96,7 +124,7 @@ export function splitNarrationAndDialogue(text: string, voiceId: FreeNeuralVoice
     }
     const quote = match[1].trim()
     if (quote) {
-      const dlgVoice = dialogueToggle % 2 === 0 ? mapping.dialogueMaleKokoro : mapping.dialogueFemaleKokoro
+      const dlgVoice = fixedVoice || (dialogueToggle % 2 === 0 ? mapping.dialogueMaleKokoro : mapping.dialogueFemaleKokoro)
       dialogueToggle += 1
       segments.push({ text: quote, isDialogue: true, kokoroVoice: dlgVoice })
     }
@@ -204,30 +232,59 @@ function getKokoroWorker(): Worker {
   return kokoroWorker
 }
 
+/** A speaker label Gemini can match in a two-voice transcript (one word, letters only). */
+function speakerTag(name: string): string {
+  const word = (name.split(/\s+/).map((w) => w.replace(/[^A-Za-z]/g, '')).find((w) => w.length >= 2) || 'Speaker')
+  return word === 'Narrator' ? 'Speaker' : word
+}
+
+// Checked against the live API (December 2026): 3.8 Flash TTS reads single-voice text; the 3.1
+// preview also takes the two-voice config. 2.5 Flash TTS now often refuses plain narration.
+const GEMINI_TTS_SINGLE = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview']
+const GEMINI_TTS_MULTI = ['gemini-3.1-flash-tts-preview']
+
 async function synthesizeWithGeminiFree(
   text: string,
   voiceId: FreeNeuralVoiceId,
-  apiKey: string
+  apiKey: string,
+  speaker?: TtsSpeaker,
 ): Promise<Buffer | null> {
   const mapping = VOICE_MAP[voiceId] || VOICE_MAP.onyx
   const ai = new GoogleGenAI({ apiKey })
 
-  const prompt = `${mapping.directorCue} Read the following tabletop RPG narration naturally with clear character acting:\n\n${text}`
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-preview-tts',
-    contents: prompt,
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: {
-            voiceName: mapping.geminiVoice,
-          },
-        },
+  // With a known speaker and quoted lines, read it as a two-voice scene: narrator and that NPC.
+  const segments = speaker?.name ? splitNarrationAndDialogue(text, voiceId) : []
+  const twoVoice = segments.some((s) => s.isDialogue) && segments.some((s) => !s.isDialogue)
+  let models = GEMINI_TTS_SINGLE
+  let contents = `${mapping.directorCue} Read the following tabletop RPG narration naturally with clear character acting:\n\n${text}`
+  let speechConfig: any = { voiceConfig: { prebuiltVoiceConfig: { voiceName: mapping.geminiVoice } } }
+  if (twoVoice && speaker) {
+    const tag = speakerTag(speaker.name)
+    const who = `${tag}${speaker.role ? `, ${speaker.role},` : ''}`
+    contents = `${mapping.directorCue} The Narrator tells the scene; ${who} speaks their own lines in character.\n\n` +
+      segments.map((s) => `${s.isDialogue ? tag : 'Narrator'}: ${s.text}`).join('\n')
+    speechConfig = {
+      multiSpeakerVoiceConfig: {
+        speakerVoiceConfigs: [
+          { speaker: 'Narrator', voiceConfig: { prebuiltVoiceConfig: { voiceName: mapping.geminiVoice } } },
+          { speaker: tag, voiceConfig: { prebuiltVoiceConfig: { voiceName: speakerVoice(speaker, 'gemini', mapping.geminiVoice) } } },
+        ],
       },
-    },
-  })
+    }
+    models = GEMINI_TTS_MULTI
+  }
+
+  let response: any = null
+  let lastErr: any = null
+  for (const model of models) {
+    try {
+      response = await ai.models.generateContent({ model, contents, config: { responseModalities: [Modality.AUDIO], speechConfig } })
+      break
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  if (!response) throw lastErr || new Error('No Gemini TTS model answered')
 
   const parts = response.candidates?.[0]?.content?.parts || []
   for (const part of parts) {
@@ -246,8 +303,8 @@ async function synthesizeWithGeminiFree(
   return null
 }
 
-async function synthesizeWithKokoroLocal(text: string, voiceId: FreeNeuralVoiceId): Promise<Buffer> {
-  const segments = splitNarrationAndDialogue(text, voiceId)
+async function synthesizeWithKokoroLocal(text: string, voiceId: FreeNeuralVoiceId, speaker?: TtsSpeaker): Promise<Buffer> {
+  const segments = splitNarrationAndDialogue(text, voiceId, speaker)
   const worker = getKokoroWorker()
   const id = nextWorkerReqId++
   return new Promise<Buffer>((resolve, reject) => {
@@ -262,6 +319,7 @@ export interface SynthesizeOptions {
   personaId?: string
   geminiApiKey?: string
   preferLocal?: boolean
+  speaker?: TtsSpeaker
 }
 
 export interface SynthesizeResult {
@@ -277,7 +335,7 @@ export async function synthesizeFreeNarration(opts: SynthesizeOptions): Promise<
 
   if (opts.geminiApiKey && !opts.preferLocal && Date.now() >= geminiTtsCooldownUntil) {
     try {
-      const geminiWav = await synthesizeWithGeminiFree(clipped, voiceId, opts.geminiApiKey)
+      const geminiWav = await synthesizeWithGeminiFree(clipped, voiceId, opts.geminiApiKey, opts.speaker)
       if (geminiWav && geminiWav.byteLength > 44) {
         return {
           wav: geminiWav,
@@ -294,7 +352,7 @@ export async function synthesizeFreeNarration(opts: SynthesizeOptions): Promise<
     }
   }
 
-  const kokoroWav = await synthesizeWithKokoroLocal(clipped, voiceId)
+  const kokoroWav = await synthesizeWithKokoroLocal(clipped, voiceId, opts.speaker)
   return {
     wav: kokoroWav,
     provider: 'kokoro-local',

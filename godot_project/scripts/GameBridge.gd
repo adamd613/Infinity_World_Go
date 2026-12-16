@@ -355,7 +355,21 @@ func query_tactical(cell_x: int, cell_z: int, callback: Callable) -> void:
 	)
 
 
-func request_tts(text: String) -> void:
+## Who speaks the quoted lines of this reply, so each NPC keeps one voice ({} for none).
+func tts_speaker_for(presentation: Dictionary) -> Dictionary:
+	var sid := str(presentation.get("speakerId", ""))
+	var ent: Dictionary = game_state.get("entities", {}).get(sid, {}) if not sid.is_empty() else {}
+	var nm := str(ent.get("name", presentation.get("speakerName", ""))).strip_edges()
+	if nm.is_empty() or str(ent.get("faction", "")) == "party" and sid == active_entity_id:
+		return {}
+	var g := str(ent.get("gender", ""))
+	var gender := "f" if g == "female" else ("m" if g == "male" else "")
+	if gender.is_empty() and not ent.is_empty():
+		gender = CharacterCatalog._gender_of(CharacterCatalog._normalize(" %s %s %s " % [nm, str(ent.get("description", "")), str(ent.get("role", ""))]))
+	return {"name": nm, "gender": gender, "role": str(ent.get("role", ""))}
+
+
+func request_tts(text: String, speaker: Dictionary = {}) -> void:
 	if not AudioManager.voice_enabled:
 		return
 	var clean := text.strip_edges()
@@ -376,7 +390,10 @@ func request_tts(text: String) -> void:
 			AudioManager.play_narrator_wav(body)
 	)
 	var headers := _build_headers("/api/tts")
-	var body_str := JSON.stringify({"text": clean, "voice": selected_tts_voice})
+	var payload := {"text": clean, "voice": selected_tts_voice}
+	if not speaker.is_empty():
+		payload["speaker"] = speaker
+	var body_str := JSON.stringify(payload)
 	req.request(SERVER_URL + "/api/tts", headers, HTTPClient.METHOD_POST, body_str)
 
 
@@ -627,7 +644,7 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 		if not opening:
 			narration_received.emit(nar)
 		if speak_narration:
-			request_tts(nar)
+			request_tts(nar, tts_speaker_for(last_presentation))
 	elif opening and speak_narration:
 		_speak_latest_dm_log(game_state)
 
