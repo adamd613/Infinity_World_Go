@@ -109,6 +109,8 @@ var approval_stack: VBoxContainer
 var retry_panel: PanelContainer
 var retry_lbl: Label
 var retry_action: Dictionary = {}
+## Autotest only: ignore the real mouse while a scripted hover is being checked.
+var autotest_hover_lock: Vector2i = Vector2i(-1, -1)
 var roll_chip: PanelContainer
 var roll_chip_lbl: RichTextLabel
 var roll_chip_tween: Tween
@@ -1350,6 +1352,7 @@ func _cancel_targeting() -> void:
 
 
 func _sync_targeting_ui() -> void:
+	_update_aoe_template()
 	var mode := GameBridge.pending_action
 	var is_targeting := (mode != "move")
 	if targeting_banner:
@@ -1548,7 +1551,10 @@ func _on_entity_hovered(eid: String, it_id: String) -> void:
 func _on_cell_hovered(cx: int, cz: int) -> void:
 	if not game_hud.visible or GameBridge.game_state.is_empty():
 		return
+	if autotest_hover_lock.x >= 0 and Vector2i(cx, cz) != autotest_hover_lock:
+		return
 	hovered_cell = Vector2i(cx, cz)
+	_update_aoe_template()
 	var scene: Dictionary = GameBridge.game_state.get("scene", {})
 	var w := int(scene.get("width", 18))
 	var d := int(scene.get("depth", 18))
@@ -1665,7 +1671,8 @@ func _fire_debounced_tactical_query() -> void:
 			var hpct := int(prev.get("hitChancePct", 0))
 			var dmg := str(prev.get("estimatedDamage", ""))
 			lines.append("[b][color=#f3d678]%s[/color][/b]" % str(prev.get("targetName", "Target")))
-			lines.append("%s · [color=#4ade80]%d%% HIT[/color] (%s DMG)" % [str(prev.get("abilityName", "Attack")), hpct, dmg])
+			var hit_col := "#4ade80" if hpct >= 65 else ("#facc15" if hpct >= 40 else "#f87171")
+			lines.append("%s · [color=%s]%d%% HIT[/color] (%s DMG)" % [str(prev.get("abilityName", "Attack")), hit_col, hpct, dmg])
 			if bool(prev.get("blocked", false)):
 				lines.append("[color=#f87171]%s[/color]" % str(prev.get("blockedReason", "Out of range")))
 		elif in_combat:
@@ -1673,6 +1680,10 @@ func _fire_debounced_tactical_query() -> void:
 			lines.append("[color=#94a3b8]Move: %d ft[/color]" % dist_ft)
 		if not surf_warn.is_empty():
 			lines.append("[color=#fb923c]⚠ %s[/color]" % surf_warn)
+		var area_line := _aoe_hits_line()
+		if not area_line.is_empty():
+			lines.append(area_line)
+			has_preview = true
 		hover_hud_lbl.text = "\n".join(lines)
 		hover_hud_panel.visible = (has_preview or in_combat or not surf_warn.is_empty()) and not lines.is_empty()
 		if hover_hud_panel.visible:
@@ -2576,6 +2587,32 @@ func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] DM_RETRY Shown=%s Pending=%s" % [retry_panel.visible, str(retry_action.get("message", ""))])
 	await _capture_shot("autotest_11_dm_retry.png")
 	retry_panel.visible = false
+	# Area template: arm an area ability and hover an enemy.
+	var area_id := ""
+	for ab_v: Variant in GameBridge.abilities.keys():
+		if int(GameBridge.abilities[ab_v].get("radius", 0)) > 0:
+			area_id = str(ab_v)
+			break
+	var foe_cell := Vector2i(-1, -1)
+	for e_v: Variant in GameBridge.game_state.get("entities", {}).values():
+		if str(e_v.get("faction", "")) == "enemy" and int(e_v.get("hp", 0)) > 0:
+			foe_cell = Vector2i(int(e_v.get("x", 0)), int(e_v.get("z", 0)))
+			break
+	if not area_id.is_empty() and foe_cell.x >= 0:
+		GameBridge.pending_action = "ability"
+		GameBridge.pending_ability_id = area_id
+		_sync_targeting_ui()
+		autotest_hover_lock = foe_cell
+		_on_cell_hovered(foe_cell.x, foe_cell.y)
+		var aoe_line := _aoe_hits_line()
+		tactical_cam.focus_world_point(Vector3((foe_cell.x + 0.5) * scene_builder.tile_size, 0, (foe_cell.y + 0.5) * scene_builder.tile_size))
+		await get_tree().create_timer(0.6).timeout
+		print("[IWAutoTest] AOE Ability=%s Foe=%s Hovered=%s Shown=%s Line=%s" % [area_id, foe_cell, hovered_cell, scene_builder._aoe_node != null and scene_builder._aoe_node.visible, aoe_line])
+		await _capture_shot("autotest_12_aoe.png")
+		autotest_hover_lock = Vector2i(-1, -1)
+		_cancel_targeting()
+	else:
+		print("[IWAutoTest] AOE skipped (no area ability or enemy)")
 	GameBridge.ui_scale = 1.0
 	GameBridge.accessibility_changed.emit()
 	modals_overlay.close()
@@ -2869,4 +2906,47 @@ func _retry_dm() -> void:
 		return
 	retry_panel.visible = false
 	GameBridge.send_dm_chat(str(retry_action.get("message", "")), str(retry_action.get("kind", "action")))
+
+
+## Radius of the armed ability when it hits an area, else -1.
+func _armed_aoe_radius() -> int:
+	if GameBridge.pending_action != "ability" or GameBridge.pending_ability_id.is_empty():
+		return -1
+	var r := int(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("radius", 0))
+	return r if r > 0 else -1
+
+
+func _update_aoe_template() -> void:
+	var r := _armed_aoe_radius()
+	if r < 0 or hovered_cell.x < 0:
+		scene_builder.show_aoe_template(0, 0, -1, false)
+		return
+	var ents: Dictionary = GameBridge.game_state.get("entities", {})
+	var me: Dictionary = ents.get(GameBridge.active_entity_id, {})
+	var rng := maxi(1, int(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)))
+	var in_range := maxi(absi(hovered_cell.x - int(me.get("x", 0))), absi(hovered_cell.y - int(me.get("z", 0)))) <= rng
+	scene_builder.show_aoe_template(hovered_cell.x, hovered_cell.y, r, in_range)
+
+
+## "Hits 2 enemies · 1 ally" for an armed area ability at the hovered cell, BG3 style.
+func _aoe_hits_line() -> String:
+	var r := _armed_aoe_radius()
+	if r < 0 or hovered_cell.x < 0:
+		return ""
+	var foes := 0
+	var friends := 0
+	for e_v: Variant in GameBridge.game_state.get("entities", {}).values():
+		var e: Dictionary = e_v
+		if int(e.get("hp", 0)) <= 0:
+			continue
+		if maxi(absi(int(e.get("x", -99)) - hovered_cell.x), absi(int(e.get("z", -99)) - hovered_cell.y)) > r:
+			continue
+		if str(e.get("faction", "")) == "enemy" or str(e.get("disposition", "")) == "hostile":
+			foes += 1
+		elif str(e.get("faction", "")) == "party":
+			friends += 1
+	var parts: Array[String] = ["[color=#fdba74]Area: hits %d %s[/color]" % [foes, "enemy" if foes == 1 else "enemies"]]
+	if friends > 0:
+		parts.append("[color=#f87171]⚠ %d %s[/color]" % [friends, "ally" if friends == 1 else "allies"])
+	return " · ".join(parts)
 

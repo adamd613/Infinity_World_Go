@@ -1095,3 +1095,48 @@ func _base_palette(theme: String, is_camp: bool) -> Dictionary:
 		"wall_mat": "crypt_wall",
 		"torch": Color(0.98, 0.62, 0.24),
 	}
+
+
+var _aoe_node: MeshInstance3D
+var _aoe_key := ""
+
+## Area-of-effect template: the cells an area ability would hit around (cx, cz), draped on the
+## ground. Orange when it can be cast there, grey when out of range. radius < 0 hides it.
+func show_aoe_template(cx: int, cz: int, radius: int, in_range: bool) -> void:
+	var key := "%d,%d,%d,%s" % [cx, cz, radius, in_range]
+	if key == _aoe_key:
+		return
+	_aoe_key = key
+	if _aoe_node == null or not is_instance_valid(_aoe_node):
+		_aoe_node = MeshInstance3D.new()
+		_aoe_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		mat.no_depth_test = false
+		_aoe_node.material_override = mat
+		add_child(_aoe_node)
+	if radius < 0:
+		_aoe_node.visible = false
+		return
+	var col := Color(0.98, 0.45, 0.12, 0.30) if in_range else Color(0.55, 0.55, 0.6, 0.20)
+	var center := Color(1.0, 0.62, 0.22, 0.50) if in_range else Color(0.65, 0.65, 0.7, 0.30)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var inset := 0.04 * tile_size
+	for z in range(cz - radius, cz + radius + 1):
+		for x in range(cx - radius, cx + radius + 1):
+			var y := ground_y(x, z) + 0.06
+			var x0 := float(x) * tile_size + inset
+			var x1 := float(x + 1) * tile_size - inset
+			var z0 := float(z) * tile_size + inset
+			var z1 := float(z + 1) * tile_size - inset
+			st.set_color(center if x == cx and z == cz else col)
+			for v in [Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1)]:
+				st.add_vertex(v)
+	_aoe_node.mesh = st.commit()
+	_aoe_node.visible = true
+
