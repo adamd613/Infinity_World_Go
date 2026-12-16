@@ -92,6 +92,7 @@ var last_party_xp: int = -1
 var last_turn_owner_id: String = ""
 var was_combat_active: bool = false
 var hovered_entity_id: String = ""
+var hovered_interactable_id: String = ""
 var hovered_cell: Vector2i = Vector2i(-1, -1)
 var last_hover_world: Vector3 = Vector3.INF
 var hover_query_timer: Timer
@@ -877,7 +878,7 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 		var hp := int(ent.get("hp", 0))
 		var mhp := maxi(1, int(ent.get("maxHp", 10)))
 		var hp_col := Color(0.18, 0.72, 0.42) if is_party else (Color(0.78, 0.18, 0.20) if is_enemy else Color(0.24, 0.68, 0.78))
-		v.add_child(UIStyle.make_hp_bar(hp, mhp, hp_col, 13, "%d/%d" % [hp, mhp]))
+		v.add_child(UIStyle.make_hp_bar(hp, mhp, hp_col, 15, "%d/%d" % [hp, mhp]))
 		hbox.add_child(v)
 
 	# Clickable overlay button inside panel
@@ -1142,10 +1143,20 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 	tiles_flow.add_child(btn)
 
 
-func _on_entity_hovered(eid: String, _it_id: String) -> void:
+func _on_entity_hovered(eid: String, it_id: String) -> void:
 	hovered_entity_id = eid
+	hovered_interactable_id = it_id
 	scene_builder.set_hovered_entity(eid)
-	if eid.is_empty() and GameBridge.pending_action == "move":
+	scene_builder.set_hovered_interactable(it_id)
+	if not it_id.is_empty() and scene_builder.interactables_by_id.has(it_id) and GameBridge.pending_action == "move":
+		var it_entry: Dictionary = scene_builder.interactables_by_id[it_id]
+		var it_data: Dictionary = it_entry.get("data", {})
+		var it_name := str(it_data.get("name", "Object"))
+		hover_hud_lbl.text = "[b][color=#5eead4]%s[/color][/b]\n[color=#cbd5e1]Click to Interact · Right-Click for options[/color]" % it_name
+		hover_hud_panel.visible = true
+		_place_hints()
+		return
+	if eid.is_empty() and it_id.is_empty() and GameBridge.pending_action == "move":
 		if hover_hud_panel and not bool(GameBridge.game_state.get("combat", {}).get("active", false)):
 			hover_hud_panel.visible = false
 	elif hovered_cell.x >= 0:
@@ -1236,12 +1247,12 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 	if not eid.is_empty():
 		var ents: Dictionary = GameBridge.game_state.get("entities", {})
 		var ename := str(ents.get(eid, {}).get("name", "Unit"))
-		quick_context_menu.add_item("⚔ Attack %s" % ename, 1)
-		quick_context_menu.add_item("💬 Parley with %s" % ename, 2)
-		quick_context_menu.add_item("👁 Inspect %s" % ename, 3)
+		quick_context_menu.add_item("✦ Attack %s" % ename, 1)
+		quick_context_menu.add_item("◆ Parley with %s" % ename, 2)
+		quick_context_menu.add_item("◎ Inspect %s" % ename, 3)
 	elif not it_id.is_empty():
-		quick_context_menu.add_item("🗝 Interact / Examine", 4)
-		quick_context_menu.add_item("👁 Inspect Closely (AI DM)", 5)
+		quick_context_menu.add_item("❖ Interact / Examine", 4)
+		quick_context_menu.add_item("◎ Inspect Closely (AI DM)", 5)
 	if quick_context_menu.item_count > 0:
 		quick_context_menu.position = Vector2i(screen_pos)
 		quick_context_menu.popup()
@@ -1411,7 +1422,7 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.pending_action != "move":
 		_cancel_targeting()
 		return
-	var wp := Vector3((float(cx) + 0.5) * scene_builder.tile_size, 0.0, (float(cz) + 0.5) * scene_builder.tile_size)
+	var wp := Vector3((float(cx) + 0.5) * scene_builder.tile_size, scene_builder.ground_y(cx, cz), (float(cz) + 0.5) * scene_builder.tile_size)
 	if scene_builder.vfx_manager:
 		scene_builder.vfx_manager.spawn_click_ring(wp, UIStyle.GOLD_LIGHT)
 	AudioManager.play_sfx("SFX_UiClick")
@@ -1432,7 +1443,7 @@ func _on_entity_clicked(eid: String) -> void:
 		_on_state_updated(GameBridge.game_state, {})
 		return
 
-	var tw := Vector3((float(ent.get("x", 0)) + 0.5) * scene_builder.tile_size, 0.0, (float(ent.get("z", 0)) + 0.5) * scene_builder.tile_size)
+	var tw := Vector3((float(ent.get("x", 0)) + 0.5) * scene_builder.tile_size, scene_builder.ground_y(int(ent.get("x", 0)), int(ent.get("z", 0))), (float(ent.get("z", 0)) + 0.5) * scene_builder.tile_size)
 	if scene_builder.vfx_manager:
 		var rcol := Color(0.95, 0.30, 0.30) if str(ent.get("faction", "")) == "enemy" else Color(0.32, 0.78, 0.96)
 		scene_builder.vfx_manager.spawn_click_ring(tw, rcol)
@@ -1473,14 +1484,33 @@ func _on_entity_clicked(eid: String) -> void:
 
 func _on_interactable_clicked(it_id: String) -> void:
 	var interacts: Variant = GameBridge.game_state.get("scene", {}).get("interactables", [])
+	var hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+	var it_x := int(hero.get("x", 0))
+	var it_z := int(hero.get("z", 0))
 	if typeof(interacts) == TYPE_ARRAY:
 		for it in interacts:
 			if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) == it_id:
-				var wp := Vector3((float(it.get("x", 0)) + 0.5) * scene_builder.tile_size, 0.0, (float(it.get("z", 0)) + 0.5) * scene_builder.tile_size)
+				it_x = int(it.get("x", it_x))
+				it_z = int(it.get("z", it_z))
+				var wp := Vector3((float(it_x) + 0.5) * scene_builder.tile_size, scene_builder.ground_y(it_x, it_z), (float(it_z) + 0.5) * scene_builder.tile_size)
 				if scene_builder.vfx_manager:
 					scene_builder.vfx_manager.spawn_click_ring(wp, Color(0.32, 0.88, 0.62))
 				break
 	_cancel_targeting()
+	var cheb := maxi(absi(int(hero.get("x", 0)) - it_x), absi(int(hero.get("z", 0)) - it_z))
+	if not in_combat and cheb > 2:
+		var lp := scene_builder.compute_local_path(Vector2i(int(hero.get("x", 0)), int(hero.get("z", 0))), Vector2i(it_x, it_z))
+		var lcells: Array = lp.get("cells", [])
+		if lcells.size() >= 2:
+			var step_cell: Dictionary = lcells[maxi(0, lcells.size() - 2)]
+			var scene_id_before := scene_builder.current_scene_id
+			GameBridge.send_action("move", {"targetX": int(step_cell.get("x", it_x)), "targetZ": int(step_cell.get("z", it_z))}, false)
+			get_tree().create_timer(0.65).timeout.connect(func() -> void:
+				if scene_builder and scene_builder.current_scene_id == scene_id_before:
+					GameBridge.send_action("interact", {"interactableId": it_id}, true)
+			)
+			return
 	GameBridge.send_action("interact", {"interactableId": it_id}, true)
 
 
@@ -1710,6 +1740,40 @@ func _run_autotest_sequence() -> void:
 
 	GameBridge.send_action("leave_camp", {}, false)
 	await get_tree().create_timer(1.0).timeout
+
+	# Live Combat Encounter Verification: initiate combat, verify Initiative Bar, attack & End Turn
+	var enemy_eid := ""
+	var enemy_x := 0
+	var enemy_z := 0
+	var ents_combat: Dictionary = GameBridge.game_state.get("entities", {})
+	for eid_c: Variant in ents_combat.keys():
+		var e_dict: Dictionary = ents_combat[eid_c]
+		if str(e_dict.get("faction", "")) == "enemy" and int(e_dict.get("hp", 0)) > 0:
+			enemy_eid = str(eid_c)
+			enemy_x = int(e_dict.get("x", 0))
+			enemy_z = int(e_dict.get("z", 0))
+			break
+	if not enemy_eid.is_empty():
+		var hero_c: Dictionary = ents_combat.get(GameBridge.active_entity_id, {})
+		var approach := scene_builder.compute_local_path(Vector2i(int(hero_c.get("x", 0)), int(hero_c.get("z", 0))), Vector2i(enemy_x, enemy_z))
+		var acells: Array = approach.get("cells", [])
+		if acells.size() >= 2:
+			var adj: Dictionary = acells[maxi(0, acells.size() - 2)]
+			GameBridge.send_action("move", {"targetX": int(adj.get("x", enemy_x)), "targetZ": int(adj.get("z", enemy_z))}, false)
+			await get_tree().create_timer(0.85).timeout
+		GameBridge.send_action("attack", {"targetId": enemy_eid}, true)
+		await get_tree().create_timer(1.1).timeout
+		d20_overlay.visible = false
+		await get_tree().process_frame
+		var combat_on := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+		var init_vis := initiative_bar.visible
+		var init_slots := init_hbox.get_child_count()
+		print("[IWAutoTest] COMBAT Active=%s InitVisible=%s InitSlots=%d" % [str(combat_on), str(init_vis), init_slots])
+		await _capture_shot("autotest_04b_combat.png")
+		GameBridge.send_action("end_turn", {}, false)
+		await get_tree().create_timer(1.1).timeout
+		d20_overlay.visible = false
+
 	modals_overlay.open_mode("sheet")
 	await get_tree().create_timer(0.4).timeout
 	await _capture_shot("autotest_06_sheet_modal.png")

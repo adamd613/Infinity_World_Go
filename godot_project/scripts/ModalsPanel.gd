@@ -224,6 +224,39 @@ func _render_sheet() -> void:
 	stat_meta.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
 	mid_v.add_child(stat_meta)
 
+	var eq_parts: Array[String] = []
+	var eq_map: Variant = h.get("equipment", {})
+	if typeof(eq_map) == TYPE_DICTIONARY:
+		for slot_k: String in ["mainHand", "offHand", "armor", "accessory"]:
+			var item_v: Variant = (eq_map as Dictionary).get(slot_k, null)
+			if typeof(item_v) == TYPE_DICTIONARY and not (item_v as Dictionary).is_empty():
+				eq_parts.append(str((item_v as Dictionary).get("name", "")))
+	if not eq_parts.is_empty():
+		var eq_summary := Label.new()
+		eq_summary.text = "Equipped: " + " · ".join(eq_parts)
+		eq_summary.add_theme_font_size_override("font_size", 11)
+		eq_summary.add_theme_color_override("font_color", UIStyle.GOLD_PRIMARY)
+		mid_v.add_child(eq_summary)
+
+	var cond_names: Array[String] = []
+	for key_n: String in ["statusEffects", "conditions"]:
+		var raw_c: Variant = h.get(key_n, [])
+		if typeof(raw_c) == TYPE_ARRAY:
+			for ci: Variant in raw_c:
+				var cn := str(ci.get("name", ci.get("id", "")) if typeof(ci) == TYPE_DICTIONARY else ci).strip_edges()
+				if not cn.is_empty() and not (cn in cond_names):
+					cond_names.append(cn)
+	if not cond_names.is_empty():
+		var cond_row := HBoxContainer.new()
+		cond_row.add_theme_constant_override("separation", 6)
+		for cn_s: String in cond_names:
+			var pill := Label.new()
+			pill.text = "◆ " + cn_s.to_upper()
+			pill.add_theme_font_size_override("font_size", 10)
+			pill.add_theme_color_override("font_color", Color(0.98, 0.78, 0.36))
+			cond_row.add_child(pill)
+		mid_v.add_child(cond_row)
+
 	var btn_col := VBoxContainer.new()
 	btn_col.add_theme_constant_override("separation", 6)
 	hdr_row.add_child(btn_col)
@@ -233,6 +266,15 @@ func _render_sheet() -> void:
 		UIStyle.style_button_gold(lu_btn)
 		lu_btn.pressed.connect(func() -> void: open_mode("level_up"))
 		btn_col.add_child(lu_btn)
+	var is_camp_now := bool(GameBridge.game_state.get("scene", {}).get("isCamp", false))
+	var rest_btn := Button.new()
+	rest_btn.text = "Long Rest" if is_camp_now else "Short Rest"
+	rest_btn.pressed.connect(func() -> void:
+		AudioManager.play_sfx("SFX_UiClick")
+		GameBridge.send_action("long_rest" if is_camp_now else "short_rest")
+		show_toast("Requested %s." % rest_btn.text)
+	)
+	btn_col.add_child(rest_btn)
 	var vault_btn := Button.new()
 	vault_btn.text = "Save to Vault"
 	vault_btn.pressed.connect(func() -> void:

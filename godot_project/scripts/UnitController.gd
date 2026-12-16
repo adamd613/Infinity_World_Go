@@ -18,7 +18,12 @@ var current_clip: String = ""
 var one_shot_timer: float = 0.0
 
 var nameplate: Label3D
+var hp_bar_root: Node3D
+var hp_fill_pivot: Node3D
+var hp_bar_fill: MeshInstance3D
+var hp_bar_fill_mat: StandardMaterial3D
 var selection_ring: MeshInstance3D
+var ring_pulse_time: float = 0.0
 
 var jump_time := 0.0
 var jump_duration := 0.0
@@ -94,14 +99,46 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	selection_ring.visible = (faction == "party")
 	add_child(selection_ring)
 
-	# Floating 3D Nameplate
+	# Floating 3D Nameplate & Overhead HP Bar
 	nameplate = Label3D.new()
 	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	nameplate.position = Vector3(0.0, 2.35, 0.0)
+	nameplate.position = Vector3(0.0, 2.38, 0.0)
 	nameplate.pixel_size = 0.0052
 	nameplate.outline_size = 6
 	nameplate.font_size = 34
 	add_child(nameplate)
+
+	hp_bar_root = Node3D.new()
+	hp_bar_root.position = Vector3(0.0, 2.15, 0.0)
+	add_child(hp_bar_root)
+
+	var bg_quad := MeshInstance3D.new()
+	var bg_mesh := QuadMesh.new()
+	bg_mesh.size = Vector2(1.08, 0.11)
+	bg_quad.mesh = bg_mesh
+	var bg_mat := StandardMaterial3D.new()
+	bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bg_mat.albedo_color = Color(0.04, 0.05, 0.08, 0.86)
+	bg_quad.material_override = bg_mat
+	hp_bar_root.add_child(bg_quad)
+
+	hp_fill_pivot = Node3D.new()
+	hp_fill_pivot.position = Vector3(-0.51, 0.0, 0.006)
+	hp_bar_root.add_child(hp_fill_pivot)
+
+	hp_bar_fill = MeshInstance3D.new()
+	var fill_mesh := QuadMesh.new()
+	fill_mesh.size = Vector2(1.02, 0.066)
+	hp_bar_fill.mesh = fill_mesh
+	hp_bar_fill.position = Vector3(0.51, 0.0, 0.0)
+	hp_bar_fill_mat = StandardMaterial3D.new()
+	hp_bar_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hp_bar_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hp_bar_fill_mat.render_priority = 1
+	hp_bar_fill_mat.albedo_color = Color(0.22, 0.80, 0.48, 0.96)
+	hp_bar_fill.material_override = hp_bar_fill_mat
+	hp_fill_pivot.add_child(hp_bar_fill)
 
 	# Instantiate GLB model
 	var asset_path := _resolve_model_path(ent)
@@ -232,6 +269,18 @@ func _resolve_model_path(ent: Dictionary) -> String:
 		override_key = "kaelan_bramblethorne"
 	elif arch == "bard":
 		override_key = "lyra_featherquill"
+	elif "hunter" in combined or "ranger" in combined or "scout" in combined or "tracker" in combined or "explorer" in combined:
+		override_key = "kaelan_bramblethorne"
+	elif "thief" in combined or "rogue" in combined or "bandit" in combined or "assassin" in combined or "spy" in combined:
+		override_key = "sable_wren"
+	elif "guard" in combined or "knight" in combined or "soldier" in combined or "paladin" in combined or "captain" in combined or "mercenary" in combined:
+		override_key = "brannoc_ironvow"
+	elif "mage" in combined or "wizard" in combined or "scholar" in combined or "sage" in combined or "sorcerer" in combined or "scribe" in combined:
+		override_key = "ilyra_vey"
+	elif "merchant" in combined or "innkeeper" in combined or "villager" in combined or "cleric" in combined or "healer" in combined or "warden" in combined or "druid" in combined:
+		override_key = "oswin_thale"
+	elif "bard" in combined or "minstrel" in combined or "traveler" in combined or "captive" in combined or "prisoner" in combined:
+		override_key = "lyra_featherquill"
 
 	if not override_key.is_empty():
 		var p := "res://assets/overrides/%s.glb" % override_key
@@ -242,6 +291,15 @@ func _resolve_model_path(ent: Dictionary) -> String:
 		var cp := "res://assets/creatures/%s.glb" % tmpl
 		if ResourceLoader.exists(cp):
 			return cp
+
+	var enemy_fallbacks: Array[String] = ["skeleton_warrior", "sepulcher_lich", "goblin_raider", "vampire_spawn"]
+	var ally_fallbacks: Array[String] = ["kaelan_bramblethorne", "oswin_thale", "sable_wren", "lyra_featherquill"]
+	var is_hostile := (faction == "enemy" or str(ent.get("disposition", "")) == "hostile")
+	var pool: Array[String] = enemy_fallbacks if is_hostile else ally_fallbacks
+	var pick_idx := int(abs(entity_id.hash())) % pool.size()
+	var fallback_p := "res://assets/overrides/%s.glb" % pool[pick_idx]
+	if ResourceLoader.exists(fallback_p):
+		return fallback_p
 
 	var legacy_char := "res://assets/characters/humanoid_average.glb"
 	if ResourceLoader.exists(legacy_char):
@@ -278,7 +336,9 @@ func _normalize_model(ent: Dictionary) -> void:
 		var scale_f := target_h / raw_h
 		model_root.scale = Vector3.ONE * scale_f
 		model_root.position.y = -min_y * scale_f
-	nameplate.position.y = target_h + 0.48
+	nameplate.position.y = target_h + 0.56
+	if hp_bar_root:
+		hp_bar_root.position.y = target_h + 0.30
 
 
 func _bind_animations() -> void:
@@ -602,13 +662,38 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	var hp := int(ent.get("hp", 0))
 	var max_hp := maxi(1, int(ent.get("maxHp", 10)))
 	is_downed = (hp <= 0)
-	nameplate.text = "%s\n[%d/%d]" % [str(ent.get("name", "Unit")), hp, max_hp]
+	var cond_tags: Array[String] = []
+	for key_name: String in ["statusEffects", "conditions"]:
+		var raw_list: Variant = ent.get(key_name, [])
+		if typeof(raw_list) == TYPE_ARRAY:
+			for c_item: Variant in raw_list:
+				var c_str := str(c_item.get("name", c_item.get("id", "")) if typeof(c_item) == TYPE_DICTIONARY else c_item).strip_edges()
+				if not c_str.is_empty():
+					var upper_c := c_str.to_upper()
+					if not (upper_c in cond_tags) and cond_tags.size() < 2:
+						cond_tags.append(upper_c)
+	var hp_line := "[%d/%d]" % [hp, max_hp]
+	if not cond_tags.is_empty():
+		hp_line += " · " + " · ".join(cond_tags)
+	nameplate.text = "%s\n%s" % [str(ent.get("name", "Unit")), hp_line]
+	var is_hostile := (faction == "enemy" or str(ent.get("disposition", "")) == "hostile")
 	if faction == "party":
 		nameplate.modulate = Color(0.96, 0.86, 0.50) if not is_downed else Color(0.65, 0.65, 0.70)
-	elif faction == "enemy" or str(ent.get("disposition", "")) == "hostile":
-		nameplate.modulate = Color(0.95, 0.36, 0.36)
+	elif is_hostile:
+		nameplate.modulate = Color(0.95, 0.36, 0.36) if not is_downed else Color(0.65, 0.50, 0.50)
 	else:
 		nameplate.modulate = Color(0.45, 0.88, 0.68)
+
+	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	if hp_bar_root and hp_fill_pivot and hp_bar_fill_mat:
+		hp_bar_root.visible = nameplate.visible and not is_downed
+		hp_fill_pivot.scale.x = hp_ratio
+		if faction == "party":
+			hp_bar_fill_mat.albedo_color = Color(0.95, 0.35, 0.28, 0.96) if hp_ratio < 0.35 else Color(0.22, 0.80, 0.48, 0.96)
+		elif is_hostile:
+			hp_bar_fill_mat.albedo_color = Color(0.92, 0.24, 0.24, 0.96)
+		else:
+			hp_bar_fill_mat.albedo_color = Color(0.28, 0.80, 0.72, 0.94)
 
 	var new_x := int(ent.get("x", grid_x))
 	var new_z := int(ent.get("z", grid_z))
@@ -695,7 +780,21 @@ func _remaining_path_distance() -> float:
 	return total
 
 
+func _process(_delta: float) -> void:
+	if hp_bar_root and hp_bar_root.visible:
+		var vp := get_viewport()
+		if vp:
+			var cam := vp.get_camera_3d()
+			if cam:
+				hp_bar_root.global_basis = cam.global_basis
+
+
 func _physics_process(delta: float) -> void:
+	if selection_ring and selection_ring.visible and is_selected_unit:
+		ring_pulse_time += delta
+		var pulse_s := 1.14 if is_hovered_unit else (1.02 + 0.045 * sin(ring_pulse_time * 3.8))
+		selection_ring.scale = Vector3(pulse_s, 1.0, pulse_s)
+
 	if jump_duration > 0.0:
 		jump_time += delta
 		var t := minf(jump_time / jump_duration, 1.0)

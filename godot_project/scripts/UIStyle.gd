@@ -321,9 +321,10 @@ static func make_hp_bar(cur: int, max_v: int, fill_col: Color, h_px: int = 12, t
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.text = text_inside
-		lbl.add_theme_font_size_override("font_size", maxi(9, h_px - 4))
+		lbl.add_theme_font_override("font", font_body())
+		lbl.add_theme_font_size_override("font_size", maxi(9, h_px - 5))
 		lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0))
-		lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+		lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
 		lbl.add_theme_constant_override("outline_size", 3)
 		wrap.add_child(lbl)
 

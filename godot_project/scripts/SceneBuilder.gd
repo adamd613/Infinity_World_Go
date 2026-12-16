@@ -31,10 +31,16 @@ func ground_y(x: int, z: int) -> float:
 	return float(terrain_heights[i]) * 0.45
 
 
+func get_world_y(wx: float, wz: float) -> float:
+	return ground_y(floori(wx / tile_size), floori(wz / tile_size))
+
+
 var current_scene_id: String = ""
 var scene_width: int = 18
 var scene_depth: int = 18
 var hovered_entity_id: String = ""
+var hovered_interactable_id: String = ""
+var interactables_by_id: Dictionary = {}
 var nav_grid: AStarGrid2D = AStarGrid2D.new()
 var hazard_cells: Dictionary = {}
 
@@ -238,6 +244,9 @@ func build_landing_diorama() -> Vector3:
 	_clear_children(light_container)
 	_clear_children(unit_scene_container)
 	units_by_id.clear()
+	interactables_by_id.clear()
+	hovered_entity_id = ""
+	hovered_interactable_id = ""
 	dynamic_torch_lights.clear()
 
 	# Stylized PBR crypt platform centered at origin
@@ -266,9 +275,12 @@ func build_landing_diorama() -> Vector3:
 		u.global_position = guard["world"]
 		u.rotation.y = guard["rot"]
 		u.nameplate.visible = false
+		if u.hp_bar_root:
+			u.hp_bar_root.visible = false
 		u.set_selected(false)
 		units_by_id[guard["id"]] = u
 
+	_spawn_ambient_motes(6, 6, "crypt", true)
 	return Vector3(0.0, 0.0, 0.0)
 
 
@@ -308,6 +320,8 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	_clear_children(static_scene_container)
 	_clear_children(light_container)
 	dynamic_torch_lights.clear()
+	interactables_by_id.clear()
+	hovered_interactable_id = ""
 
 	var w := maxi(8, int(scene.get("width", 18)))
 	var d := maxi(8, int(scene.get("depth", 18)))
@@ -409,6 +423,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	else:
 		_add_torch_light(Vector3(w * 0.28 * tile_size, 3.0, d * 0.72 * tile_size), pal["torch"], 4.6, 18.0, false)
 		_add_torch_light(Vector3(w * 0.72 * tile_size, 3.0, d * 0.28 * tile_size), pal["torch"], 4.6, 18.0, false)
+	_spawn_ambient_motes(w, d, theme, is_camp)
 
 
 func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h: float, override_mat: Material) -> bool:
@@ -510,6 +525,22 @@ func _spawn_interactable(it: Dictionary) -> void:
 	lbl.modulate = Color(0.55, 0.88, 0.98)
 	holder.add_child(lbl)
 
+	var halo := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.74
+	hm.bottom_radius = 0.78
+	hm.height = 0.025
+	halo.mesh = hm
+	halo.position = Vector3(0.0, 0.03, 0.0)
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.albedo_color = Color(0.42, 0.92, 0.84, 0.42)
+	halo.material_override = hmat
+	halo.visible = false
+	holder.add_child(halo)
+
+	interactables_by_id[it_id] = {"holder": holder, "label": lbl, "ring": halo, "data": it}
 	static_scene_container.add_child(holder)
 
 	if kind in ["brazier", "campfire", "portal", "crystal_beacon"]:
@@ -593,6 +624,69 @@ func set_hovered_entity(eid: String) -> void:
 		(units_by_id[eid] as UnitController).set_hovered(true)
 
 
+func set_hovered_interactable(it_id: String) -> void:
+	if it_id == hovered_interactable_id:
+		return
+	if not hovered_interactable_id.is_empty() and interactables_by_id.has(hovered_interactable_id):
+		var prev: Dictionary = interactables_by_id[hovered_interactable_id]
+		var pring: Variant = prev.get("ring")
+		if is_instance_valid(pring):
+			(pring as MeshInstance3D).visible = false
+		var plbl: Variant = prev.get("label")
+		if is_instance_valid(plbl):
+			(plbl as Label3D).modulate = Color(0.55, 0.88, 0.98)
+			(plbl as Label3D).scale = Vector3.ONE
+	hovered_interactable_id = it_id
+	if not it_id.is_empty() and interactables_by_id.has(it_id):
+		var cur: Dictionary = interactables_by_id[it_id]
+		var cring: Variant = cur.get("ring")
+		if is_instance_valid(cring):
+			(cring as MeshInstance3D).visible = true
+		var clbl: Variant = cur.get("label")
+		if is_instance_valid(clbl):
+			(clbl as Label3D).modulate = Color(0.98, 0.86, 0.45)
+			(clbl as Label3D).scale = Vector3.ONE * 1.12
+
+
+func _spawn_ambient_motes(w: int, d: int, theme: String, is_camp: bool) -> void:
+	var particles := GPUParticles3D.new()
+	particles.amount = 52
+	particles.lifetime = 6.5
+	particles.preprocess = 3.0
+	particles.position = Vector3(float(w) * tile_size * 0.5, 1.35, float(d) * tile_size * 0.5)
+	particles.visibility_aabb = AABB(Vector3(-float(w) * tile_size, -3.0, -float(d) * tile_size), Vector3(float(w) * tile_size * 2.0, 8.0, float(d) * tile_size * 2.0))
+
+	var pmat := ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = Vector3(float(w) * tile_size * 0.46, 1.4, float(d) * tile_size * 0.46)
+	pmat.gravity = Vector3(0.0, 0.14, 0.0)
+	pmat.initial_velocity_min = 0.06
+	pmat.initial_velocity_max = 0.24
+	pmat.direction = Vector3(0.15, 1.0, 0.12)
+	pmat.spread = 35.0
+	pmat.scale_min = 0.6
+	pmat.scale_max = 1.35
+	particles.process_material = pmat
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.055, 0.055)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	if is_camp or "tavern" in theme or "volcano" in theme:
+		mat.albedo_color = Color(1.0, 0.72, 0.34, 0.48)
+	elif "forest" in theme or "swamp" in theme:
+		mat.albedo_color = Color(0.62, 0.92, 0.68, 0.40)
+	elif "abyss" in theme or "sanguine" in theme or "astral" in theme:
+		mat.albedo_color = Color(0.82, 0.48, 0.95, 0.42)
+	else:
+		mat.albedo_color = Color(0.76, 0.84, 0.98, 0.34)
+	qm.material = mat
+	particles.draw_pass_1 = qm
+	light_container.add_child(particles)
+
+
 func _add_torch_light(pos: Vector3, col: Color, energy: float, rng: float, with_embers: bool) -> void:
 	var l := OmniLight3D.new()
 	l.position = pos
@@ -674,8 +768,26 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		step_idx += 1
 		var eid := str(aa.get("entityId", ""))
 		var atype := str(aa.get("actionType", "attack"))
-		var to_pos := Vector3((float(aa.get("targetX", 0)) + 0.5) * tile_size, 0.0, (float(aa.get("targetZ", 0)) + 0.5) * tile_size)
+		var tx := int(aa.get("targetX", 0))
+		var tz := int(aa.get("targetZ", 0))
+		var to_pos := Vector3((float(tx) + 0.5) * tile_size, ground_y(tx, tz), (float(tz) + 0.5) * tile_size)
 		var target_eid := str(aa.get("targetId", ""))
+		if target_eid.is_empty():
+			var best_d := 1.4
+			for cand_v: Variant in units_by_id.keys():
+				var cand_id := str(cand_v)
+				if cand_id == eid:
+					continue
+				var cu: UnitController = units_by_id[cand_id]
+				if not is_instance_valid(cu):
+					continue
+				if cu.grid_x == tx and cu.grid_z == tz:
+					target_eid = cand_id
+					break
+				var d := Vector2(cu.global_position.x - to_pos.x, cu.global_position.z - to_pos.z).length()
+				if d < best_d:
+					best_d = d
+					target_eid = cand_id
 
 		var launch_beat := func() -> void:
 			if current_scene_id != seq_scene_id:
@@ -691,13 +803,20 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 
 			if atype in ["cast", "spell"]:
 				vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+				if not target_eid.is_empty():
+					get_tree().create_timer(0.28).timeout.connect(func() -> void:
+						if current_scene_id == seq_scene_id and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
+							var tu: UnitController = units_by_id[target_eid]
+							tu.play_one_shot("hit", from_pos)
+							tu.trigger_hit_impact(from_pos, any_crit)
+					)
 			else:
 				var imp_delay := 0.22 if atype in ["attack", "melee"] else 0.08
 				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
 					if current_scene_id != seq_scene_id or not is_instance_valid(vfx_manager):
 						return
 					vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
-					if not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
+					if atype != "heal" and not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
 						var tu: UnitController = units_by_id[target_eid]
 						tu.play_one_shot("hit", from_pos)
 						tu.trigger_hit_impact(from_pos, any_crit)
@@ -713,16 +832,19 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		if typeof(ft) != TYPE_DICTIONARY:
 			continue
 		var ft_txt := str(ft.get("text", ""))
-		var wx := (float(ft.get("x", 0)) + 0.5) * tile_size
-		var wz := (float(ft.get("z", 0)) + 0.5) * tile_size
+		var fx := float(ft.get("x", 0))
+		var fz := float(ft.get("z", 0))
+		var wx := (fx + 0.5) * tile_size
+		var wz := (fz + 0.5) * tile_size
+		var wy := ground_y(roundi(fx), roundi(fz))
 		var col_s := str(ft.get("color", "#facc15"))
 		if ft_delay > 0.01:
 			get_tree().create_timer(ft_delay).timeout.connect(func() -> void:
 				if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
-					vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
+					vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
 			)
 		else:
-			vfx_manager.spawn_floating_text(Vector3(wx, 0.0, wz), ft_txt, col_s)
+			vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
 
 	if not action_anims.is_empty():
 		get_tree().create_timer(0.22).timeout.connect(func() -> void:
