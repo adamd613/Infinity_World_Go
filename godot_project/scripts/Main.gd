@@ -1984,6 +1984,26 @@ func _begin_conversation(speaker_id: String) -> void:
 	if is_instance_valid(hero_u) and is_instance_valid(spk_u):
 		(hero_u as UnitController).face_point((spk_u as UnitController).global_position)
 		(spk_u as UnitController).face_point((hero_u as UnitController).global_position)
+		_set_conversation_gazes(hero_u as UnitController, spk_u as UnitController)
+
+
+## Everyone nearby turns their head to the speaker; the speaker looks at the hero.
+func _set_conversation_gazes(hero_u: UnitController, spk_u: UnitController) -> void:
+	var eye := Vector3(0.0, 1.55, 0.0)
+	for u: Variant in scene_builder.units_by_id.values():
+		if not is_instance_valid(u):
+			continue
+		var unit := u as UnitController
+		if unit == spk_u:
+			unit.look_at_point(hero_u.global_position + eye)
+		elif unit.global_position.distance_to(spk_u.global_position) < 7.0:
+			unit.look_at_point(spk_u.global_position + eye)
+
+
+func _clear_gazes() -> void:
+	for u: Variant in scene_builder.units_by_id.values():
+		if is_instance_valid(u):
+			(u as UnitController).look_at_point(Vector3.INF)
 
 
 ## Camera occlusion test for conversation shots, from the navigation grid (walls and big props are solid).
@@ -1996,6 +2016,12 @@ func _cine_point_blocked(p: Vector3) -> bool:
 		return true
 	if scene_builder.nav_grid.region.has_point(cell) and scene_builder.nav_grid.is_point_solid(cell):
 		return p.y < scene_builder.ground_y(cell.x, cell.y) + 3.0
+	# Other characters block the shot too (the camera must not sit inside someone).
+	for u: Variant in scene_builder.units_by_id.values():
+		if is_instance_valid(u):
+			var up := (u as Node3D).global_position
+			if Vector2(p.x - up.x, p.z - up.z).length() < 0.55 and p.y < up.y + 2.1:
+				return true
 	return false
 
 
@@ -2025,6 +2051,7 @@ func _end_conversation() -> void:
 	var was := dialogue_stage.is_conversation()
 	conv_speaker_id = ""
 	tactical_cam.cine_exit()
+	_clear_gazes()
 	if was:
 		dialogue_stage.hide_now()
 	if was:
@@ -2545,6 +2572,19 @@ func _test_dm_presentation() -> bool:
 	await get_tree().create_timer(3.4).timeout
 	var conv_choices := dialogue_stage.choices_box.get_child_count()
 	await _capture_shot("autotest_03c_dialogue.png")
+	var probe_u: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	if probe_u and probe_u.head_look:
+		probe_u.look_at_point(probe_u.global_position + probe_u.global_basis.x * 3.0 + Vector3(0, 1.5, 0))
+		tactical_cam.cine_frame(probe_u.global_position, probe_u.global_position + probe_u.global_basis.x * 3.0)
+		await get_tree().create_timer(1.4).timeout
+		await _capture_shot("autotest_03f_head_look.png")
+	var gaze_n := 0
+	var gaze_max := 0.0
+	for gu: Variant in scene_builder.units_by_id.values():
+		if is_instance_valid(gu) and (gu as UnitController).head_look:
+			gaze_n += 1
+			gaze_max = maxf(gaze_max, absf((gu as UnitController).head_look._yaw))
+	print("[IWAutoTest] GAZE Rigs=%d MaxHeadYawDeg=%.1f" % [gaze_n, rad_to_deg(gaze_max)])
 	print("[IWAutoTest] DIALOGUE Speaker=%s Choices=%d Cinematic=%s HudHidden=%s Letterbox=%s/%s" % [npc_id, conv_choices, str(tactical_cam.cinematic), str(not bottom_action_bar.visible), str(dialogue_stage.bar_top.get_global_rect()), str(dialogue_stage.bar_bottom.get_global_rect())])
 	if not dialogue_stage.is_conversation() or conv_choices != 3 or bottom_action_bar.visible:
 		return false

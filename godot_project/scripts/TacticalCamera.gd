@@ -138,6 +138,9 @@ func _shot_clear(from: Vector3, to: Vector3) -> bool:
 	var n := int(ceil(seg.length() / 0.35))
 	for i in range(1, n + 1):
 		var p := from + seg * (float(i) / n)
+		# Skip the subject's own body around the head.
+		if p.distance_to(from) < 0.7:
+			continue
 		if cine_blocked.call(p):
 			return false
 	return true

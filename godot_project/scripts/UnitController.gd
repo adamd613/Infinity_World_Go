@@ -53,6 +53,7 @@ var path_use_run: bool = false
 var overhead_enabled: bool = true
 var hp_ratio_now: float = 1.0
 var face_tween: Tween
+var head_look: HeadLook
 
 
 var terrain: SceneBuilder
@@ -356,6 +357,12 @@ func _bind_animations() -> void:
 	anim_player = players[0] as AnimationPlayer
 	if anim_player == null:
 		return
+	var skels := model_root.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty():
+		var hl := HeadLook.new()
+		if hl.setup(skels[0] as Skeleton3D, self):
+			skels[0].add_child(hl)
+			head_look = hl
 
 	var list := anim_player.get_animation_list()
 	for raw_name in list:
@@ -606,6 +613,12 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 
 
 ## Turns smoothly to look at a world point (used to face a conversation partner).
+## Turns the head toward a world point (Vector3.INF to look ahead again).
+func look_at_point(world: Vector3) -> void:
+	if head_look:
+		head_look.target = world
+
+
 func face_point(world: Vector3, dur: float = 0.35) -> void:
 	var d := world - global_position
 	if Vector2(d.x, d.z).length() > 0.05:
@@ -732,10 +745,15 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		var start: Dictionary = path_cells[0]
 		if int(start.x) != grid_x or int(start.z) != grid_z:
 			snap_to_grid(int(start.x), int(start.z))
+		var fresh: Array[Dictionary] = []
+		var allowed_haz := {}
 		for i in range(1, path_cells.size()):
 			var cell: Dictionary = path_cells[i]
 			var point := Vector3((float(cell.x) + 0.5) * tile_size, _height(int(cell.x), int(cell.z)), (float(cell.z) + 0.5) * tile_size)
-			path_queue.append({"point": point, "jump": cell.get("jump", false)})
+			fresh.append({"point": point, "jump": cell.get("jump", false)})
+			allowed_haz["%d,%d" % [int(cell.x), int(cell.z)]] = true
+		var from_pt: Vector3 = path_queue.back().point if not path_queue.is_empty() else global_position
+		path_queue.append_array(_smooth_route(from_pt, fresh, allowed_haz))
 		# Pick walk or run once for the whole route so the gait never downshifts mid-path.
 		path_use_run = _remaining_path_distance() > 10.5
 	elif new_x != grid_x or new_z != grid_z:
@@ -749,6 +767,71 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	elif was_downed:
 		_play_canonical("idle_combat" if is_in_combat else "idle")
 	_refresh_overhead()
+
+
+## Turns a tile-by-tile route into a natural walking line: drops waypoints that can be skipped
+## in a straight line over open floor (string pulling), then rounds the remaining corners with a
+## Catmull-Rom curve. Jumps and height changes keep their exact waypoints. Every smoothed piece is
+## checked against the map, and falls back to the original corner if it would clip a wall.
+func _smooth_route(from_pt: Vector3, route: Array[Dictionary], allowed_haz: Dictionary) -> Array[Dictionary]:
+	if terrain == null or route.size() < 2:
+		return route
+	var out: Array[Dictionary] = []
+	var run: Array[Vector3] = [from_pt]
+	for wp: Dictionary in route:
+		if wp.jump:
+			out.append_array(_smooth_run(run, allowed_haz))
+			out.append(wp)
+			run = [wp.point as Vector3]
+		else:
+			run.append(wp.point)
+	out.append_array(_smooth_run(run, allowed_haz))
+	return out
+
+
+func _smooth_run(run: Array[Vector3], allowed_haz: Dictionary) -> Array[Dictionary]:
+	var res: Array[Dictionary] = []
+	if run.size() < 2:
+		return res
+	# String pull: from each kept point, jump to the farthest point still in a clear straight line.
+	var keep: Array[Vector3] = [run[0]]
+	var i := 0
+	while i < run.size() - 1:
+		var j := run.size() - 1
+		while j > i + 1 and not terrain.segment_walkable(run[i], run[j], 0.38, allowed_haz):
+			j -= 1
+		keep.append(run[j])
+		i = j
+	# Round the corners between kept points.
+	for k in range(keep.size() - 1):
+		var p0 := keep[maxi(k - 1, 0)]
+		var p1 := keep[k]
+		var p2 := keep[k + 1]
+		var p3 := keep[mini(k + 2, keep.size() - 1)]
+		var steps := clampi(int(p1.distance_to(p2) / 0.7), 1, 24)
+		var samples: Array[Vector3] = []
+		var prev := p1
+		var ok := true
+		for st in range(1, steps + 1):
+			var t := float(st) / steps
+			var q := p2 if st == steps else _catmull(p0, p1, p2, p3, t)
+			q.y = p1.y if st < steps else p2.y
+			if not terrain.segment_walkable(prev, q, 0.25, allowed_haz):
+				ok = false
+				break
+			samples.append(q)
+			prev = q
+		if not ok:
+			samples = [p2]
+		for q in samples:
+			res.append({"point": q, "jump": false})
+	return res
+
+
+static func _catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
 func is_moving() -> bool:
@@ -922,7 +1005,8 @@ func _tick_motion(delta: float) -> void:
 
 		speed_blend = clampf(actual_v / 4.8, 0.0, 1.0)
 		var target_gait := "run" if use_run else "walk"
-		var stride_cadence := clampf(actual_v / 4.2, 0.88, 1.25) if use_run else clampf(actual_v / 2.65, 0.85, 1.30)
+		# Match the stride to ground speed, including while easing in and out, so feet don't slide.
+		var stride_cadence := clampf(actual_v / 4.2, 0.55, 1.25) if use_run else clampf(actual_v / 2.65, 0.5, 1.30)
 		if anim_tree != null and anim_tree.active:
 			_set_gait(target_gait, stride_cadence)
 			current_clip = "anim_tree:" + target_gait

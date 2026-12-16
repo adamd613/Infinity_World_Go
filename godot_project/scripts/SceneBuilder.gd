@@ -685,6 +685,34 @@ func _rebuild_surfaces(scene: Dictionary) -> void:
 		surface_container.add_child(vfx_manager.create_surface_patch(pos, kind, tile_size))
 
 
+## True when a unit can walk straight from `a` to `b`: every sample along the segment, widened by
+## `clearance` to either side, is on the map, not solid, not a hazard and at the same floor height.
+## Used to smooth walked paths so units cut across open floor instead of zig-zagging tile to tile.
+func segment_walkable(a: Vector3, b: Vector3, clearance: float = 0.38, allowed_hazards: Dictionary = {}) -> bool:
+	var seg := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var length := seg.length()
+	if length < 0.01:
+		return true
+	var dir := seg / length
+	var side := Vector3(-dir.z, 0.0, dir.x) * clearance
+	var start_cell := Vector2i(int(floor(a.x / tile_size)), int(floor(a.z / tile_size)))
+	var base_h := ground_y(start_cell.x, start_cell.y) if nav_grid.is_in_boundsv(start_cell) else 0.0
+	var n := int(ceil(length / 0.2))
+	for i in range(n + 1):
+		var p := a + dir * (length * float(i) / n)
+		for off: Vector3 in [Vector3.ZERO, side, -side]:
+			var q := p + off
+			var cell := Vector2i(int(floor(q.x / tile_size)), int(floor(q.z / tile_size)))
+			if not nav_grid.is_in_boundsv(cell) or nav_grid.is_point_solid(cell):
+				return false
+			if absf(ground_y(cell.x, cell.y) - base_h) > 0.05:
+				return false
+			var hk := "%d,%d" % [cell.x, cell.y]
+			if hazard_cells.has(hk) and not allowed_hazards.has(hk):
+				return false
+	return true
+
+
 func compute_local_path(from_cell: Vector2i, to_cell: Vector2i) -> Dictionary:
 	if not nav_grid.is_in_boundsv(from_cell) or not nav_grid.is_in_boundsv(to_cell):
 		return {"cells": [], "dist_ft": 0, "hazard": ""}
