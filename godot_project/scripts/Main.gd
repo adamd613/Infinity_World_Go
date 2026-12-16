@@ -1656,6 +1656,7 @@ func _send_player_message(txt: String) -> void:
 # ───────────────────────────── BG3-style DM presentation
 
 func _build_dialogue_stage() -> void:
+	tactical_cam.cine_blocked = _cine_point_blocked
 	dialogue_stage = DialogueStage.new()
 	dialogue_stage.name = "DialogueStage"
 	game_hud.add_child(dialogue_stage)
@@ -1740,6 +1741,19 @@ func _begin_conversation(speaker_id: String) -> void:
 	if is_instance_valid(hero_u) and is_instance_valid(spk_u):
 		(hero_u as UnitController).face_point((spk_u as UnitController).global_position)
 		(spk_u as UnitController).face_point((hero_u as UnitController).global_position)
+
+
+## Camera occlusion test for conversation shots, from the navigation grid (walls and big props are solid).
+func _cine_point_blocked(p: Vector3) -> bool:
+	var ts := scene_builder.tile_size
+	var cell := Vector2i(int(floor(p.x / ts)), int(floor(p.z / ts)))
+	if cell.x < 0 or cell.y < 0 or cell.x >= scene_builder.scene_width or cell.y >= scene_builder.scene_depth:
+		return true
+	if p.y < scene_builder.ground_y(cell.x, cell.y) + 0.2:
+		return true
+	if scene_builder.nav_grid.region.has_point(cell) and scene_builder.nav_grid.is_point_solid(cell):
+		return p.y < scene_builder.ground_y(cell.x, cell.y) + 3.0
+	return false
 
 
 ## Over-the-shoulder shot: on the speaker while they talk, on the hero while the hero answers.
@@ -2224,6 +2238,21 @@ func _test_dm_presentation() -> bool:
 		push_error("Clicking the world during a conversation should ask to leave")
 		return false
 	leave_dialog.hide()
+	# Tight shot: ask for a camera on the far side of the nearest map edge; it must find a clear angle instead.
+	var hero_u := scene_builder.units_by_id.get(GameBridge.active_entity_id) as UnitController
+	if hero_u:
+		var hp := hero_u.global_position
+		var w := scene_builder.scene_width * scene_builder.tile_size
+		var d := scene_builder.scene_depth * scene_builder.tile_size
+		var edges := [[hp.x, Vector3(-1, 0, 0)], [w - hp.x, Vector3(1, 0, 0)], [hp.z, Vector3(0, 0, -1)], [d - hp.z, Vector3(0, 0, 1)]]
+		edges.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+		tactical_cam.cine_frame(hp, hp + (edges[0][1] as Vector3) * 3.0)
+		var ok_shot := tactical_cam._shot_clear(hp + Vector3(0, 1.4, 0), tactical_cam.cine_goal_pos) or tactical_cam.cine_goal_pos.y > hp.y + 4.0
+		await get_tree().create_timer(1.6).timeout
+		await _capture_shot("autotest_03e_tight_shot.png")
+		print("[IWAutoTest] TIGHT_SHOT EdgeDist=%.1f Clear=%s" % [float(edges[0][0]), str(ok_shot)])
+		if not ok_shot:
+			return false
 	_end_conversation()
 	await get_tree().create_timer(1.2).timeout
 	if dialogue_stage.is_conversation() or tactical_cam.cinematic or not bottom_action_bar.visible:

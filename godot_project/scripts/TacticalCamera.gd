@@ -50,6 +50,8 @@ var cine_pos: Vector3 = Vector3.ZERO
 var cine_look: Vector3 = Vector3.ZERO
 var cine_goal_pos: Vector3 = Vector3.ZERO
 var cine_goal_look: Vector3 = Vector3.ZERO
+## Set by Main: returns true when a world point is inside a wall, prop or off the map.
+var cine_blocked: Callable
 
 
 func _ready() -> void:
@@ -97,6 +99,7 @@ func set_follow_target(node: Node3D, resume_follow: bool = true) -> void:
 
 
 ## Close shot of `subject`, seen from the side facing `other` (BG3-style shot/reverse-shot).
+## Tries several angles and distances and keeps the first one with a clear line of sight.
 func cine_frame(subject: Vector3, other: Vector3) -> void:
 	var dir := other - subject
 	dir.y = 0.0
@@ -106,12 +109,38 @@ func cine_frame(subject: Vector3, other: Vector3) -> void:
 	var right := dir.cross(Vector3.UP).normalized()
 	# Swing wider to the side when the other person stands close, so they don't block the shot.
 	var close := clampf(1.0 - ((other - subject).length() - 1.0) / 3.0, 0.0, 1.0)
-	cine_goal_look = subject + Vector3(0.0, 1.4, 0.0)
-	cine_goal_pos = subject + dir * lerpf(2.8, 2.3, close) + right * lerpf(0.9, 1.7, close) + Vector3(0.0, 1.8, 0.0)
+	var look := subject + Vector3(0.0, 1.4, 0.0)
+	var dist := lerpf(2.8, 2.3, close)
+	var side := lerpf(0.9, 1.7, close)
+	var best := Vector3.INF
+	for c: Array in [[dist, side, 0.0], [dist, -side, 0.0], [dist * 0.75, side * 1.6, 0.0], [dist * 0.75, -side * 1.6, 0.0],
+			[dist * 0.6, side, 0.3], [dist * 0.6, -side, 0.3], [-dist * 0.8, side, 0.2], [-dist * 0.8, -side, 0.2]]:
+		var cand := subject + dir * float(c[0]) + right * float(c[1]) + Vector3(0.0, 1.8 + float(c[2]), 0.0)
+		if _shot_clear(look, cand):
+			best = cand
+			break
+	if best == Vector3.INF:
+		# Nothing at eye level is clear: look down from above, like the tactical view but close.
+		best = subject + dir * 1.6 + Vector3(0.0, 4.2, 0.0)
+	cine_goal_look = look
+	cine_goal_pos = best
 	if not cinematic:
 		cinematic = true
 		cine_pos = cam.global_position
 		cine_look = global_position + Vector3(0.0, 0.85, 0.0)
+
+
+## True when nothing solid on the map stands between the subject's head and the camera.
+func _shot_clear(from: Vector3, to: Vector3) -> bool:
+	if cine_blocked.is_null():
+		return true
+	var seg := to - from
+	var n := int(ceil(seg.length() / 0.35))
+	for i in range(1, n + 1):
+		var p := from + seg * (float(i) / n)
+		if cine_blocked.call(p):
+			return false
+	return true
 
 
 func cine_exit() -> void:
