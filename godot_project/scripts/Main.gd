@@ -2443,6 +2443,10 @@ func _run_autotest_sequence() -> void:
 		get_tree().quit(1)
 		return
 	print("[IWAutoTest] SAVE_RESTORED")
+	if not _test_autosave_rotation():
+		push_error("Autosave rotation failed")
+		get_tree().quit(1)
+		return
 	scene_builder.queue_free()
 	tactical_cam.set_process(false)
 	await get_tree().process_frame
@@ -2621,3 +2625,37 @@ func _test_dm_presentation() -> bool:
 	dialogue_stage.hide_now()
 	print("[IWAutoTest] PRESENTATION narration, dialogue, leave and ambient passed")
 	return true
+
+
+## Checks that an old autosave is kept as an earlier autosave, then puts the player's saves back.
+func _test_autosave_rotation() -> bool:
+	var slots: Array = [0] + GameBridge.AUTOSAVE_HISTORY
+	var backup: Dictionary = {}
+	for i: int in slots:
+		var p := "%s/slot_%d.json" % [GameBridge.SAVES_DIR, i]
+		backup[i] = FileAccess.get_file_as_string(p) if FileAccess.file_exists(p) else ""
+	var ok := GameBridge.save_to_slot(0)
+	var p0 := "%s/slot_0.json" % GameBridge.SAVES_DIR
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(p0))
+	if ok and data is Dictionary:
+		data["savedUnix"] = 0.0
+		var f := FileAccess.open(p0, FileAccess.WRITE)
+		f.store_string(JSON.stringify(data))
+		f.close()
+		GameBridge._rotate_autosaves()
+	var listed := 0
+	for s_v: Variant in GameBridge.list_save_slots():
+		if int(s_v.get("slot", -1)) in GameBridge.AUTOSAVE_HISTORY:
+			listed += 1
+	var kept := FileAccess.file_exists("%s/slot_%d.json" % [GameBridge.SAVES_DIR, GameBridge.AUTOSAVE_HISTORY[0]])
+	for i: int in slots:
+		var p := "%s/slot_%d.json" % [GameBridge.SAVES_DIR, i]
+		if str(backup[i]).is_empty():
+			DirAccess.remove_absolute(p)
+		else:
+			var bf := FileAccess.open(p, FileAccess.WRITE)
+			bf.store_string(str(backup[i]))
+			bf.close()
+	print("[IWAutoTest] AUTOSAVE_ROTATION Kept=%s Listed=%d" % [kept, listed])
+	return kept and listed >= 1
+
