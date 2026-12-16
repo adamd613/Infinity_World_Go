@@ -2451,6 +2451,9 @@ func _run_autotest_sequence() -> void:
 	for k in ["cast", "heal", "attack", "fire"]:
 		hitch.append("%s %.0f/%.0fms" % [k, await _measure_vfx_hitch(k), await _measure_vfx_hitch(k)])
 	print("[IWAutoTest] VFX_HITCH first/second worst frame: %s" % ", ".join(hitch))
+	# Frame time over a few seconds of the normal view, and what the renderer is drawing.
+	await _measure_perf("explore")
+
 	# Portraits: each character's own, rendered from their model. Save a contact sheet to look at.
 	for _i in 40:
 		if not portrait_studio._busy and portrait_studio._queue.is_empty():
@@ -3410,3 +3413,38 @@ func _check_all_animations() -> Dictionary:
 			inst.queue_free()
 	return report
 
+
+
+## Prints frame-time stats (average, 95th percentile, worst) and render counts for ~3 seconds.
+func _measure_perf(label: String) -> void:
+	# Uncapped, so the numbers show real cost rather than the display's refresh rate.
+	var vs := DisplayServer.window_get_vsync_mode()
+	var max_fps := Engine.max_fps
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	await get_tree().create_timer(0.3).timeout
+	var times: Array[float] = []
+	var t0 := Time.get_ticks_usec()
+	var last := t0
+	while Time.get_ticks_usec() - t0 < 3000000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		last = now
+	DisplayServer.window_set_vsync_mode(vs)
+	Engine.max_fps = max_fps
+	times.sort()
+	var avg := 0.0
+	for v in times:
+		avg += v
+	avg /= maxf(1.0, times.size())
+	var lights := 0
+	for l in get_tree().root.find_children("*", "OmniLight3D", true, false):
+		if (l as Light3D).is_visible_in_tree():
+			lights += 1
+	print("[IWAutoTest] PERF %s Frames=%d AvgMs=%.1f P95Ms=%.1f MaxMs=%.1f Draws=%d Objects=%d Prims=%dk OmniLights=%d VideoMB=%d" % [
+		label, times.size(), avg, times[int(times.size() * 0.95)], times[-1],
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), lights,
+		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)])
