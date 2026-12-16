@@ -145,6 +145,8 @@ var init_flee_btn: Button
 var roster_cards: Dictionary = {}
 var roster_sep: Label
 var dock_portrait_key := ""
+var portrait_studio: PortraitStudio
+var _portrait_refresh_queued := false
 var dock_tiles_sig := ""
 var enemy_cam_seq := 0
 var hidden_world_labels: Array = []
@@ -293,6 +295,14 @@ func _ready() -> void:
 	dm_input.text_submitted.connect(func(_t: String) -> void: _submit_dm_prompt())
 
 	# Scene & Camera links
+	portrait_studio = PortraitStudio.new()
+	portrait_studio.name = "PortraitStudio"
+	portrait_studio.scene_builder = scene_builder
+	add_child(portrait_studio)
+	portrait_studio.portrait_ready.connect(func(_eid: String) -> void:
+		if not _portrait_refresh_queued:
+			_portrait_refresh_queued = true
+			_refresh_portraits.call_deferred())
 	scene_builder.scene_rebuilt.connect(func(focus_pos: Vector3) -> void:
 		tactical_cam.orbit_demo_mode = false
 		tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 14.5
@@ -1015,7 +1025,7 @@ func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
 		var ent: Dictionary = entities.get(eid, {})
 		var is_cur := (i == turn_idx)
 		var is_enemy := str(ent.get("faction", "")) == "enemy"
-		var sig := "%s|%s|%s" % [is_cur, is_enemy, str(ent.get("portrait", ent.get("name", "")))]
+		var sig := "%s|%s|%s|%s" % [is_cur, is_enemy, str(ent.get("portrait", ent.get("name", ""))), _portrait_version(eid)]
 		var slot: VBoxContainer = init_slots.get(eid)
 		if slot == null:
 			slot = VBoxContainer.new()
@@ -1107,8 +1117,8 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 ## when something that changes its layout differs (name, active hero, faction, collapse, group).
 func _sync_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 	var pgroups: Dictionary = GameBridge.game_state.get("partyGroups", {})
-	var sig := "%s|%s|%s|%s|%s|%s|%s|%s" % [ent.get("name", ""), eid == GameBridge.active_entity_id, ent.get("faction", ""),
-		ent.get("disposition", ""), roster_collapsed, pgroups.get(eid, "group1"), ent.get("defense", 12), is_party]
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [ent.get("name", ""), eid == GameBridge.active_entity_id, ent.get("faction", ""),
+		ent.get("disposition", ""), roster_collapsed, pgroups.get(eid, "group1"), ent.get("defense", 12), is_party, _portrait_version(eid)]
 	var card: Control = roster_cards.get(eid)
 	var hp := int(ent.get("hp", 0))
 	var mhp := maxi(1, int(ent.get("maxHp", 10)))
@@ -1213,7 +1223,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	if ent.is_empty():
 		return
 
-	var port_key := "%s|%s" % [GameBridge.active_entity_id, str(ent.get("portrait", ent.get("name", "")))]
+	var port_key := "%s|%s|%s" % [GameBridge.active_entity_id, str(ent.get("portrait", ent.get("name", ""))), _portrait_version(GameBridge.active_entity_id)]
 	if port_key != dock_portrait_key:
 		dock_portrait_key = port_key
 		for c in portrait_holder.get_children():
@@ -1810,7 +1820,26 @@ func _refresh_quick_chips(text: String) -> void:
 		quick_chips_row.add_child(chip)
 
 
+## Redraws the roster, turn order and hero dock once new portraits are ready.
+func _refresh_portraits() -> void:
+	_portrait_refresh_queued = false
+	if not game_hud.visible:
+		return
+	var state := GameBridge.game_state
+	_rebuild_initiative_bar(state, bool(state.get("combat", {}).get("active", false)))
+	_rebuild_roster(state, bool(state.get("scene", {}).get("isCamp", false)))
+	_rebuild_hero_dock(state)
+
+
+func _portrait_version(eid: String) -> String:
+	return portrait_studio.version_of(eid) if portrait_studio else ""
+
+
 func _load_portrait_tex(ent: Dictionary) -> Texture2D:
+	if portrait_studio:
+		var own := portrait_studio.portrait_for(str(ent.get("id", "")), ent)
+		if own != null:
+			return own
 	var p_key := _guess_portrait_key(ent)
 	var p_path := "res://assets/portraits/T_Portrait_%s.png" % p_key
 	if ResourceLoader.exists(p_path):
@@ -2387,6 +2416,24 @@ func _run_autotest_sequence() -> void:
 	for k in ["cast", "heal", "attack", "fire"]:
 		hitch.append("%s %.0f/%.0fms" % [k, await _measure_vfx_hitch(k), await _measure_vfx_hitch(k)])
 	print("[IWAutoTest] VFX_HITCH first/second worst frame: %s" % ", ".join(hitch))
+	# Portraits: each character's own, rendered from their model. Save a contact sheet to look at.
+	for _i in 40:
+		if not portrait_studio._busy and portrait_studio._queue.is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+	var sheet := Image.create(PortraitStudio.SIZE * 6, PortraitStudio.SIZE, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color(0.08, 0.10, 0.15))
+	var made := 0
+	for pid: String in portrait_studio._cache.keys():
+		var ptex: Texture2D = portrait_studio._cache[pid].get("tex")
+		if ptex != null and made < 6:
+			var pimg := ptex.get_image()
+			pimg.convert(Image.FORMAT_RGBA8)
+			sheet.blend_rect(pimg, Rect2i(Vector2i.ZERO, pimg.get_size()), Vector2i(made * PortraitStudio.SIZE, 0))
+			made += 1
+	sheet.save_png(ProjectSettings.globalize_path("res://../autotest_screenshots/autotest_02d_portraits.png"))
+	print("[IWAutoTest] PORTRAITS Made=%d Units=%d" % [portrait_studio._cache.size(), scene_builder.units_by_id.size()])
+
 	# Stealth: hide the active hero (client-side only) and look at the enemies' vision cones.
 	var sneak_hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
 	if not sneak_hero.is_empty():
