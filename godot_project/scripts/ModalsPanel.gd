@@ -709,30 +709,75 @@ func _render_level_up() -> void:
 	if opts.is_empty():
 		_add_section_label("Summoning advancement options from rules engine...")
 		return
+	var hero: Dictionary = GameBridge.game_state.get("entities", {}).get(str(opts.get("heroId", "")), {})
+	var hero_attrs: Dictionary = hero.get("attributes", {}) if typeof(hero.get("attributes")) == TYPE_DICTIONARY else {}
+	var cur_lv := int(opts.get("currentLevel", 1))
 	var next_lv := int(opts.get("nextLevel", 2))
-	_add_section_label("%s · Level %d" % [opts.get("heroName", "Hero"), next_lv])
-	var subclasses: Array = opts.get("subclasses", [])
-	var specialization := OptionButton.new()
-	content_box.add_child(specialization)
-	specialization.visible = bool(opts.get("needsSubclass", false))
-	for sc in subclasses:
-		specialization.add_item(str(sc.name))
-		specialization.set_item_tooltip(specialization.item_count - 1, str(sc.get("passiveDesc", "")))
-	var detail := Label.new()
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content_box.add_child(detail)
-	var update_detail := func(index: int) -> void:
-		var sc: Dictionary = {}
-		if index >= 0 and index < subclasses.size():
-			sc = subclasses[index]
-		detail.text = "%s  %s\n%s  %s" % [sc.get("passiveName", ""), sc.get("passiveDesc", ""), sc.get("nextUnlockTitle", opts.get("classUnlockTitle", "")), sc.get("nextUnlockDesc", opts.get("classUnlockDesc", ""))]
-	specialization.item_selected.connect(update_detail)
-	var current := -1
-	for i in range(subclasses.size()):
-		if subclasses[i].id == opts.get("currentSubclassId"):
-			current = i
-	update_detail.call(specialization.selected if specialization.visible else current)
+	_add_section_label("%s · Level %d → %d" % [opts.get("heroName", "Hero"), cur_lv, next_lv])
 
+	# What every choice gets: HP, proficiency, the class unlock.
+	var gains := _make_card_box(UIStyle.GOLD_PRIMARY)
+	var gv := VBoxContainer.new()
+	gv.add_theme_constant_override("separation", 4)
+	gains.add_child(gv)
+	content_box.add_child(gains)
+	var hp_now := int(opts.get("currentMaxHp", hero.get("maxHp", 10)))
+	var hp_next := int(opts.get("baseNextMaxHp", hp_now))
+	var prof_now := 2 + floori((maxi(1, cur_lv) - 1) / 4.0)
+	var prof_next := 2 + floori((maxi(1, next_lv) - 1) / 4.0)
+	var gain_lines: Array[String] = ["[color=#f2d38a]Max HP[/color]  %d → [b]%d[/b]  [color=#86efac](+%d)[/color]" % [hp_now, hp_next, maxi(0, hp_next - hp_now)]]
+	if prof_next > prof_now:
+		gain_lines.append("[color=#f2d38a]Proficiency bonus[/color]  +%d → [b]+%d[/b]  (attacks, saves and skills)" % [prof_now, prof_next])
+	if not str(opts.get("classUnlockTitle", "")).is_empty():
+		gain_lines.append("[color=#f2d38a]%s[/color]  %s" % [opts.get("classUnlockTitle", ""), opts.get("classUnlockDesc", "")])
+	var gain_rt := RichTextLabel.new()
+	gain_rt.bbcode_enabled = true
+	gain_rt.fit_content = true
+	gain_rt.text = "\n".join(gain_lines)
+	gv.add_child(gain_rt)
+
+	# Subclass: one card per path, picked by clicking, with what it unlocks now.
+	var subclasses: Array = opts.get("subclasses", [])
+	var chosen_sc := {"i": -1}
+	if bool(opts.get("needsSubclass", false)) and not subclasses.is_empty():
+		_add_section_label("Choose your path")
+		var sc_row := HFlowContainer.new()
+		sc_row.add_theme_constant_override("h_separation", 8)
+		sc_row.add_theme_constant_override("v_separation", 8)
+		content_box.add_child(sc_row)
+		var sc_cards: Array[Button] = []
+		for i in range(subclasses.size()):
+			var sc: Dictionary = subclasses[i]
+			var b := Button.new()
+			b.toggle_mode = true
+			b.custom_minimum_size = Vector2(320, 190)
+			UIStyle.style_ability_tile(b, false, false)
+			var bm := MarginContainer.new()
+			bm.set_anchors_preset(Control.PRESET_FULL_RECT)
+			bm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			for side in ["left", "right", "top", "bottom"]:
+				bm.add_theme_constant_override("margin_" + side, 10)
+			b.add_child(bm)
+			var bt := RichTextLabel.new()
+			bt.bbcode_enabled = true
+			bt.fit_content = true
+			bt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bt.add_theme_font_size_override("normal_font_size", 13)
+			bt.text = "[b][color=#f2d38a]%s[/color][/b]\n[i]%s[/i]\n\n[color=#f2d38a]%s[/color]  %s%s" % [sc.get("name", ""), sc.get("tagline", ""), sc.get("passiveName", ""), sc.get("passiveDesc", ""),
+				("\n[color=#f2d38a]%s[/color]  %s" % [sc.get("nextUnlockTitle", ""), sc.get("nextUnlockDesc", "")]) if not str(sc.get("nextUnlockTitle", "")).is_empty() else ""]
+			bm.add_child(bt)
+			sc_row.add_child(b)
+			sc_cards.append(b)
+			var idx := i
+			b.pressed.connect(func() -> void:
+				chosen_sc.i = idx
+				for j in range(sc_cards.size()):
+					sc_cards[j].button_pressed = j == idx
+					UIStyle.style_ability_tile(sc_cards[j], j == idx, false)
+			)
+		sc_cards[0].pressed.emit()
+
+	# Growth: two attribute points (with a live before → after preview) or a feat.
 	_add_section_label("Choose two attribute points or a feat")
 	var feats: Array = opts.get("feats", [])
 	var growth := OptionButton.new()
@@ -743,19 +788,41 @@ func _render_level_up() -> void:
 	var points := HBoxContainer.new()
 	content_box.add_child(points)
 	var attrs := ["might", "agility", "resilience", "intellect", "awareness", "presence"]
+	var preview := RichTextLabel.new()
+	preview.bbcode_enabled = true
+	preview.fit_content = true
+	content_box.add_child(preview)
+	var refresh_preview := func() -> void:
+		if growth.selected > 0:
+			var f: Dictionary = feats[growth.selected - 1]
+			preview.text = "[color=#f2d38a]%s[/color]  %s" % [f.get("name", ""), str(f.get("effectSummary", f.get("description", "")))]
+			return
+		var boosts := {}
+		for pick in points.get_children():
+			var key := str(attrs[(pick as OptionButton).selected])
+			boosts[key] = int(boosts.get(key, 0)) + 1
+		var lines: Array[String] = []
+		for key: String in boosts.keys():
+			var before := int(hero_attrs.get(key, 10))
+			var after := before + int(boosts[key])
+			var m_before := floori((before - 10) / 2.0)
+			var m_after := floori((after - 10) / 2.0)
+			var mod_txt := ("  modifier %+d → [b][color=#86efac]%+d[/color][/b]" % [m_before, m_after]) if m_after != m_before else "  modifier stays %+d" % m_before
+			lines.append("[color=#f2d38a]%s[/color]  %d → [b]%d[/b]%s" % [key.capitalize(), before, after, mod_txt])
+		preview.text = "\n".join(lines)
 	for i in range(2):
 		var pick := OptionButton.new()
 		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for attr in attrs:
 			pick.add_item("+1 " + str(attr).capitalize())
+		pick.item_selected.connect(func(_i: int) -> void: refresh_preview.call())
 		points.add_child(pick)
-	var effect := Label.new()
-	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content_box.add_child(effect)
 	growth.item_selected.connect(func(index: int) -> void:
 		points.visible = index == 0
-		effect.text = "" if index == 0 else str(feats[index - 1].get("effectSummary", feats[index - 1].get("description", "")))
+		refresh_preview.call()
 	)
+	refresh_preview.call()
+
 	var btn := Button.new()
 	btn.text = "Confirm Level %d" % next_lv
 	UIStyle.style_button_primary_crimson(btn)
@@ -763,14 +830,14 @@ func _render_level_up() -> void:
 		if GameBridge.is_busy:
 			return
 		var choices := {}
-		if specialization.visible and specialization.selected >= 0:
-			choices["chosenSubclassId"] = subclasses[specialization.selected].id
+		if int(chosen_sc.i) >= 0:
+			choices["chosenSubclassId"] = subclasses[int(chosen_sc.i)].id
 		if growth.selected > 0:
 			choices["chosenFeatId"] = feats[growth.selected - 1].id
 		else:
 			var boosts := {}
 			for pick in points.get_children():
-				var key := str(attrs[pick.selected])
+				var key := str(attrs[(pick as OptionButton).selected])
 				boosts[key] = int(boosts.get(key, 0)) + 1
 			choices["attributeBoosts"] = boosts
 		GameBridge.send_action("level_up", {"actorId": opts.heroId, "choices": choices}, false)

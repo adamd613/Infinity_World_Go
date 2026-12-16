@@ -2626,6 +2626,15 @@ func _run_autotest_sequence() -> void:
 	GameBridge.ui_scale = 1.15
 	GameBridge.accessibility_changed.emit()
 	await get_tree().create_timer(0.6).timeout
+	modals_overlay.open_mode("level_up")
+	var lu_t0 := Time.get_ticks_msec()
+	while GameBridge.last_level_up_options.is_empty() and Time.get_ticks_msec() - lu_t0 < 8000:
+		await get_tree().create_timer(0.2).timeout
+	modals_overlay.refresh()
+	await get_tree().create_timer(0.6).timeout
+	await _capture_shot("autotest_10c_level_up.png")
+	print("[IWAutoTest] LEVEL_UP Options=%s" % (not GameBridge.last_level_up_options.is_empty()))
+	modals_overlay.close()
 	var cb_before := GameBridge.colorblind_factions
 	GameBridge.colorblind_factions = true
 	var cb_enemy := UIStyle.faction_color("enemy")
