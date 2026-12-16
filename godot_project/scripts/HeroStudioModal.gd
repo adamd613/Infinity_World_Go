@@ -51,6 +51,20 @@ var points_lbl: Label
 var attr_labels: Dictionary = {}
 var attrs: Dictionary = {"might": 14, "agility": 12, "resilience": 13, "intellect": 10, "awareness": 12, "presence": 12}
 
+## Appearance chosen in the studio (see CharacterLook): body, colours, facial hair, proportions.
+var look := {"body": "", "skinTone": "", "hairColor": "", "cloth": "", "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
+var body_opt: OptionButton
+var facial_opt: OptionButton
+var skin_row: HFlowContainer
+var hair_row: HFlowContainer
+var cloth_row: HFlowContainer
+var height_slider: HSlider
+var build_slider: HSlider
+var head_slider: HSlider
+var height_lbl: Label
+var preview_unit: UnitController
+var _body_touched := false
+
 var title_edit: LineEdit
 var theme_label: Label
 var selected_theme: String = "crypt"
@@ -70,10 +84,10 @@ func _ready() -> void:
 
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -480
-	card.offset_top = -315
-	card.offset_right = 480
-	card.offset_bottom = 315
+	card.offset_left = -625
+	card.offset_top = -345
+	card.offset_right = 625
+	card.offset_bottom = 345
 	UIStyle.style_ornate_panel(card, true, 10)
 	add_child(card)
 
@@ -153,6 +167,8 @@ func _ready() -> void:
 	save_v_btn.pressed.connect(_on_save_vault_hero)
 	vault_row.add_child(save_v_btn)
 
+	_build_appearance_column(cols)
+
 	# Right Column: Builder & AI Premise
 	var right_v := VBoxContainer.new()
 	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -185,14 +201,27 @@ func _ready() -> void:
 	class_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for cls: String in ["Vanguard", "Shadowblade", "Arcanist", "Warden", "Ranger", "Bard", "Warlock", "Monk"]:
 		class_opt.add_item(cls)
-	class_opt.item_selected.connect(func(_idx: int) -> void: _reload_preview_model())
+	class_opt.item_selected.connect(func(_idx: int) -> void:
+		if not _body_touched:
+			look.body = ""
+		_reload_preview_model()
+	)
 	cr_row.add_child(class_opt)
 
 	race_opt = OptionButton.new()
 	race_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for rc: String in ["Human", "Elf", "Dwarf", "Halfling", "Tiefling", "Dragonborn", "Orc", "Gnome"]:
 		race_opt.add_item(rc)
-	race_opt.item_selected.connect(func(_idx: int) -> void: _reload_preview_model())
+	race_opt.item_selected.connect(func(_idx: int) -> void:
+		# A new race brings its own palette: keep the choices only if they are in it.
+		var prof := CharacterLook.race_profile(_race())
+		if not (prof.skin as Array).has(look.skinTone):
+			look.skinTone = ""
+		if not (prof.hair as Array).has(look.hairColor):
+			look.hairColor = ""
+		_refresh_swatches()
+		_reload_preview_model()
+	)
 	cr_row.add_child(race_opt)
 
 	origin_opt = OptionButton.new()
@@ -214,13 +243,11 @@ func _ready() -> void:
 	for shape in FRAMES:
 		frame.add_item(str(shape).capitalize())
 	frame.item_selected.connect(func(_i: int) -> void: _reload_preview_model())
-	story.add_child(frame)
 	livery.color = Color.WHITE
 	livery.edit_alpha = false
 	livery.custom_minimum_size.x = 46
 	livery.tooltip_text = "Choose a character tint"
 	livery.popup_closed.connect(_reload_preview_model)
-	story.add_child(livery)
 
 	# 27-Point-Buy Attributes
 	var attr_hdr := HBoxContainer.new()
@@ -440,42 +467,25 @@ func _reload_preview_model() -> void:
 	for c in preview_pivot.get_children():
 		c.queue_free()
 
-	var cls := class_opt.get_item_text(class_opt.selected).to_lower()
-	var model_id: String = CLASS_MODELS.get(cls, "brannoc_ironvow")
-	var path := "res://assets/overrides/%s.glb" % model_id
-	if ResourceLoader.exists(path):
-		var packed: Variant = load(path)
-		if packed is PackedScene:
-			var inst := (packed as PackedScene).instantiate()
-			preview_pivot.rotation.y = 0.0
-			preview_pivot.add_child(inst)
-			# Normalize model cleanly to 1.75m centered on pedestal
-			var min_y := 99999.0
-			var max_y := -99999.0
-			var meshes := inst.find_children("*", "MeshInstance3D", true, false)
-			for m in meshes:
-				if m is MeshInstance3D and (m as MeshInstance3D).mesh != null:
-					var aabb := (m as MeshInstance3D).get_aabb()
-					var xf: Transform3D = inst.global_transform.affine_inverse() * (m as Node3D).global_transform
-					for i in range(8):
-						var pt := xf * aabb.get_endpoint(i)
-						min_y = minf(min_y, pt.y)
-						max_y = maxf(max_y, pt.y)
-			var raw_h := max_y - min_y
-			if raw_h > 0.1 and raw_h < 50.0:
-				var sf := 1.78 / raw_h
-				inst.scale = UnitController.body_scale(FRAMES[frame.selected]) * sf
-				UnitController.apply_tint(inst, livery.color)
-				inst.position.y = -min_y * sf
-
-			var players := inst.find_children("*", "AnimationPlayer", true, false)
-			if not players.is_empty():
-				var ap := players[0] as AnimationPlayer
-				var standing := model_id + "_idle"
-				if ap.has_animation(standing):
-					ap.get_animation(standing).loop_mode = Animation.LOOP_LINEAR
-					ap.play(standing)
-					ap.advance(0.0)
+	preview_unit = null
+	# The same unit the game uses, so the preview is exactly what you will play.
+	var u := UnitController.new()
+	preview_pivot.rotation.y = 0.0
+	preview_pivot.add_child(u)
+	u.setup(_preview_entity(), 2.0)
+	u.position = Vector3.ZERO
+	u.rotation.y = PI
+	u.set_overhead_enabled(false)
+	u.set_selected(false)
+	if u.selection_ring:
+		u.selection_ring.visible = false
+	preview_unit = u
+	if body_opt and not u.body_id.is_empty():
+		body_opt.select(maxi(0, CharacterLook.BODY_ORDER.find(u.body_id)))
+	if height_lbl:
+		var m := float(u.look.get("height", 1.78))
+		var inches := roundi(m / 0.0254)
+		height_lbl.text = "Height  %.2f m  (%d′%d″)" % [m, inches / 12, inches % 12]
 	_update_summary()
 
 
@@ -548,8 +558,10 @@ func _build_current_spec() -> Dictionary:
 		"attributes": attrs.duplicate(true),
 		"bio": bio_edit.text.strip_edges(),
 		"pronouns": pronouns.text.strip_edges(),
-		"bodyType": FRAMES[frame.selected],
-		"tint": "#" + livery.color.to_html(false),
+		"bodyType": appearance_spec().get("bodyType", "average"),
+		"tint": str(look.cloth) if not str(look.cloth).is_empty() else "#ffffff",
+		"appearance": appearance_spec(),
+		"look": look.duplicate(),
 		"title": title_edit.text.strip_edges(),
 		"theme": selected_theme,
 		"premise": premise_edit.text.strip_edges(),
@@ -594,6 +606,12 @@ func _on_load_vault_hero() -> void:
 	level_spin.value = int(h.get("level", 1))
 	frame.select(maxi(0, FRAMES.find(h.get("bodyType", "average"))))
 	livery.color = Color.from_string(str(h.get("tint", "#ffffff")), Color.WHITE)
+	if typeof(h.get("look")) == TYPE_DICTIONARY:
+		for k: String in look:
+			if (h.look as Dictionary).has(k):
+				look[k] = h.look[k]
+		_body_touched = not str(look.body).is_empty()
+	_sync_appearance_controls()
 	origin_opt.select(maxi(0, ORIGIN_KEYS.find(h.get("origin", ""))))
 	for i in range(race_opt.item_count):
 		if race_opt.get_item_text(i).to_lower() == h.get("race", "human"):
@@ -606,3 +624,223 @@ func _on_load_vault_hero() -> void:
 	_refresh_attr_ui()
 	_update_summary()
 	status_lbl.text = "Loaded '%s' from Hero Vault." % name_edit.text
+
+
+# ─────────────────────────────────────────────── appearance
+
+func _race() -> String:
+	return race_opt.get_item_text(race_opt.selected).to_lower() if race_opt and race_opt.item_count > 0 else "human"
+
+
+func _class_key() -> String:
+	return class_opt.get_item_text(class_opt.selected).to_lower() if class_opt and class_opt.item_count > 0 else "vanguard"
+
+
+func _preview_entity() -> Dictionary:
+	var prof := CharacterLook.race_profile(_race())
+	var app := {
+		"body": look.body if not str(look.body).is_empty() else CLASS_MODELS.get(_class_key(), "brannoc_ironvow"),
+		"race": _race(),
+		"height": float(prof.height) * float(look.height),
+		"build": float(look.build),
+		"headSize": float(look.headSize),
+		"facialHair": look.facialHair,
+	}
+	for k: String in ["skinTone", "hairColor", "cloth"]:
+		if not str(look[k]).is_empty():
+			app[k] = look[k]
+	if str(look.skinTone).is_empty():
+		app["skinTone"] = (prof.skin as Array)[0] if _race() != "human" else (prof.skin as Array)[2]
+	if str(look.hairColor).is_empty():
+		app["hairColor"] = (prof.hair as Array)[1]
+	return {"id": "studio_preview", "name": name_edit.text if name_edit else "Hero", "isPlayer": true,
+		"archetype": _class_key(), "race": _race(), "faction": "party", "x": 0, "z": 0, "hp": 10, "maxHp": 10, "appearance": app}
+
+
+## What the studio sends to the server as the hero's appearance.
+func appearance_spec() -> Dictionary:
+	var e := _preview_entity()
+	var app: Dictionary = e.appearance
+	app["bodyType"] = "slender" if float(look.build) < -0.3 else ("bulky" if float(look.build) > 0.5 else ("muscular" if float(look.build) > 0.2 else "average"))
+	return app
+
+
+func _section_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	UIStyle.apply_cinzel_heading(l, 12, UIStyle.GOLD_PRIMARY)
+	return l
+
+
+func _build_appearance_column(cols: HBoxContainer) -> void:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(268, 0)
+	col.add_theme_constant_override("separation", 6)
+	cols.add_child(col)
+
+	var hdr := HBoxContainer.new()
+	col.add_child(hdr)
+	var t := _section_label("APPEARANCE")
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(t)
+	var dice := Button.new()
+	dice.text = "Randomize"
+	dice.tooltip_text = "Roll a new look for this race"
+	dice.pressed.connect(_randomize_look)
+	hdr.add_child(dice)
+
+	col.add_child(_section_label("Body"))
+	body_opt = OptionButton.new()
+	for id: String in CharacterLook.BODY_ORDER:
+		body_opt.add_item(str(CharacterLook.BODY_NAMES.get(id, id)))
+	body_opt.item_selected.connect(func(i: int) -> void:
+		look.body = CharacterLook.BODY_ORDER[i]
+		_body_touched = true
+		_reload_preview_model()
+	)
+	col.add_child(body_opt)
+
+	col.add_child(_section_label("Skin"))
+	skin_row = HFlowContainer.new()
+	skin_row.add_theme_constant_override("h_separation", 4)
+	skin_row.add_theme_constant_override("v_separation", 4)
+	col.add_child(skin_row)
+	col.add_child(_section_label("Hair & beard"))
+	hair_row = HFlowContainer.new()
+	hair_row.add_theme_constant_override("h_separation", 4)
+	hair_row.add_theme_constant_override("v_separation", 4)
+	col.add_child(hair_row)
+	facial_opt = OptionButton.new()
+	for fh: String in CharacterLook.FACIAL_HAIR:
+		facial_opt.add_item("No facial hair" if fh == "none" else fh.replace("_", " ").capitalize())
+	facial_opt.item_selected.connect(func(i: int) -> void:
+		look.facialHair = CharacterLook.FACIAL_HAIR[i]
+		_reload_preview_model()
+	)
+	col.add_child(facial_opt)
+	col.add_child(_section_label("Outfit dye"))
+	cloth_row = HFlowContainer.new()
+	cloth_row.add_theme_constant_override("h_separation", 4)
+	cloth_row.add_theme_constant_override("v_separation", 4)
+	col.add_child(cloth_row)
+
+	height_lbl = Label.new()
+	height_lbl.add_theme_font_size_override("font_size", 12)
+	height_lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	col.add_child(height_lbl)
+	height_slider = _slider(col, 0.9, 1.1, 1.0, func(v: float) -> void: look.height = v)
+	col.add_child(_small("Build  ·  slender to broad"))
+	build_slider = _slider(col, -1.0, 1.0, 0.0, func(v: float) -> void: look.build = v)
+	col.add_child(_small("Head size"))
+	head_slider = _slider(col, 0.9, 1.1, 1.0, func(v: float) -> void: look.headSize = v)
+	_refresh_swatches()
+
+
+func _small(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	return l
+
+
+func _slider(parent: Control, lo: float, hi: float, val: float, on_change: Callable) -> HSlider:
+	var sl := HSlider.new()
+	sl.min_value = lo
+	sl.max_value = hi
+	sl.step = 0.01
+	sl.value = val
+	sl.custom_minimum_size.y = 18
+	# Rebuild the preview when the drag ends, not on every step.
+	sl.value_changed.connect(func(v: float) -> void: on_change.call(v))
+	sl.drag_ended.connect(func(_c: bool) -> void: _reload_preview_model())
+	parent.add_child(sl)
+	return sl
+
+
+func _swatch(color_hex: String, selected: bool, on_pick: Callable, tip: String = "") -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(26, 26)
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tip
+	var sb := StyleBoxFlat.new()
+	if color_hex.is_empty():
+		sb.bg_color = Color(0.12, 0.13, 0.17)
+		b.text = "∅"
+		b.add_theme_font_size_override("font_size", 12)
+	else:
+		sb.bg_color = Color.from_string(color_hex, Color.GRAY)
+	sb.set_corner_radius_all(13)
+	sb.set_border_width_all(2 if selected else 1)
+	sb.border_color = UIStyle.GOLD_LIGHT if selected else Color(0, 0, 0, 0.6)
+	var hov := sb.duplicate() as StyleBoxFlat
+	hov.border_color = UIStyle.GOLD_PRIMARY
+	hov.set_border_width_all(2)
+	for st: String in ["normal", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, sb)
+	b.add_theme_stylebox_override("hover", hov)
+	b.pressed.connect(on_pick)
+	return b
+
+
+func _refresh_swatches() -> void:
+	if skin_row == null:
+		return
+	var prof := CharacterLook.race_profile(_race())
+	for row: HFlowContainer in [skin_row, hair_row, cloth_row]:
+		for c in row.get_children():
+			c.queue_free()
+	var cur_skin := str(look.skinTone)
+	if cur_skin.is_empty():
+		cur_skin = (prof.skin as Array)[0] if _race() != "human" else (prof.skin as Array)[2]
+	for hex: String in prof.skin:
+		var h := hex
+		skin_row.add_child(_swatch(h, h == cur_skin, func() -> void:
+			look.skinTone = h
+			_refresh_swatches()
+			_reload_preview_model()
+		))
+	var cur_hair := str(look.hairColor)
+	if cur_hair.is_empty():
+		cur_hair = (prof.hair as Array)[1]
+	for hex: String in prof.hair:
+		var h := hex
+		hair_row.add_child(_swatch(h, h == cur_hair, func() -> void:
+			look.hairColor = h
+			_refresh_swatches()
+			_reload_preview_model()
+		))
+	cloth_row.add_child(_swatch("", str(look.cloth).is_empty(), func() -> void:
+		look.cloth = ""
+		_refresh_swatches()
+		_reload_preview_model()
+	, "The outfit's own colours"))
+	for hex: String in CharacterLook.CLOTH_PALETTE:
+		var h := hex
+		cloth_row.add_child(_swatch(h, h == str(look.cloth), func() -> void:
+			look.cloth = h
+			_refresh_swatches()
+			_reload_preview_model()
+		))
+
+
+func _randomize_look() -> void:
+	var prof := CharacterLook.race_profile(_race())
+	look.skinTone = (prof.skin as Array).pick_random()
+	look.hairColor = (prof.hair as Array).pick_random()
+	look.cloth = ([""] + CharacterLook.CLOTH_PALETTE).pick_random()
+	look.facialHair = CharacterLook.FACIAL_HAIR.pick_random() if randf() < 0.5 else "none"
+	look.height = randf_range(0.94, 1.06)
+	look.build = randf_range(-0.7, 0.8)
+	look.headSize = randf_range(0.96, 1.04)
+	_sync_appearance_controls()
+	_reload_preview_model()
+
+
+func _sync_appearance_controls() -> void:
+	if facial_opt:
+		facial_opt.select(maxi(0, CharacterLook.FACIAL_HAIR.find(look.facialHair)))
+	for pair: Array in [[height_slider, "height"], [build_slider, "build"], [head_slider, "headSize"]]:
+		if pair[0]:
+			(pair[0] as HSlider).set_value_no_signal(float(look[pair[1]]))
+	_refresh_swatches()

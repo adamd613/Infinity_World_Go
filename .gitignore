@@ -15,3 +15,4 @@ hero_vault.json
 slot_*.json
 *.pem
 *.key
+__pycache__/

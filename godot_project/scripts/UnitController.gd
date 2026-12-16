@@ -187,15 +187,27 @@ static func _headgear_mesh(key: String) -> Mesh:
 
 
 var look_cloth := "#3a3340"
+## Built from CharacterLook when this unit wears one of the split bodies (empty otherwise).
+var look: Dictionary = {}
+var body_id := ""
+var ent_info: Dictionary = {}
+var held_items: Array[Node3D] = []
+var features_root: Node3D
+var body_morph: BodyMorph
 
 
 func set_gear_visuals(equipment: Dictionary) -> void:
 	var head: Dictionary = equipment.get("head", {}) if typeof(equipment.get("head")) == TYPE_DICTIONARY else {}
 	var main: Dictionary = equipment.get("mainHand", {}) if typeof(equipment.get("mainHand")) == TYPE_DICTIONARY else {}
-	var sig := "%s|%s|%s" % [head.get("name", ""), main.get("name", ""), main.get("rarity", "")]
+	var off: Dictionary = equipment.get("offHand", {}) if typeof(equipment.get("offHand")) == TYPE_DICTIONARY else {}
+	var armor: Dictionary = equipment.get("armor", {}) if typeof(equipment.get("armor")) == TYPE_DICTIONARY else {}
+	var sig := "%s|%s|%s|%s|%s" % [head.get("name", ""), main.get("name", ""), main.get("rarity", ""), off.get("name", ""), armor.get("name", "")]
 	if sig == gear_sig or model_root == null:
 		return
 	gear_sig = sig
+	if not body_id.is_empty():
+		_set_held_gear(main, off)
+		_set_armor_look(armor)
 	if is_instance_valid(headgear):
 		headgear.get_parent().queue_free()
 	headgear = null
@@ -257,6 +269,162 @@ func set_gear_visuals(equipment: Dictionary) -> void:
 			gl.light_energy = 0.9
 			gl.omni_range = 1.6
 			weapon_glow.add_child(gl)
+
+
+# ─────────────────────────────────────────────── split bodies
+
+func _body_meta() -> Dictionary:
+	return CharacterLook.meta().get(body_id, {})
+
+
+## Skin, hair and outfit colours on the body's own texture.
+func _apply_body_look() -> void:
+	for n in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i) as BaseMaterial3D
+			if src == null or src.albedo_texture == null:
+				continue
+			mi.set_surface_override_material(i, CharacterLook.skin_material(src, look, _body_meta(), {}))
+
+
+func _set_armor_look(armor: Dictionary) -> void:
+	for n in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not is_instance_valid(mi):
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_surface_override_material(i) as ShaderMaterial
+			if m:
+				CharacterLook.apply_armor(m, armor)
+
+
+func _skeleton() -> Skeleton3D:
+	var skels := model_root.find_children("*", "Skeleton3D", true, false) if model_root else []
+	return skels[0] as Skeleton3D if not skels.is_empty() else null
+
+
+## Weapons and shields in the hands, from the equipment (or the class or trade's usual kit).
+func _set_held_gear(main: Dictionary, off: Dictionary) -> void:
+	for h in held_items:
+		if is_instance_valid(h):
+			h.queue_free()
+	held_items.clear()
+	var sk := _skeleton()
+	if sk == null:
+		return
+	var main_key := CharacterLook.weapon_piece(main)
+	var off_key := CharacterLook.offhand_piece(off)
+	if main.is_empty() and off.is_empty():
+		var d: Array = CharacterLook.default_weapons(ent_info)
+		main_key = str(d[0])
+		off_key = str(d[1])
+	elif main_key in ["staff", "spear", "bow", "greatsword", "lantern_staff"]:
+		off_key = ""  # two hands on it
+	if main_key == "shield":
+		main_key = "sword"
+	var h_raw := float(_body_meta().get("height", 1.8))
+	for pair: Array in [[main_key, "R"], [off_key, "L"]]:
+		var key: String = pair[0]
+		if key.is_empty():
+			continue
+		var side: String = pair[1]
+		# Signature pieces were cut from a given hand; a right-hand blade in the left hand is mirrored.
+		var src_side := "R"
+		if CharacterLook.PROP_PIECES.has(key):
+			src_side = str(CharacterLook.PROP_PIECES[key][1]).right(1)
+		var pc := CharacterLook.piece(key)
+		if pc.is_empty() or sk.find_bone("DEF-hand." + side) < 0:
+			continue
+		var att := BoneAttachment3D.new()
+		att.bone_name = "DEF-hand." + side
+		sk.add_child(att)
+		var mi := MeshInstance3D.new()
+		mi.mesh = pc[0]
+		var xf: Transform3D = pc[1]
+		if src_side != side:
+			xf = Transform3D(Basis.from_scale(Vector3(-1, 1, 1)), Vector3.ZERO) * xf
+		mi.transform = Transform3D(_hand_frame(sk, side) * Basis.from_scale(Vector3.ONE * h_raw), Vector3.ZERO) * xf
+		if CharacterLook.KIT_PIECES.has(key):
+			var mat := StandardMaterial3D.new()
+			if key in ["lute", "kit_shield"]:
+				mat.albedo_color = Color(0.42, 0.28, 0.16)
+				mat.roughness = 0.75
+			else:
+				mat.albedo_color = Color(0.55, 0.56, 0.6)
+				mat.metallic = 0.85
+				mat.roughness = 0.35
+			mi.material_override = mat
+		mi.name = "Held_" + key
+		att.add_child(mi)
+		held_items.append(att)
+
+
+## The rig-independent hand frame the gear pieces are stored in (see tools/split_body_gear.py),
+## as a basis in the hand bone's own space: Y along the forearm, Z toward the character's front.
+func _hand_frame(sk: Skeleton3D, side: String) -> Basis:
+	var hb := sk.find_bone("DEF-hand." + side)
+	var fb := sk.find_bone("DEF-forearm." + side)
+	var hand_rest := sk.get_bone_global_rest(hb)
+	if fb < 0:
+		return Basis.IDENTITY
+	var y := (hand_rest.origin - sk.get_bone_global_rest(fb).origin).normalized()
+	var fwd := Vector3(0, 0, 1)
+	var z := (fwd - y * fwd.dot(y)).normalized()
+	var x := y.cross(z)
+	return hand_rest.basis.inverse() * Basis(x, y, z)
+
+
+## Race features (elf ears, tusks, horns, a dragon snout, a dwarf's beard) and facial hair, fitted
+## to the head like hats and moving with it.
+func _add_head_features() -> void:
+	var sk := _skeleton()
+	if sk == null or sk.find_bone("DEF-head") < 0:
+		return
+	var keys: Array = (look.get("features", []) as Array).duplicate()
+	var fh := str(look.get("facialHair", "none"))
+	if fh != "none" and not keys.has("race_beard_dwarf"):
+		keys.append("facial_hair_" + fh)
+	if keys.is_empty():
+		return
+	var bi := sk.find_bone("DEF-head")
+	var fit := _head_fit(sk)
+	var att := BoneAttachment3D.new()
+	att.bone_name = "DEF-head"
+	sk.add_child(att)
+	features_root = Node3D.new()
+	features_root.name = "HeadFeatures"
+	att.add_child(features_root)
+	# Level and facing forward in the rest pose, then carried by the head bone from there on.
+	var rest_global := sk.global_basis * sk.get_bone_global_rest(bi).basis
+	var want := Basis(Vector3.UP, global_rotation.y + PI).scaled(Vector3.ONE * float(fit.scale))
+	features_root.transform = Transform3D(rest_global.inverse() * want, fit.offset)
+	var skin := Color.from_string(str(look.get("skin", "")), Color(0.8, 0.6, 0.5))
+	var hair := Color.from_string(str(look.get("hair", "")), Color(0.2, 0.15, 0.1))
+	for k: String in keys:
+		var mesh := _headgear_mesh(k)
+		if mesh == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		var mat := StandardMaterial3D.new()
+		if k.begins_with("facial_hair") or k == "race_beard_dwarf":
+			mat.albedo_color = hair
+			mat.roughness = 0.95
+		elif k == "hg_horns":
+			mat.albedo_color = Color(0.16, 0.12, 0.12)
+			mat.roughness = 0.5
+		elif k == "race_tusks_orc":
+			mat.albedo_color = Color(0.9, 0.86, 0.74)
+			mat.roughness = 0.4
+		else:
+			mat.albedo_color = skin
+			mat.roughness = 0.7
+		mi.material_override = mat
+		mi.name = k
+		features_root.add_child(mi)
 
 
 ## Where a hat sits on this model and how big it must be. The AI-made heads vary a lot in size and
@@ -437,6 +605,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 	hp_fill_pivot.add_child(hp_bar_fill)
 
 	# Instantiate GLB model
+	ent_info = ent
 	var asset_path := _resolve_model_path(ent)
 	if not asset_path.is_empty() and ResourceLoader.exists(asset_path):
 		var packed: Variant = load(asset_path)
@@ -449,8 +618,15 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			add_child(model_root)
 			if "/assets/characters/" in asset_path:
 				_apply_legacy_tunic_tint(ent)
+			if not body_id.is_empty():
+				_apply_body_look()
 			_normalize_model(ent)
-			if ent.get("isPlayer", false):
+			if not body_id.is_empty():
+				var w := float(CharacterLook.race_profile(str(look.race)).width) * (1.0 + float(look.build) * 0.1)
+				model_root.scale *= Vector3(w, 1.0, w)
+				if str(look.cloth) != "":
+					look_cloth = str(look.cloth)
+			elif ent.get("isPlayer", false):
 				var look: Dictionary = ent.get("appearance", {})
 				model_root.scale *= body_scale(str(look.get("bodyType", "average")))
 				apply_tint(model_root, Color.from_string(str(look.get("cloth", "#ffffff")), Color.WHITE))
@@ -470,6 +646,10 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 
 	idle_fidget_timer = randf_range(4.5, 9.0)
 	update_from_state(ent, [], false)
+	if not body_id.is_empty():
+		_add_head_features()
+		# People without listed gear still carry what their class or trade suggests.
+		set_gear_visuals(ent.get("equipment", {}) if typeof(ent.get("equipment")) == TYPE_DICTIONARY else {})
 
 
 static func body_scale(shape: String) -> Vector3:
@@ -506,7 +686,27 @@ func _apply_legacy_tunic_tint(ent: Dictionary) -> void:
 			(m as MeshInstance3D).material_override = mat
 
 
+## The model for this unit. Humanoids that match one of the split bodies use the bare body and
+## get their race, colours and gear put on separately (see CharacterLook).
 func _resolve_model_path(ent: Dictionary) -> String:
+	var legacy := _resolve_legacy_model_path(ent)
+	var key := legacy.get_file().get_basename() if "/assets/overrides/" in legacy else ""
+	var in_party: bool = entity_id in GameBridge.game_state.get("partyIds", [])
+	var app: Dictionary = ent.get("appearance", {}) if typeof(ent.get("appearance")) == TYPE_DICTIONARY else {}
+	var chosen := str(app.get("body", ""))
+	if (ent.get("isPlayer", false) or in_party) and CharacterLook.has_body(chosen):
+		key = chosen
+	if key.is_empty() or not CharacterLook.has_body(key):
+		return legacy
+	body_id = key
+	if ent.get("isPlayer", false) or in_party:
+		look = CharacterLook.resolve(ent, key)
+	else:
+		look = CharacterLook.for_npc(ent, key)
+	return CharacterLook.BODY_PATH % key
+
+
+func _resolve_legacy_model_path(ent: Dictionary) -> String:
 	var n := str(ent.get("name", "")).to_lower()
 	var aid := str(ent.get("id", "")).to_lower()
 	var tmpl := str(ent.get("template", "")).to_lower()
@@ -619,8 +819,12 @@ func _normalize_model(ent: Dictionary) -> void:
 	if model_root == null:
 		return
 	var target_h := 1.82
+	if not look.is_empty():
+		target_h = float(look.height)
 	var comb := (str(ent.get("name", "")) + " " + str(ent.get("template", "")) + " " + str(ent.get("race", ""))).to_lower()
-	if "halfling" in comb or "gnome" in comb or "goblin" in comb or "valka" in comb or "lyra" in comb:
+	if not look.is_empty():
+		pass
+	elif "halfling" in comb or "gnome" in comb or "goblin" in comb or "valka" in comb or "lyra" in comb:
 		target_h = 1.25
 	elif "troll" in comb or "owlbear" in comb or "demon" in comb:
 		target_h = 2.45
@@ -665,6 +869,11 @@ func _bind_animations() -> void:
 		if hl.setup(skels[0] as Skeleton3D, self):
 			skels[0].add_child(hl)
 			head_look = hl
+		if not look.is_empty() and not is_equal_approx(float(look.head) * float(CharacterLook.race_profile(str(look.race)).head), 1.0):
+			var bm := BodyMorph.new()
+			if bm.setup(skels[0] as Skeleton3D, float(look.head) * float(CharacterLook.race_profile(str(look.race)).head)):
+				skels[0].add_child(bm)
+				body_morph = bm
 
 	var list := anim_player.get_animation_list()
 	for raw_name in list:

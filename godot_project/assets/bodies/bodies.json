@@ -1,0 +1,292 @@
+{
+ "brannoc_ironvow": {
+  "frame": "masculine",
+  "grips": {
+   "brannoc_ironvow__hand_L": {
+    "axis": [
+     -0.0988,
+     -0.9438,
+     0.3154
+    ],
+    "grip": [
+     -0.0148,
+     0.0206,
+     0.0105
+    ],
+    "length": 0.369
+   },
+   "brannoc_ironvow__hand_R": {
+    "axis": [
+     0.1057,
+     0.6961,
+     0.7101
+    ],
+    "grip": [
+     -0.0087,
+     0.025,
+     0.0034
+    ],
+    "length": 0.69
+   }
+  },
+  "hairLum": 0.129,
+  "hairVerts": 524,
+  "height": 1.82,
+  "hood": false,
+  "label": "Ironclad",
+  "props": [
+   "brannoc_ironvow__hand_L",
+   "brannoc_ironvow__hand_R"
+  ],
+  "skinLum": 0.265,
+  "skinVerts": 945
+ },
+ "ilyra_vey": {
+  "frame": "feminine",
+  "grips": {
+   "ilyra_vey__hand_R": {
+    "axis": [
+     -0.7763,
+     0.4209,
+     -0.4693
+    ],
+    "grip": [
+     -0.0052,
+     0.0172,
+     0.014
+    ],
+    "length": 1.034
+   }
+  },
+  "hairLum": 0.584,
+  "hairVerts": 984,
+  "height": 1.83,
+  "hood": false,
+  "label": "Robed scholar",
+  "props": [
+   "ilyra_vey__hand_R"
+  ],
+  "skinLum": 0.482,
+  "skinVerts": 1454
+ },
+ "kaelan_bramblethorne": {
+  "frame": "masculine",
+  "grips": {
+   "kaelan_bramblethorne__hand_L": {
+    "axis": [
+     -0.1069,
+     -0.9757,
+     0.1914
+    ],
+    "grip": [
+     -0.0436,
+     0.0147,
+     -0.0299
+    ],
+    "length": 0.205
+   },
+   "kaelan_bramblethorne__hand_R": {
+    "axis": [
+     -0.5989,
+     -0.0905,
+     -0.7957
+    ],
+    "grip": [
+     0.0082,
+     -0.0146,
+     -0.0032
+    ],
+    "length": 0.758
+   }
+  },
+  "hairLum": 0.054,
+  "hairVerts": 1052,
+  "height": 1.8,
+  "hood": false,
+  "label": "Woodsman",
+  "props": [
+   "kaelan_bramblethorne__hand_L",
+   "kaelan_bramblethorne__hand_R"
+  ],
+  "skinLum": 0.235,
+  "skinVerts": 960
+ },
+ "lyra_featherquill": {
+  "frame": "feminine",
+  "grips": {
+   "lyra_featherquill__hand_R": {
+    "axis": [
+     0.2504,
+     0.7352,
+     0.6299
+    ],
+    "grip": [
+     -0.0158,
+     0.0282,
+     -0.0065
+    ],
+    "length": 0.53
+   }
+  },
+  "hairLum": 0.04,
+  "hairVerts": 3565,
+  "height": 1.15,
+  "hood": false,
+  "label": "Wanderer",
+  "props": [
+   "lyra_featherquill__hand_R"
+  ],
+  "skinLum": 0.381,
+  "skinVerts": 2893
+ },
+ "malakor_the_bound": {
+  "frame": "masculine",
+  "grips": {
+   "malakor_the_bound__hand_L": {
+    "axis": [
+     0.5057,
+     0.344,
+     -0.7912
+    ],
+    "grip": [
+     0.0049,
+     0.0191,
+     0.0044
+    ],
+    "length": 0.226
+   }
+  },
+  "hairLum": 0.048,
+  "hairVerts": 1124,
+  "height": 1.86,
+  "hood": false,
+  "label": "Long coat",
+  "props": [
+   "malakor_the_bound__hand_L"
+  ],
+  "skinLum": 0.227,
+  "skinVerts": 691
+ },
+ "master_jian": {
+  "frame": "masculine",
+  "grips": {},
+  "hairLum": 0.051,
+  "hairVerts": 1596,
+  "height": 1.76,
+  "hood": false,
+  "label": "Unarmoured",
+  "props": [],
+  "skinLum": 0.354,
+  "skinVerts": 2067
+ },
+ "mire_hag": {
+  "frame": "feminine",
+  "grips": {
+   "mire_hag__hand_R": {
+    "axis": [
+     -0.5944,
+     0.7194,
+     -0.3594
+    ],
+    "grip": [
+     -0.0044,
+     0.0088,
+     0.0042
+    ],
+    "length": 0.863
+   }
+  },
+  "hairLum": 0.4,
+  "hairVerts": 0,
+  "height": 1.78,
+  "hood": true,
+  "label": "Crone",
+  "props": [
+   "mire_hag__hand_R"
+  ],
+  "skinLum": 0.338,
+  "skinVerts": 2231
+ },
+ "oswin_thale": {
+  "frame": "masculine",
+  "grips": {
+   "oswin_thale__hand_R": {
+    "axis": [
+     -0.0307,
+     -0.1514,
+     0.988
+    ],
+    "grip": [
+     -0.0068,
+     0.0379,
+     -0.0122
+    ],
+    "length": 1.339
+   }
+  },
+  "hairLum": 0.102,
+  "hairVerts": 1155,
+  "height": 1.84,
+  "hood": false,
+  "label": "Stout warden",
+  "props": [
+   "oswin_thale__hand_R"
+  ],
+  "skinLum": 0.291,
+  "skinVerts": 1296
+ },
+ "sable_wren": {
+  "frame": "masculine",
+  "grips": {
+   "sable_wren__hand_L": {
+    "axis": [
+     -0.2775,
+     0.6615,
+     0.6967
+    ],
+    "grip": [
+     0.0139,
+     0.0236,
+     -0.0013
+    ],
+    "length": 0.373
+   },
+   "sable_wren__hand_R": {
+    "axis": [
+     0.3037,
+     0.6464,
+     0.7
+    ],
+    "grip": [
+     -0.0165,
+     0.0283,
+     -0.0039
+    ],
+    "length": 0.235
+   }
+  },
+  "hairLum": 0.4,
+  "hairVerts": 0,
+  "height": 1.75,
+  "hood": true,
+  "label": "Hooded",
+  "props": [
+   "sable_wren__hand_L",
+   "sable_wren__hand_R"
+  ],
+  "skinLum": 0.349,
+  "skinVerts": 1589
+ },
+ "vampire_spawn": {
+  "frame": "masculine",
+  "grips": {},
+  "hairLum": 0.032,
+  "hairVerts": 2131,
+  "height": 1.84,
+  "hood": false,
+  "label": "Aristocrat",
+  "props": [],
+  "skinLum": 0.423,
+  "skinVerts": 540
+ }
+}

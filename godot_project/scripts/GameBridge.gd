@@ -290,6 +290,14 @@ func start_custom_campaign(spec: Dictionary) -> void:
 			"headgear": "none",
 		},
 	}
+	# Hero Studio appearance: body, race look, colours and proportions (see CharacterLook).
+	if typeof(spec.get("appearance")) == TYPE_DICTIONARY:
+		for k: String in spec.appearance:
+			character.appearance[k] = spec.appearance[k]
+		if spec.appearance.has("skinTone"):
+			character.appearance["skin"] = spec.appearance.skinTone
+		if spec.appearance.has("hairColor"):
+			character.appearance["hair"] = spec.appearance.hairColor
 	var premise := {
 		"id": "godot_custom",
 		"title": spec.get("title", ""),

@@ -2808,10 +2808,11 @@ func _run_autotest_sequence() -> void:
 	for cls in HeroStudioModal.CLASS_MODELS:
 		hero_studio.select_class_by_name(cls)
 		await get_tree().process_frame
-		var model := hero_studio.preview_pivot.get_child(-1)
-		var player := model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-		if player.current_animation != str(HeroStudioModal.CLASS_MODELS[cls]) + "_idle":
-			push_error("Incorrect standing pose for " + cls)
+		# The preview is a real unit on the class's split body, standing in its idle.
+		var pu := hero_studio.preview_unit
+		var st: Dictionary = pu.get_anim_debug_state() if pu else {}
+		if pu == null or pu.body_id != str(HeroStudioModal.CLASS_MODELS[cls]) or not bool(st.get("anim_tree", false)) or str(st.get("current_gait", "")) != "idle":
+			push_error("Incorrect standing pose for %s: %s" % [cls, str(st)])
 			get_tree().quit(1)
 			return
 	hero_studio.select_class_by_name("Warlock")
