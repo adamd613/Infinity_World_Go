@@ -877,6 +877,8 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 				any_crit = true
 
 	var step_idx := 0
+	# When the first blow lands; damage numbers and camera shake wait for it.
+	var first_impact := {"t": 0.22}
 	for aa in action_anims:
 		if typeof(aa) != TYPE_DICTIONARY:
 			continue
@@ -905,10 +907,12 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 					best_d = d
 					target_eid = cand_id
 
+		var is_first := step_idx == 1
 		var launch_beat := func() -> void:
 			if current_scene_id != seq_scene_id:
 				return
 			var from_pos := to_pos
+			var imp_delay := 0.22 if atype in ["attack", "melee"] else 0.08
 			if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
 				var u: UnitController = units_by_id[eid]
 				from_pos = u.global_position
@@ -916,18 +920,28 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 					focus_requested.emit(from_pos)
 				var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else ("dodge" if atype in ["dodge", "flee"] else "attack")))
 				u.play_one_shot(clip, to_pos)
+				if atype not in ["hit", "dodge", "flee"]:
+					imp_delay = u.last_impact_delay
 
 			if atype in ["cast", "spell"]:
-				vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+				# The spell leaves the hands on the release frame, then flies to the target.
+				var travel := clampf(from_pos.distance_to(to_pos) / 22.0, 0.12, 0.45)
+				if is_first:
+					first_impact.t = imp_delay + travel
+				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
+					if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
+						vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
+				)
 				if not target_eid.is_empty():
-					get_tree().create_timer(0.28).timeout.connect(func() -> void:
+					get_tree().create_timer(imp_delay + travel).timeout.connect(func() -> void:
 						if current_scene_id == seq_scene_id and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
 							var tu: UnitController = units_by_id[target_eid]
 							tu.play_one_shot("hit", from_pos)
 							tu.trigger_hit_impact(from_pos, any_crit)
 					)
 			else:
-				var imp_delay := 0.22 if atype in ["attack", "melee"] else 0.08
+				if is_first:
+					first_impact.t = imp_delay
 				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
 					if current_scene_id != seq_scene_id or not is_instance_valid(vfx_manager):
 						return
@@ -943,7 +957,7 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		else:
 			get_tree().create_timer(beat_delay).timeout.connect(launch_beat)
 
-	var ft_delay := 0.22 if not action_anims.is_empty() else 0.0
+	var ft_delay := float(first_impact.t) if not action_anims.is_empty() else 0.0
 	for ft in floating_texts:
 		if typeof(ft) != TYPE_DICTIONARY:
 			continue
@@ -963,7 +977,7 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 			vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
 
 	if not action_anims.is_empty():
-		get_tree().create_timer(0.22).timeout.connect(func() -> void:
+		get_tree().create_timer(maxf(0.05, ft_delay)).timeout.connect(func() -> void:
 			if current_scene_id != seq_scene_id:
 				return
 			camera_shake_requested.emit(0.62 if any_crit else 0.34)

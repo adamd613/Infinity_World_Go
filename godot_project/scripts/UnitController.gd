@@ -54,6 +54,8 @@ var overhead_enabled: bool = true
 var hp_ratio_now: float = 1.0
 var face_tween: Tween
 var head_look: HeadLook
+## Seconds from the last play_one_shot until its blow lands (the clip's hit frame).
+var last_impact_delay: float = 0.22
 
 
 var terrain: SceneBuilder
@@ -607,6 +609,10 @@ func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> 
 	if anim:
 		anim.loop_mode = Animation.LOOP_NONE
 		dur = maxf(0.42, anim.length - 0.04)
+	# Where in the clip the blow lands: the weapon connects a little before the middle of a swing,
+	# a jab lands early, a bow or spell releases about halfway. Plus the short turn to face the target.
+	var hit_frac: float = {"attack_punch": 0.33, "attack_jab": 0.30, "shoot_bow": 0.55, "cast": 0.5, "interact": 0.45}.get(chosen_key, 0.42)
+	last_impact_delay = clampf(0.08 + (anim.length if anim else 0.55) * float(hit_frac), 0.15, 0.95)
 
 	if anim_tree != null and anim_tree.active and blend_tree != null:
 		var ac := blend_tree.get_node("ActionClip") as AnimationNodeAnimation

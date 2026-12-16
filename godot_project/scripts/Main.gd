@@ -2362,6 +2362,10 @@ func _run_autotest_sequence() -> void:
 		var z3 := tactical_cam.distance
 		var zoom_ok := z1 < z0 - 0.5 and z2 > z1 + 0.5 and z3 < z2 - 0.5
 		print("[IWAutoTest] ZOOM wheel %.1f->%.1f pinch->%.1f swipe->%.1f ok=%s" % [z0, z1, z2, z3, str(zoom_ok)])
+		var swing_u: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+		if swing_u:
+			swing_u.play_one_shot("attack", swing_u.global_position + Vector3(1, 0, 0))
+			print("[IWAutoTest] HIT_FRAME attack lands after %.2fs" % swing_u.last_impact_delay)
 		print("[IWAutoTest] HUD CardKept=%s HotkeyAttack=%s Tiles=%d" % [str(kept), str(hot_ok), tiles_flow.get_child_count()])
 		if not (kept and hot_ok and zoom_ok):
 			get_tree().quit(1)
