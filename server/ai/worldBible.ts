@@ -1,5 +1,6 @@
 import { claudeJSON } from './claude.js'
-import { geminiErrorStatus, getGeminiModelCandidates } from './gemini.js'
+import { geminiErrorStatus } from './gemini.js'
+import { geminiTierCandidates, markModelOutOfQuota, openaiTierModel } from '../../shared/modelTiers.js'
 import { logDMFailure } from '../dmFailureLog.js'
 import { geminiThinkingConfig } from '../../shared/aiGeminiShared.js'
 import { WORLD_BIBLE_SCHEMA, buildWorldBiblePrompt, sanitizeWorldBible, type WorldBible } from '../../shared/worldBible.js'
@@ -23,7 +24,7 @@ export async function generateWorldBible(
     } else if (keys.geminiKey) {
       const { GoogleGenAI } = await import('@google/genai')
       const ai = new GoogleGenAI({ apiKey: keys.geminiKey })
-      for (const model of getGeminiModelCandidates(geminiModel)) {
+      for (const model of geminiTierCandidates('deep', geminiModel)) {
         for (let attempt = 0; attempt < 2 && !raw; attempt++) try {
           const resp = await ai.models.generateContent({
             model,
@@ -47,6 +48,7 @@ export async function generateWorldBible(
         } catch (err) {
           const status = geminiErrorStatus(err)
           logDMFailure({ provider: 'gemini', model, status, attempt, note: 'world bible' })
+          if (status === 429) markModelOutOfQuota(model)
           // Servers busy: one short retry on this model; anything else, try the next model.
           if (status >= 500 && status !== 501 && attempt === 0) await new Promise((r) => setTimeout(r, 1500))
           else break
@@ -57,7 +59,7 @@ export async function generateWorldBible(
       const { OpenAI } = await import('openai')
       const openai = new OpenAI({ apiKey: keys.openaiKey })
       const comp = await openai.chat.completions.create({
-        model: process.env.OPENAI_MODEL || 'gpt-5-mini',
+        model: openaiTierModel('deep'),
         messages: [{ role: 'user', content: `${prompt}\n\nReturn one JSON object with exactly these keys: title, tone, pillars, antagonist {name, goal, method, secret}, factions [{name, goal, stance}], locations [{name, hook}], npcs [{name, role, secret}], mysteries, acts [{act, title, summary}], twist.` }],
         response_format: { type: 'json_object' },
       })

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
+import { markModelOutOfQuota } from '../../shared/modelTiers.js'
 import { logDMFailure } from '../dmFailureLog.js'
 import type { DMRequest, DMResponse } from '../../shared/types.js'
 import { DM_SYSTEM_PROMPT, buildStateContext } from '../../shared/aiPrompts.js'
@@ -72,7 +73,7 @@ async function generate(ai: GoogleGenAI, params: any, hooks?: DMStreamHooks): Pr
 export async function askGeminiDM(
   req: DMRequest,
   overrideApiKey?: string,
-  options?: { model?: string; maxTokens?: number; temperature?: number },
+  options?: { model?: string; maxTokens?: number; temperature?: number; candidates?: string[] },
   hooks?: DMStreamHooks,
 ): Promise<DMResponse> {
   const apiKey = overrideApiKey || process.env.GEMINI_API_KEY
@@ -84,7 +85,7 @@ export async function askGeminiDM(
     req.state = createStarterGameState()
   }
 
-  const candidateModels = getGeminiModelCandidates(options?.model)
+  const candidateModels = options?.candidates?.length ? options.candidates : getGeminiModelCandidates(options?.model)
   const stateContext = buildStateContext(req.state, req.actorId)
   const systemInstruction = `${DM_SYSTEM_PROMPT}\n\n${stateContext}`
   const userPrompt = buildDMUserPrompt(req)
@@ -123,6 +124,7 @@ export async function askGeminiDM(
         if (isTransientGeminiStatus(status)) sawTransient = true
         if (status === 401 || status === 403 || /API key/i.test(String(mErr?.message || ''))) sawAuth = true
         logDMFailure({ provider: 'gemini', model: modelName, status, attempt })
+        if (status === 429) markModelOutOfQuota(modelName)
         hooks?.onReset()
         // Quota (429) and retired or unknown models are per model: move on to the next one.
         if (status !== 503 && status !== 500 && status !== 502) break

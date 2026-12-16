@@ -1,4 +1,5 @@
 import { askClaudeDM } from './claude.js'
+import { dmTurnTier, geminiTierCandidates, openaiTierModel } from '../../shared/modelTiers.js'
 import { logDMFailure } from '../dmFailureLog.js'
 import type { AIProviderId, DMRequest, DMResponse } from '../../shared/types.js'
 import { askGeminiDM, isGeminiAvailable } from './gemini.js'
@@ -49,8 +50,10 @@ export async function askDM(
     const key = keys[provider]
     if (!key) continue
     try {
-      if (provider === 'claude') return await askClaudeDM(req, key)
-      const opts = {model:provider === 'gemini' ? userKeys?.geminiModel : userKeys?.openaiModel,
+      const tier = dmTurnTier(req)
+      if (provider === 'claude') return await askClaudeDM(req, key, tier)
+      const opts = {model:provider === 'gemini' ? userKeys?.geminiModel : openaiTierModel(tier, userKeys?.openaiModel),
+        candidates: provider === 'gemini' ? geminiTierCandidates(tier, userKeys?.geminiModel) : undefined,
         temperature:userKeys?.temperature, maxTokens:userKeys?.maxTokens}
       if (provider === 'openai') return await askOpenAIDM(req, key, opts)
       if (provider === 'gemini') return await askGeminiDM(req, key, opts, hooks)

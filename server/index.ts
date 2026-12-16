@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url'
 import dotenv from 'dotenv'
 import { DIFFICULT_TERRAIN, type GameState, type DMRequest, type Theme } from '../shared/types.js'
 import { askDM, getAvailableProviders, getDefaultProvider } from './ai/provider.js'
-import { getGeminiModelCandidates } from './ai/gemini.js'
+import { geminiTierCandidates, openaiTierModel } from '../shared/modelTiers.js'
 import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
 import { bakeSceneGlb, isBlenderAvailable } from './baker.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
@@ -205,7 +205,7 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
       try {
         const { GoogleGenAI } = await import('@google/genai')
         const ai = new GoogleGenAI({ apiKey: userGeminiKey })
-        const candidateModels = getGeminiModelCandidates()
+        const candidateModels = geminiTierCandidates('deep')
 
         let resp: any = null
         for (const model of candidateModels) {
@@ -242,7 +242,7 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
         const { OpenAI } = await import('openai')
         const openai = new OpenAI({ apiKey: userOpenAIKey })
         const comp = await openai.chat.completions.create({
-          model: process.env.OPENAI_MODEL || 'gpt-5-mini',
+          model: openaiTierModel('deep'),
           messages: [{ role: 'user', content: userMsg }],
           response_format: { type: 'json_object' },
         })
@@ -983,7 +983,7 @@ Return JSON strictly matching this schema:
     if (geminiKey) {
       const { GoogleGenAI } = await import('@google/genai')
       const ai = new GoogleGenAI({ apiKey: geminiKey })
-      const candidateModels = getGeminiModelCandidates()
+      const candidateModels = geminiTierCandidates('deep')
 
       for (const model of candidateModels) {
         try {
@@ -1008,7 +1008,7 @@ Return JSON strictly matching this schema:
       const { OpenAI } = await import('openai')
       const openai = new OpenAI({ apiKey: openaiKey })
       const comp = await openai.chat.completions.create({
-        model: process.env.OPENAI_MODEL || 'gpt-5-mini',
+        model: openaiTierModel('deep'),
         messages: [{ role: 'user', content: prompt }],
         response_format: { type: 'json_object' },
       })
