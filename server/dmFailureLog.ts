@@ -1,7 +1,7 @@
 import { appendFile, mkdir, stat, rename } from 'node:fs/promises'
 import path from 'node:path'
 
-const LOG_DIR = path.resolve(process.cwd(), 'logs')
+const LOG_DIR = process.env.IW_LOG_DIR || path.resolve(process.cwd(), 'logs')
 const LOG_FILE = path.join(LOG_DIR, 'dm_failures.log')
 
 /**

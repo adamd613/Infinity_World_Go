@@ -178,9 +178,63 @@ func check_health() -> void:
 		difficult_terrain = info.get("difficultTerrain", [])
 		abilities = info.get("abilities", {})
 		server_online = ok
+		if not ok and _start_bundled_server():
+			# Give the bundled server a few seconds to come up, then look again.
+			for i in 40:
+				await get_tree().create_timer(0.5).timeout
+				if await _ping_health():
+					check_health()
+					return
 		health_checked.emit(ok, info)
 	)
 	req.request(SERVER_URL + "/api/health")
+
+
+var bundled_server_pid: int = -1
+
+
+## Release builds carry their own DM server (Node runtime + bundled server). When nothing answers
+## on the port, start it, so double-clicking the app or exe is enough. Returns true if started.
+func _start_bundled_server() -> bool:
+	if bundled_server_pid > 0 or not OS.has_feature("template"):
+		return false
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	var node_name := "node.exe" if OS.get_name() == "Windows" else "node"
+	var runtime := ""
+	# macOS: inside the app bundle; Windows and folder builds: next to the executable.
+	for candidate in [exe_dir.path_join("../Resources/runtime").simplify_path(), exe_dir, exe_dir.path_join("../../..").simplify_path()]:
+		if FileAccess.file_exists(candidate.path_join(node_name)) and FileAccess.file_exists(candidate.path_join("server/index.mjs")):
+			runtime = candidate
+			break
+	if runtime.is_empty():
+		return false
+	# The server writes its logs here instead of wherever the app was launched from.
+	OS.set_environment("IW_LOG_DIR", ProjectSettings.globalize_path("user://logs"))
+	OS.set_environment("IW_PARENT_PID", str(OS.get_process_id()))
+	OS.set_environment("IW_CACHE_DIR", ProjectSettings.globalize_path("user://voice_models"))
+	OS.set_environment("IW_SERVER_PORT", str(SERVER_URL.get_slice(":", 2)))
+	bundled_server_pid = OS.create_process(runtime.path_join(node_name), [runtime.path_join("server/index.mjs")])
+	print("[GameBridge] Started bundled DM server (pid %d) from %s" % [bundled_server_pid, runtime])
+	return bundled_server_pid > 0
+
+
+func _ping_health() -> bool:
+	var req := HTTPRequest.new()
+	req.timeout = 1.5
+	add_child(req)
+	if req.request(SERVER_URL + "/api/health") != OK:
+		req.queue_free()
+		return false
+	var res: Array = await req.request_completed
+	req.queue_free()
+	return int(res[0]) == HTTPRequest.RESULT_SUCCESS and int(res[1]) == 200
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		if bundled_server_pid > 0:
+			OS.kill(bundled_server_pid)
+			bundled_server_pid = -1
 
 
 func _replace_campaign(state: Dictionary) -> void:

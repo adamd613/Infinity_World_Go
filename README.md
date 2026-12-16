@@ -2,7 +2,7 @@
 
 ## Playing
 
-Keep the whole release folder together. On Apple Silicon run Launch_Infinity_World.command. On Windows x64 run Launch_Infinity_World.bat. The launcher starts the included local game server and opens the game. Opening the app or exe alone skips server startup.
+On a Mac (Apple Silicon), open Infinity World.dmg and drag the app to Applications. On Windows x64, run InfinityWorld-Setup.exe. The game starts its own local DM server, so just open it like any other app. If the Mac build isn't signed with a Developer ID, the first launch asks for permission: open System Settings → Privacy & Security and choose Open Anyway.
 
 Quick Start enters the crypt with no API key. For an AI campaign, open Settings → AI & API Key, select a Dungeon Master, paste the matching API key and save. Choose Forge Hero and enter a premise. You can switch providers between turns.
 
@@ -20,4 +20,6 @@ Use Node 22+ and Godot 4.8 stable. Run npm ci then node launch.mjs. The loopback
 
 Run npm run typecheck for shared and server code, npm test for the Godot integration and shared rules suites, and node launch.mjs -- --iw-autotest for the visual walkthrough. The latter uses a separate temporary slot and skips live DM and voice requests. The archived npm run test:legacy suite includes web renderer checks that require the original web repository.
 
-Run npm run build on macOS with the matching macOS and Windows Godot templates installed. The build verifies portable Node downloads, installs the locked runtime dependencies and exports dist/macOS and dist/Windows. Builds are unsigned. No private .env is copied into the packages.
+Run npm run build on macOS with the matching macOS and Windows Godot export templates installed, and makensis for the Windows installer (brew install makensis). The build verifies the portable Node downloads, installs the locked runtime dependencies and produces dist/Infinity World.dmg (the DM server is packed inside the app) and dist/InfinityWorld-Setup.exe, plus the unpacked builds in dist/macOS and dist/Windows. No private .env is copied into the packages.
+
+Signing: by default the Mac app is ad-hoc signed. Set IW_SIGN_IDENTITY to a "Developer ID Application: …" identity to sign it with hardened runtime, and IW_NOTARY_PROFILE to a notarytool keychain profile (xcrun notarytool store-credentials) to notarize and staple the .dmg as well. The Windows installer is unsigned, so SmartScreen shows "More info → Run anyway" until it's signed with a code-signing certificate.

@@ -6,6 +6,11 @@ async function getKokoroInstance() {
   if (!kokoroPromise) {
     kokoroPromise = (async () => {
       const { KokoroTTS } = await import('kokoro-js')
+      // Release builds point the model cache at the player's data folder, since the app bundle is read-only.
+      if (process.env.IW_CACHE_DIR) {
+        const { env } = await import('@huggingface/transformers')
+        env.cacheDir = process.env.IW_CACHE_DIR
+      }
       return await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
         dtype: 'q8',
         device: 'cpu',

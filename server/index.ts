@@ -1171,6 +1171,17 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
     console.log(`[Infinity World Server] Blender available: ${isBlenderAvailable()}`)
     console.log(`[Infinity World Server] AI Providers:`, getAvailableProviders())
   })
+  // Started by a release build of the game: shut down when the game exits, however it exits.
+  const parentPid = Number(process.env.IW_PARENT_PID || 0)
+  if (parentPid > 0) {
+    setInterval(() => {
+      try {
+        process.kill(parentPid, 0)
+      } catch {
+        process.exit(0)
+      }
+    }, 2000).unref()
+  }
 }
 
 export default app
