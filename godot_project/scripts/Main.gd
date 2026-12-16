@@ -111,6 +111,14 @@ var dialogue_stage: DialogueStage
 var conv_speaker_id: String = ""
 var chronicle_unread: bool = false
 var leave_dialog: ConfirmationDialog
+var init_slots: Dictionary = {}
+var init_round_lbl: Label
+var init_end_btn: Button
+var init_flee_btn: Button
+var roster_cards: Dictionary = {}
+var roster_sep: Label
+var dock_portrait_key := ""
+var dock_tiles_sig := ""
 var hidden_world_labels: Array = []
 
 
@@ -617,6 +625,7 @@ func _refresh_action_tab_styles() -> void:
 		var btn: Button = pair[0]
 		var active := action_bar_tab == str(pair[1])
 		btn.text = str(pair[1]).to_upper()
+		btn.tooltip_text = "Hotkey: F%d" % (["combat", "spells", "common", "skills"].find(str(pair[1])) + 1)
 		btn.custom_minimum_size = Vector2(116, 32)
 		btn.add_theme_font_size_override("font_size", 13)
 		for mode in ["normal", "hover", "pressed", "focus"]:
@@ -681,8 +690,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif modals_overlay.visible:
 					modals_overlay.visible = false
 			_:
-				if kc >= KEY_1 and kc <= KEY_9:
-					var idx := int(kc - KEY_1)
+				if ACTION_HOTKEYS.has(kc) and not (event as InputEventKey).ctrl_pressed and not (event as InputEventKey).meta_pressed:
+					_run_action_hotkey(str(ACTION_HOTKEYS[kc]))
+					get_viewport().set_input_as_handled()
+					return
+				if ACTION_TAB_KEYS.has(kc):
+					_set_action_bar_tab(str(ACTION_TAB_KEYS[kc]))
+					return
+				if (kc >= KEY_1 and kc <= KEY_9) or kc == KEY_0:
+					var idx := 9 if kc == KEY_0 else int(kc - KEY_1)
 					if idx >= 0 and idx < tiles_flow.get_child_count():
 						var child := tiles_flow.get_child(idx)
 						if child is Button and not (child as Button).disabled:
@@ -759,6 +775,11 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 
 	if in_combat and not was_combat_active:
 		_show_xp_banner("✦ COMBAT BEGINS!")
+		# Combat takes over: close any conversation or lingering narration; the Chronicle keeps the text.
+		if dialogue_stage and dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
+			if dialogue_stage.is_conversation():
+				_end_conversation()
+			dialogue_stage.hide_now()
 	elif not in_combat and was_combat_active:
 		_show_xp_banner("Encounter ended")
 	was_combat_active = in_combat
@@ -834,60 +855,88 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 
 
 func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
-	initiative_bar.visible = in_combat
-	for c in init_hbox.get_children():
-		c.queue_free()
+	if in_combat and not initiative_bar.visible:
+		initiative_bar.visible = true
+		initiative_bar.modulate.a = 0.0
+		create_tween().tween_property(initiative_bar, "modulate:a", 1.0, 0.25)
+	elif not in_combat:
+		initiative_bar.visible = false
 	if not in_combat:
+		for eid: String in init_slots.keys():
+			(init_slots[eid] as Control).queue_free()
+		init_slots.clear()
 		return
+	if init_round_lbl == null:
+		init_round_lbl = Label.new()
+		UIStyle.apply_cinzel_heading(init_round_lbl, 12, UIStyle.GOLD_LIGHT)
+		init_hbox.add_child(init_round_lbl)
+		init_end_btn = Button.new()
+		init_end_btn.text = "End Turn [P]"
+		UIStyle.style_button_primary_crimson(init_end_btn)
+		init_end_btn.pressed.connect(func() -> void: GameBridge.send_action("end_turn", {}, false))
+		init_hbox.add_child(init_end_btn)
+		init_flee_btn = Button.new()
+		init_flee_btn.text = "Flee"
+		init_flee_btn.pressed.connect(func() -> void: GameBridge.send_action("assess_flee", {}, false))
+		init_hbox.add_child(init_flee_btn)
 	var combat: Dictionary = state.get("combat", {})
-	var round_num := int(combat.get("round", 1))
-	var round_lbl := Label.new()
-	round_lbl.text = "RND %d" % round_num
-	UIStyle.apply_cinzel_heading(round_lbl, 12, UIStyle.GOLD_LIGHT)
-	init_hbox.add_child(round_lbl)
+	init_round_lbl.text = "RND %d" % int(combat.get("round", 1))
 
-	var order: Variant = combat.get("order", [])
+	var order: Array = combat.get("order", []) if typeof(combat.get("order")) == TYPE_ARRAY else []
 	var turn_idx := int(combat.get("turnIndex", 0))
 	var entities: Dictionary = state.get("entities", {})
-	if typeof(order) == TYPE_ARRAY:
-		for i in range(order.size()):
-			var eid := str(order[i])
-			var ent: Dictionary = entities.get(eid, {})
-			var is_cur := (i == turn_idx)
-			var is_enemy := str(ent.get("faction", "")) == "enemy"
-			var ring_col := UIStyle.GOLD_LIGHT if is_cur else (Color(0.90, 0.25, 0.25) if is_enemy else Color(0.32, 0.72, 0.56))
-			var tex := _load_portrait_tex(ent)
-			var slot_v := VBoxContainer.new()
-			slot_v.add_theme_constant_override("separation", 1)
-			var port := UIStyle.make_circular_portrait(tex, 40 if not is_cur else 46, ring_col, is_cur)
-			slot_v.add_child(port)
+	var keep := {}
+	for i in range(order.size()):
+		var eid := str(order[i])
+		keep[eid] = true
+		var ent: Dictionary = entities.get(eid, {})
+		var is_cur := (i == turn_idx)
+		var is_enemy := str(ent.get("faction", "")) == "enemy"
+		var sig := "%s|%s|%s" % [is_cur, is_enemy, str(ent.get("portrait", ent.get("name", "")))]
+		var slot: VBoxContainer = init_slots.get(eid)
+		if slot == null:
+			slot = VBoxContainer.new()
+			slot.add_theme_constant_override("separation", 1)
 			var hp_l := Label.new()
-			hp_l.text = "%d" % int(ent.get("hp", 0))
 			hp_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			hp_l.add_theme_font_size_override("font_size", 9)
-			hp_l.add_theme_color_override("font_color", Color(0.98, 0.88, 0.52) if is_cur else Color(0.86, 0.88, 0.94))
-			slot_v.add_child(hp_l)
-			init_hbox.add_child(slot_v)
-
-	var end_btn := Button.new()
-	end_btn.text = "End Turn"
-	UIStyle.style_button_primary_crimson(end_btn)
-	end_btn.pressed.connect(func() -> void: GameBridge.send_action("end_turn", {}, false))
-	init_hbox.add_child(end_btn)
-
-	var flee_btn := Button.new()
-	flee_btn.text = "Flee"
-	flee_btn.pressed.connect(func() -> void: GameBridge.send_action("assess_flee", {}, false))
-	init_hbox.add_child(flee_btn)
+			slot.add_child(hp_l)
+			slot.set_meta("hp", hp_l)
+			init_hbox.add_child(slot)
+			init_slots[eid] = slot
+			slot.modulate.a = 0.0
+			create_tween().tween_property(slot, "modulate:a", 1.0, 0.25)
+		if str(slot.get_meta("sig", "")) != sig:
+			slot.set_meta("sig", sig)
+			if slot.has_meta("port"):
+				(slot.get_meta("port") as Control).queue_free()
+			var ring_col := UIStyle.GOLD_LIGHT if is_cur else (Color(0.90, 0.25, 0.25) if is_enemy else Color(0.32, 0.72, 0.56))
+			var port := UIStyle.make_circular_portrait(_load_portrait_tex(ent), 46 if is_cur else 40, ring_col, is_cur)
+			slot.add_child(port)
+			slot.move_child(port, 0)
+			slot.set_meta("port", port)
+			if is_cur:
+				# Pop the portrait whose turn it now is.
+				port.pivot_offset = Vector2(23, 23)
+				port.scale = Vector2(0.8, 0.8)
+				create_tween().tween_property(port, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var hp_lbl: Label = slot.get_meta("hp")
+		hp_lbl.text = "%d" % int(ent.get("hp", 0))
+		hp_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.52) if is_cur else Color(0.86, 0.88, 0.94))
+		init_hbox.move_child(slot, i + 1)
+	for eid: String in init_slots.keys():
+		if not keep.has(eid):
+			var gone: Control = init_slots[eid]
+			init_slots.erase(eid)
+			var tw := create_tween()
+			tw.tween_property(gone, "modulate:a", 0.0, 0.3)
+			tw.tween_callback(gone.queue_free)
+	init_hbox.move_child(init_end_btn, -1)
+	init_hbox.move_child(init_flee_btn, -1)
 
 
 func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
-	for c in party_list.get_children():
-		c.queue_free()
 	var entities: Dictionary = state.get("entities", {})
-	if entities.is_empty():
-		return
-
 	var party_ids: Array[String] = []
 	var other_ids: Array[String] = []
 	for eid_v: Variant in entities.keys():
@@ -900,19 +949,54 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 		elif not is_camp:
 			other_ids.append(eid)
 
-	for eid: String in party_ids:
-		_add_roster_card(eid, entities[eid], true)
+	if roster_sep == null:
+		roster_sep = Label.new()
+		roster_sep.text = "NEARBY THREATS & NPCS"
+		UIStyle.apply_cinzel_heading(roster_sep, 11, UIStyle.TEXT_MUTED)
+		party_list.add_child(roster_sep)
+	roster_sep.visible = not other_ids.is_empty() and not roster_collapsed
 
-	if not other_ids.is_empty():
-		if not roster_collapsed:
-			var sep_l := Label.new()
-			sep_l.text = "NEARBY THREATS & NPCS"
-			UIStyle.apply_cinzel_heading(sep_l, 11, UIStyle.TEXT_MUTED)
-			party_list.add_child(sep_l)
-		for eid: String in other_ids:
-			_add_roster_card(eid, entities[eid], false)
-
+	var keep := {}
+	var idx := 0
+	for eid: String in party_ids + other_ids:
+		if eid == other_ids.front() if not other_ids.is_empty() else false:
+			party_list.move_child(roster_sep, idx)
+			idx += 1
+		keep[eid] = true
+		var card := _sync_roster_card(eid, entities[eid], eid in party_ids)
+		party_list.move_child(card, idx)
+		idx += 1
+	for eid: String in roster_cards.keys():
+		if not keep.has(eid):
+			var gone: Control = roster_cards[eid]
+			roster_cards.erase(eid)
+			gone.queue_free()
 	_fit_roster()
+
+
+## Returns the roster card for `eid`, updating its HP bar in place. The card is only rebuilt
+## when something that changes its layout differs (name, active hero, faction, collapse, group).
+func _sync_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
+	var pgroups: Dictionary = GameBridge.game_state.get("partyGroups", {})
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%s" % [ent.get("name", ""), eid == GameBridge.active_entity_id, ent.get("faction", ""),
+		ent.get("disposition", ""), roster_collapsed, pgroups.get(eid, "group1"), ent.get("defense", 12), is_party]
+	var card: Control = roster_cards.get(eid)
+	var hp := int(ent.get("hp", 0))
+	var mhp := maxi(1, int(ent.get("maxHp", 10)))
+	if card != null and str(card.get_meta("sig", "")) == sig:
+		if card.has_meta("hp_bar"):
+			UIStyle.set_hp_bar(card.get_meta("hp_bar"), hp, mhp, "%d/%d" % [hp, mhp])
+		return card
+	var fresh := card == null
+	if card != null:
+		card.queue_free()
+	card = _add_roster_card(eid, ent, is_party)
+	card.set_meta("sig", sig)
+	roster_cards[eid] = card
+	if fresh:
+		card.modulate.a = 0.0
+		create_tween().tween_property(card, "modulate:a", 1.0, 0.22)
+	return card
 
 
 func _fit_roster() -> void:
@@ -920,7 +1004,7 @@ func _fit_roster() -> void:
 	left_roster.offset_bottom = left_roster.offset_top + left_roster.get_combined_minimum_size().y
 
 
-func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
+func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 	var is_active := (eid == GameBridge.active_entity_id)
 	var is_enemy := str(ent.get("faction", "")) == "enemy" or str(ent.get("disposition", "")) == "hostile"
 	var ring_col := UIStyle.GOLD_LIGHT if is_active else (Color(0.90, 0.25, 0.25) if is_enemy else Color(0.28, 0.78, 0.62))
@@ -979,7 +1063,9 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 		var hp := int(ent.get("hp", 0))
 		var mhp := maxi(1, int(ent.get("maxHp", 10)))
 		var hp_col := Color(0.18, 0.72, 0.42) if is_party else (Color(0.78, 0.18, 0.20) if is_enemy else Color(0.24, 0.68, 0.78))
-		v.add_child(UIStyle.make_hp_bar(hp, mhp, hp_col, 15, "%d/%d" % [hp, mhp]))
+		var hp_bar := UIStyle.make_hp_bar(hp, mhp, hp_col, 15, "%d/%d" % [hp, mhp])
+		card_p.set_meta("hp_bar", hp_bar)
+		v.add_child(hp_bar)
 		hbox.add_child(v)
 
 	# Clickable overlay button inside panel
@@ -989,6 +1075,7 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> void:
 	)
 	card_p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	party_list.add_child(card_p)
+	return card_p
 
 
 func _rebuild_hero_dock(state: Dictionary) -> void:
@@ -997,9 +1084,15 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	if ent.is_empty():
 		return
 
-	for c in portrait_holder.get_children():
-		c.queue_free()
-	portrait_holder.add_child(UIStyle.make_circular_portrait(_load_portrait_tex(ent), 52, UIStyle.GOLD_LIGHT, true))
+	var port_key := "%s|%s" % [GameBridge.active_entity_id, str(ent.get("portrait", ent.get("name", "")))]
+	if port_key != dock_portrait_key:
+		dock_portrait_key = port_key
+		for c in portrait_holder.get_children():
+			c.queue_free()
+		var port := UIStyle.make_circular_portrait(_load_portrait_tex(ent), 52, UIStyle.GOLD_LIGHT, true)
+		port.modulate.a = 0.0
+		portrait_holder.add_child(port)
+		create_tween().tween_property(port, "modulate:a", 1.0, 0.2)
 
 	hero_name_lbl.text = str(ent.get("name", "Hero")).to_upper()
 	hero_meta_lbl.text = "Lv%d · HP %d/%d · AC %d" % [
@@ -1022,9 +1115,15 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	bonus_badge.modulate = Color(0.55, 0.58, 0.64) if bonus_used else Color(0.98, 0.72, 0.28)
 	move_badge.text = "→ %d FT" % ((move_cells * 5) if in_combat else (int(ent.get("speed", 6)) * 5))
 
+	var tiles_sig := str([GameBridge.active_entity_id, action_bar_tab, ent.get("abilities", []), action_used, bonus_used, in_combat,
+		bool(state.get("scene", {}).get("isCamp", false)), GameBridge.pending_action, GameBridge.pending_ability_id, ent.get("attributes", {})])
+	if tiles_sig == dock_tiles_sig and tiles_flow.get_child_count() > 0:
+		return
+	dock_tiles_sig = tiles_sig
 	for c in tiles_flow.get_children():
 		tiles_flow.remove_child(c)
 		c.queue_free()
+	call_deferred("_number_tiles")
 
 	if action_bar_tab == "combat":
 		var seen_ids := {"basic_attack": true, "attack": true}
@@ -1210,14 +1309,98 @@ func _set_tile_content(btn: Button, caption: String, icon: String) -> void:
 		column.add_child(label)
 
 
+## BG3-style letter hotkeys for common actions. WASD/QE stay on the camera, C/I/J/M on panels.
+const ACTION_HOTKEYS := {
+	KEY_R: "attack", KEY_G: "cast", KEY_X: "dash", KEY_B: "dodge", KEY_Z: "jump", KEY_V: "shove",
+	KEY_H: "hide", KEY_T: "parley", KEY_L: "inspect", KEY_U: "interact", KEY_P: "end_turn",
+}
+const HOTKEY_LETTER := {
+	"attack": "R", "cast": "G", "dash": "X", "dodge": "B", "jump": "Z", "shove": "V",
+	"hide": "H", "parley": "T", "inspect": "L", "interact": "U", "end_turn": "P",
+}
+const ACTION_TAB_KEYS := {KEY_F1: "combat", KEY_F2: "spells", KEY_F3: "common", KEY_F4: "skills"}
+
+
+func _hotkey_for_caption(caption: String) -> String:
+	var key: String = {"Attack": "attack", "Cast Bolt": "cast", "Dash": "dash", "Dodge": "dodge", "End Turn": "end_turn",
+		"Inspect": "inspect", "Interact": "interact", "Parley": "parley"}.get(caption, "")
+	return HOTKEY_LETTER.get(key, "")
+
+
+## Small key badge in a tile's corner: the hotbar number on the left, the letter hotkey on the right.
+func _add_keycap(btn: Button, text: String, left: bool) -> void:
+	if text.is_empty():
+		return
+	var cap := Label.new()
+	cap.text = text
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.add_theme_font_size_override("font_size", 9)
+	cap.add_theme_color_override("font_color", Color(0.86, 0.74, 0.42, 0.85) if not left else Color(0.70, 0.73, 0.80, 0.75))
+	if left:
+		cap.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		cap.position = Vector2(4, 1)
+	else:
+		cap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		cap.offset_left = -16
+		cap.offset_right = -4
+		cap.offset_top = 1
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	btn.add_child(cap)
+
+
+func _number_tiles() -> void:
+	var n := 0
+	for c in tiles_flow.get_children():
+		if c is Button and not c.is_queued_for_deletion():
+			if n < 10:
+				_add_keycap(c as Button, str((n + 1) % 10), true)
+			n += 1
+
+
+## Runs a letter hotkey. Works from any action-bar tab, like BG3's shortcuts.
+func _run_action_hotkey(action: String) -> void:
+	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+	match action:
+		"attack", "cast", "inspect", "interact", "parley":
+			_set_pending_mode(action)
+		"end_turn":
+			if in_combat:
+				GameBridge.send_action("end_turn", {}, false)
+		_:
+			var ent: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+			var abils: Array = ent.get("abilities", []) if typeof(ent.get("abilities")) == TYPE_ARRAY else []
+			var owned := false
+			for a in abils:
+				if str(a).to_lower() == action:
+					owned = true
+			if owned or action in ["dash", "dodge"]:
+				_trigger_ability(action)
+			else:
+				_show_xp_banner("%s isn't one of your abilities" % action.capitalize())
+
+
+func _trigger_ability(ab_id: String) -> void:
+	var spec: Dictionary = GameBridge.abilities.get(ab_id, {})
+	AudioManager.play_sfx("SFX_UiClick")
+	if spec.get("target") == "self" or ab_id in ["second_wind", "dash", "dodge"]:
+		GameBridge.send_action("ability", {"abilityId": ab_id, "targetId": GameBridge.active_entity_id}, true)
+	else:
+		GameBridge.pending_action = "ability"
+		GameBridge.pending_ability_id = ab_id
+		_sync_targeting_ui()
+		_rebuild_hero_dock(GameBridge.game_state)
+
+
 func _add_action_tile(label_txt: String, tip: String, on_press: Callable) -> Button:
 	var btn := Button.new()
 	var caption := label_txt.split("\n")[-1]
 	var icons := {"Attack":"⚔️", "Dodge":"🛡️", "Dash":"💨", "End Turn":"⏳", "Cast Bolt":"⚡", "Inspect":"🔍", "Interact":"🖐️", "Parley":"💬", "Short Rest":"🏕️", "Long Rest":"🌙", "Open Bag":"🎒"}
 	_set_tile_content(btn, caption, icons.get(caption, "✦"))
-	btn.tooltip_text = tip
+	var letter := _hotkey_for_caption(caption)
+	btn.tooltip_text = tip + ("\nHotkey: %s" % letter if not letter.is_empty() else "")
 	btn.custom_minimum_size.y = 50
 	UIStyle.style_ability_tile(btn, false, false)
+	_add_keycap(btn, letter, false)
 	btn.pressed.connect(on_press)
 	tiles_flow.add_child(btn)
 	return btn
@@ -1231,16 +1414,11 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 	btn.tooltip_text = "%s · %s · %d ft\n%s" % [pretty, str(spec.get("cost", "action")).capitalize(), int(spec.get("range", 1)) * 5, spec.get("description", "")]
 	btn.custom_minimum_size.y = 50
 	UIStyle.style_ability_tile(btn, GameBridge.pending_ability_id == ab_id, spent)
-	btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("SFX_UiClick")
-		if spec.get("target") == "self" or ab_id in ["second_wind", "dash", "dodge"]:
-			GameBridge.send_action("ability", {"abilityId": ab_id, "targetId": GameBridge.active_entity_id}, true)
-		else:
-			GameBridge.pending_action = "ability"
-			GameBridge.pending_ability_id = ab_id
-			_sync_targeting_ui()
-			_rebuild_hero_dock(GameBridge.game_state)
-	)
+	var letter := str(HOTKEY_LETTER.get(ab_id.to_lower(), ""))
+	if not letter.is_empty():
+		btn.tooltip_text += "\nHotkey: %s" % letter
+	_add_keycap(btn, letter, false)
+	btn.pressed.connect(func() -> void: _trigger_ability(ab_id))
 	tiles_flow.add_child(btn)
 
 
@@ -2054,9 +2232,27 @@ func _run_autotest_sequence() -> void:
 		await get_tree().process_frame
 		var combat_on := bool(GameBridge.game_state.get("combat", {}).get("active", false))
 		var init_vis := initiative_bar.visible
-		var init_slots := init_hbox.get_child_count()
-		print("[IWAutoTest] COMBAT Active=%s InitVisible=%s InitSlots=%d" % [str(combat_on), str(init_vis), init_slots])
+		var init_slot_n := init_hbox.get_child_count()
+		print("[IWAutoTest] COMBAT Active=%s InitVisible=%s InitSlots=%d" % [str(combat_on), str(init_vis), init_slot_n])
 		await _capture_shot("autotest_04b_combat.png")
+		# HUD widgets survive a state update, and letter hotkeys work from any tab.
+		var card_before: Control = roster_cards.get(GameBridge.active_entity_id)
+		_on_state_updated(GameBridge.game_state, {})
+		var kept: bool = card_before != null and is_instance_valid(card_before) and roster_cards.get(GameBridge.active_entity_id) == card_before
+		_set_action_bar_tab("skills")
+		var key_ev := InputEventKey.new()
+		key_ev.keycode = KEY_R
+		key_ev.pressed = true
+		_unhandled_input(key_ev)
+		var hot_ok := GameBridge.pending_action == "attack"
+		_cancel_targeting()
+		_set_action_bar_tab("combat")
+		await get_tree().create_timer(0.3).timeout
+		await _capture_shot("autotest_04c_hotbar.png")
+		print("[IWAutoTest] HUD CardKept=%s HotkeyAttack=%s Tiles=%d" % [str(kept), str(hot_ok), tiles_flow.get_child_count()])
+		if not (kept and hot_ok):
+			get_tree().quit(1)
+			return
 		GameBridge.send_action("end_turn", {}, false)
 		await get_tree().create_timer(1.1).timeout
 		d20_overlay.visible = false

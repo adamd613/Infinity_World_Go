@@ -296,39 +296,91 @@ static func make_hp_bar(cur: int, max_v: int, fill_col: Color, h_px: int = 12, t
 	wrap.custom_minimum_size = Vector2(0, h_px)
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var bar := ProgressBar.new()
-	bar.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bar.max_value = maxf(1.0, float(max_v))
-	bar.value = clampf(float(cur), 0.0, float(max_v))
-	bar.show_percentage = false
-
 	var bg_sb := StyleBoxFlat.new()
 	bg_sb.bg_color = Color(0.04, 0.05, 0.08, 0.95)
 	bg_sb.border_color = Color(0.83, 0.69, 0.22, 0.32)
 	bg_sb.set_border_width_all(1)
 	bg_sb.set_corner_radius_all(4)
-	bar.add_theme_stylebox_override("background", bg_sb)
 
+	# Ghost bar: lags behind the real value so damage just taken stays visible for a moment.
+	var ghost := ProgressBar.new()
+	ghost.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ghost.show_percentage = false
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.add_theme_stylebox_override("background", bg_sb)
+	var ghost_sb := StyleBoxFlat.new()
+	ghost_sb.bg_color = Color(0.98, 0.86, 0.62, 0.85)
+	ghost_sb.set_corner_radius_all(3)
+	ghost.add_theme_stylebox_override("fill", ghost_sb)
+	wrap.add_child(ghost)
+
+	var bar := ProgressBar.new()
+	bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
 	var fill_sb := StyleBoxFlat.new()
 	fill_sb.bg_color = fill_col
 	fill_sb.set_corner_radius_all(3)
 	bar.add_theme_stylebox_override("fill", fill_sb)
 	wrap.add_child(bar)
+	for b: ProgressBar in [ghost, bar]:
+		b.max_value = maxf(1.0, float(max_v))
+		b.value = clampf(float(cur), 0.0, float(max_v))
+	wrap.set_meta("bar", bar)
+	wrap.set_meta("ghost", ghost)
 
 	if not text_inside.is_empty():
 		var lbl := Label.new()
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.text = text_inside
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lbl.add_theme_font_override("font", font_body())
 		lbl.add_theme_font_size_override("font_size", maxi(9, h_px - 5))
 		lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0))
 		lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
 		lbl.add_theme_constant_override("outline_size", 3)
 		wrap.add_child(lbl)
+		wrap.set_meta("label", lbl)
 
 	return wrap
+
+
+## Updates a bar from make_hp_bar in place: the fill slides to the new value and,
+## on damage, the pale ghost holds for a beat and then drains down to it.
+static func set_hp_bar(wrap: Control, cur: int, max_v: int, text_inside: String = "") -> void:
+	if not is_instance_valid(wrap) or not wrap.has_meta("bar"):
+		return
+	var bar: ProgressBar = wrap.get_meta("bar")
+	var ghost: ProgressBar = wrap.get_meta("ghost")
+	var mx := maxf(1.0, float(max_v))
+	var target := clampf(float(cur), 0.0, mx)
+	if wrap.has_meta("label") and not text_inside.is_empty():
+		(wrap.get_meta("label") as Label).text = text_inside
+	if is_equal_approx(bar.max_value, mx) and is_equal_approx(bar.value, target) and is_equal_approx(ghost.value, target):
+		return
+	bar.max_value = mx
+	ghost.max_value = mx
+	if wrap.has_meta("tw"):
+		var old: Tween = wrap.get_meta("tw")
+		if old and old.is_valid():
+			old.kill()
+	if not wrap.is_inside_tree():
+		bar.value = target
+		ghost.value = target
+		return
+	var tw := wrap.create_tween()
+	wrap.set_meta("tw", tw)
+	if target < bar.value:
+		ghost.value = maxf(ghost.value, bar.value)
+		tw.tween_property(bar, "value", target, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(0.45)
+		tw.tween_property(ghost, "value", target, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	else:
+		ghost.value = target
+		tw.tween_property(bar, "value", target, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 static func make_circular_portrait(tex: Texture2D, size_px: int, ring_col: Color, active_glow: bool = false) -> PanelContainer:
