@@ -1,13 +1,23 @@
-# Infinity World (Godot 4 Edition)
+# Infinity World • Godot edition
 
-A Baldur's Gate-inspired dark fantasy tactical RPG powered by an AI Dungeon Master (Gemini free tier / OpenAI), free local neural narration (`Kokoro-82M`), and **Godot 4.8 Forward+**.
+## Playing
 
-## Quick Start (Mac & Windows)
-1. Install **Node.js 20+** and **Godot 4.8+** (`brew install --cask godot` on macOS).
-2. Double-click `Launch_Infinity_World.command` (macOS) or `Launch_Infinity_World.bat` (Windows).
-3. Enter your free Google Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) in the landing menu (or test locally in **Quick Start: Sunken Crypt**).
+Keep the whole release folder together. On Apple Silicon run Launch_Infinity_World.command. On Windows x64 run Launch_Infinity_World.bat. The launcher starts the included local game server and opens the game. Opening the app or exe alone skips server startup.
 
-## Architecture
-- `shared/` + `server/`: Authoritative D&D-inspired rules, AI DM orchestrator, grid tactical pathing, and local Kokoro TTS server on `http://localhost:8787`.
-- `godot_project/`: Native Godot 4 Forward+ 3D game client (`TacticalCamera`, `SceneBuilder`, `UnitController`, `GameBridge`, `AudioManager`).
-- `tools/`: Blender `.glb` auto-rigger & Quaternius motion retargeter (`tools/rig_and_animate_godot_assets.py`).
+Quick Start enters the crypt with no API key. For an AI campaign, open Settings → AI & API Key, select a Dungeon Master, paste the matching API key and save. Choose Forge Hero and enter a premise. You can switch providers between turns.
+
+* Google Gemini — https://aistudio.google.com/apikey
+* OpenAI — https://platform.openai.com/api-keys
+* Anthropic Claude — https://platform.claude.com/
+
+Chat subscriptions and API usage have separate billing. The selected provider receives the campaign context and prompts. New keys are kept in memory by default. If Remember is checked, keys are stored as plain text in the local Godot user data folder (iw_settings.cfg), outside saved adventures. Uncheck Remember and save to remove all stored keys. Clear the fields too to remove keys from the current session. The server can also use environment keys GEMINI_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY. For model overrides set OPENAI_MODEL or ANTHROPIC_MODEL before launch. Voice uses Gemini or local Kokoro, which may download weights on first use.
+
+Use WASD to pan, Q/E to rotate, Space to follow, Tab to cycle heroes, C for the sheet, I for inventory, J for the journal, and M for the atlas. Right-click for interactions. Choose a spell then a target or tile. Enter freeform actions in the Chronicle. Try “I roll an Arcana check” or describe an unexpected choice. Use a manual save before starting another campaign as the autosave slot is shared.
+
+## Development
+
+Use Node 22+ and Godot 4.8 stable. Run npm ci then node launch.mjs. The loopback server defaults to port 8791. IW_SERVER_PORT overrides the port for both processes.
+
+Run npm run typecheck for shared and server code, npm test for the Godot integration and shared rules suites, and node launch.mjs -- --iw-autotest for the visual walkthrough. The latter uses a separate temporary slot and skips live DM and voice requests. The archived npm run test:legacy suite includes web renderer checks that require the original web repository.
+
+Run npm run build on macOS with the matching macOS and Windows Godot templates installed. The build verifies portable Node downloads, installs the locked runtime dependencies and exports dist/macOS and dist/Windows. Builds are unsigned. No private .env is copied into the packages.

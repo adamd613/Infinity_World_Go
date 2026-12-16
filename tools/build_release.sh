@@ -1,41 +1,42 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
-
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GODOT_BIN="/Applications/Godot.app/Contents/MacOS/Godot"
-if [ ! -x "$GODOT_BIN" ]; then
-  GODOT_BIN="$(command -v godot || true)"
-fi
-if [ -z "$GODOT_BIN" ]; then
-  echo "Godot 4 binary not found. Install via: brew install --cask godot"
-  exit 1
-fi
-
-VER_DIR="$HOME/Library/Application Support/Godot/export_templates"
-if [ ! -d "$VER_DIR" ] || [ -z "$(ls -A "$VER_DIR" 2>/dev/null || true)" ]; then
-  echo "Godot export templates are not yet installed in:"
-  echo "  $VER_DIR"
-  echo "Install once inside Godot Editor -> Editor -> Manage Export Templates -> Download and Install,"
-  echo "or fetch matching templates from https://godotengine.org/download/macos/ and re-run this script."
-  exit 1
-fi
-
-mkdir -p "$ROOT_DIR/godot_project/export" "$ROOT_DIR/dist/macOS" "$ROOT_DIR/dist/Windows"
-
-echo "[1/3] Exporting macOS universal build..."
-"$GODOT_BIN" --headless --path "$ROOT_DIR/godot_project" --export-release "macOS" "$ROOT_DIR/godot_project/export/InfinityWorld_macOS.zip"
-
-echo "[2/3] Exporting Windows x86_64 build..."
-"$GODOT_BIN" --headless --path "$ROOT_DIR/godot_project" --export-release "Windows Desktop" "$ROOT_DIR/godot_project/export/InfinityWorld_Windows.exe"
-
-echo "[3/3] Bundling backend server & launchers into dist/..."
-for target in macOS Windows; do
-  OUT="$ROOT_DIR/dist/$target"
-  cp -R "$ROOT_DIR/server" "$ROOT_DIR/shared" "$ROOT_DIR/package.json" "$ROOT_DIR/tsconfig.json" "$ROOT_DIR/README.md" "$OUT/"
+cd "$(dirname "$0")/.."
+for out in dist/macOS dist/Windows; do
+  if [ -d "$out" ] && find "$out" -type f \( -name '.env*' -o -name '*.env' -o -name 'iw_settings.cfg*' -o -name 'slot_*.json' -o -name 'hero_vault.json' \) -print -quit | grep -q .; then
+    echo "Private data found in $out. Move it outside dist before building." >&2
+    exit 1
+  fi
 done
-cp "$ROOT_DIR/godot_project/export/InfinityWorld_macOS.zip" "$ROOT_DIR/dist/macOS/"
-cp "$ROOT_DIR/Launch_Infinity_World.command" "$ROOT_DIR/dist/macOS/"
-cp "$ROOT_DIR/godot_project/export/InfinityWorld_Windows.exe" "$ROOT_DIR/godot_project/export/InfinityWorld_Windows.pck" "$ROOT_DIR/dist/Windows/" 2>/dev/null || cp "$ROOT_DIR/godot_project/export/InfinityWorld_Windows.exe" "$ROOT_DIR/dist/Windows/"
-cp "$ROOT_DIR/Launch_Infinity_World.bat" "$ROOT_DIR/dist/Windows/"
-
-echo "Release builds ready in $ROOT_DIR/dist/"
+mkdir -p dist/{macOS,Windows,cache} godot_project/export
+version=v24.11.1
+base=https://nodejs.org/dist/$version
+fetch() {
+  if [ ! -f "dist/cache/$1" ]; then
+    curl -fsSL "$base/$1" -o "dist/cache/$1.tmp"
+    mv "dist/cache/$1.tmp" "dist/cache/$1"
+  fi
+}
+fetch SHASUMS256.txt
+for file in node-$version-darwin-arm64.tar.gz node-$version-win-x64.zip; do
+  fetch "$file"
+  (cd dist/cache && grep -F "  $file" SHASUMS256.txt | shasum -a 256 -c -)
+done
+tar -xOf dist/cache/node-$version-darwin-arm64.tar.gz node-$version-darwin-arm64/bin/node >dist/macOS/node
+tar -xOf dist/cache/node-$version-darwin-arm64.tar.gz node-$version-darwin-arm64/LICENSE >dist/macOS/NODE-LICENSE
+chmod +x dist/macOS/node
+unzip -p dist/cache/node-$version-win-x64.zip node-$version-win-x64/node.exe >dist/Windows/node.exe
+cp dist/macOS/NODE-LICENSE dist/Windows/
+for platform in macOS Windows; do
+  out=dist/$platform
+  mkdir -p "$out/server"
+  cp launch.mjs package*.json README.md "$out/"
+  cp server/ttsWorker.mjs "$out/server/"
+  node_modules/.bin/esbuild server/index.ts --bundle --platform=node --packages=external --format=esm --outfile="$out/server/index.mjs"
+  if [ "$platform" = macOS ]; then os=darwin; cpu=arm64; else os=win32; cpu=x64; fi
+  npm ci --prefix "$out" --omit=dev --ignore-scripts --os="$os" --cpu="$cpu" --no-audit --no-fund --prefer-offline
+done
+cp Launch_Infinity_World.command dist/macOS/
+cp Launch_Infinity_World.bat dist/Windows/
+godot --headless --path godot_project --export-release macOS export/InfinityWorld.zip
+ditto -x -k godot_project/export/InfinityWorld.zip dist/macOS/
+godot --headless --path godot_project --export-release 'Windows Desktop' ../dist/Windows/InfinityWorld.exe

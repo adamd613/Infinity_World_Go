@@ -1,5 +1,4 @@
 node_modules/
-.env
 .DS_Store
 godot_project/.godot/
 tools/raw_fbx_backup
@@ -8,3 +7,11 @@ godot_project/export/
 dist/
 *.tmp
 *.log
+# Private per-player data and local overrides
+*.env
+.env*
+iw_settings.cfg*
+hero_vault.json
+slot_*.json
+*.pem
+*.key
