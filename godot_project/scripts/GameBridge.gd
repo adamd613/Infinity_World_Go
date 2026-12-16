@@ -58,6 +58,7 @@ var reduce_motion: bool = false
 var fast_enemy_turns: bool = false
 ## Blue allies and orange enemies instead of green and red.
 var colorblind_factions: bool = false
+var sight_blockers: Array = []
 var difficult_terrain: Array = []
 var abilities: Dictionary = {}
 var server_online: bool = false
@@ -176,6 +177,7 @@ func check_health() -> void:
 				info = parsed
 		ok = ok and info.get("client") == "infinity-godot"
 		difficult_terrain = info.get("difficultTerrain", [])
+		sight_blockers = info.get("sightBlockers", ["wall", "pillar", "tree", "statue", "rock"])
 		abilities = info.get("abilities", {})
 		server_online = ok
 		if not ok and _start_bundled_server():

@@ -9,6 +9,8 @@ signal focus_requested(world_pos: Vector3)
 
 var unit_scene_container: Node3D
 var vision_container: Node3D
+## Cells that block line of sight (mirrors SIGHT_BLOCKERS in shared/grid.ts).
+var sight_cells: Dictionary = {}
 ## Mirrors shared/stealth.ts: what enemies see of a hidden hero.
 const VISION_HALF_ANGLE := 55.0
 const VISION_CONE_HIDDEN := 4.5
@@ -382,6 +384,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	scene_width = w
 	scene_depth = d
 	nav_grid = AStarGrid2D.new()
+	sight_cells.clear()
 	nav_grid.region = Rect2i(0, 0, w, d)
 	nav_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	nav_grid.update()
@@ -445,6 +448,8 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			for dx in range(ow):
 				for dz in range(od):
 					var cell := Vector2i(ox + dx, oz + dz)
+					if kind in GameBridge.sight_blockers:
+						sight_cells[cell] = true
 					if nav_grid.is_in_boundsv(cell):
 						if not passable:
 							nav_grid.set_point_solid(cell, true)
@@ -960,7 +965,7 @@ func _update_vision_cones(state: Dictionary) -> void:
 		var cx := (int(en.get("x", 0)) + 0.5) * tile_size
 		var cz := (int(en.get("z", 0)) + 0.5) * tile_size
 		var y := ground_y(int(en.get("x", 0)), int(en.get("z", 0))) + 0.06
-		var mesh := _vision_mesh(float(en["facing"]))
+		var mesh := _vision_mesh(float(en["facing"]), Vector2(int(en.get("x", 0)) + 0.5, int(en.get("z", 0)) + 0.5))
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.position = Vector3(cx, y, cz)
@@ -968,7 +973,23 @@ func _update_vision_cones(state: Dictionary) -> void:
 		vision_container.add_child(mi)
 
 
-func _vision_mesh(facing_deg: float) -> ArrayMesh:
+## How far sight reaches from `origin` (in cells) along `deg` before a blocking cell, up to `max_cells`.
+func _sight_reach(origin: Vector2, deg: float, max_cells: float) -> float:
+	var r := deg_to_rad(deg)
+	var step := Vector2(sin(r), -cos(r)) * 0.2
+	var p := origin
+	var travelled := 0.0
+	var start_cell := Vector2i(floori(origin.x), floori(origin.y))
+	while travelled < max_cells:
+		p += step
+		travelled += 0.2
+		var cell := Vector2i(floori(p.x), floori(p.y))
+		if cell != start_cell and sight_cells.has(cell):
+			return maxf(0.0, travelled - 0.2)
+	return max_cells
+
+
+func _vision_mesh(facing_deg: float, origin: Vector2) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cone_col := Color(1.0, 0.36, 0.22, 0.24)
@@ -978,16 +999,18 @@ func _vision_mesh(facing_deg: float) -> ArrayMesh:
 	var dir := func(deg: float) -> Vector3:
 		var r := deg_to_rad(deg)
 		return Vector3(sin(r), 0.0, -cos(r))
-	var steps := 18
-	var r_cone := VISION_CONE_HIDDEN * tile_size
+	var steps := 36
 	for i in steps:
 		var a0: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * i / steps
 		var a1: float = facing_deg - VISION_HALF_ANGLE + (2.0 * VISION_HALF_ANGLE) * (i + 1) / steps
+		var r0 := _sight_reach(origin, a0, VISION_CONE_HIDDEN) * tile_size
+		var r1 := _sight_reach(origin, a1, VISION_CONE_HIDDEN) * tile_size
 		st.set_color(cone_col)
 		st.add_vertex(Vector3.ZERO)
-		st.set_color(edge_col)
-		st.add_vertex(dir.call(a1) * r_cone)
-		st.add_vertex(dir.call(a0) * r_cone)
+		st.set_color(cone_col.lerp(edge_col, r1 / (VISION_CONE_HIDDEN * tile_size)))
+		st.add_vertex(dir.call(a1) * r1)
+		st.set_color(cone_col.lerp(edge_col, r0 / (VISION_CONE_HIDDEN * tile_size)))
+		st.add_vertex(dir.call(a0) * r0)
 	var r_near := VISION_NEAR_HIDDEN * tile_size
 	for i in 24:
 		st.set_color(near_col)

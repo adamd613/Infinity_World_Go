@@ -2399,7 +2399,12 @@ func _run_autotest_sequence() -> void:
 			tactical_cam.snap_world_point((scene_builder.vision_container.get_child(0) as Node3D).global_position)
 		await get_tree().create_timer(0.5).timeout
 		await _capture_shot("autotest_02c_stealth_cones.png")
-		print("[IWAutoTest] STEALTH Cones=%d" % scene_builder.vision_container.get_child_count())
+		var facing_err := 0.0
+		for eid in scene_builder.units_by_id.keys():
+			var fu: UnitController = scene_builder.units_by_id[eid]
+			if is_instance_valid(fu) and fu.has_facing:
+				facing_err = maxf(facing_err, absf(rad_to_deg(angle_difference(fu.rotation.y, fu.facing_yaw))))
+		print("[IWAutoTest] STEALTH Cones=%d FacingErrDeg=%.0f" % [scene_builder.vision_container.get_child_count(), facing_err])
 		tactical_cam.set_follow_target(cam_follow)
 		sneak_hero["conditions"] = saved_conds
 		scene_builder._update_vision_cones(GameBridge.game_state)

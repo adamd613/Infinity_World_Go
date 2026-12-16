@@ -1,4 +1,5 @@
 import { claudeJSON } from './ai/claude.js'
+import { SIGHT_BLOCKERS } from '../shared/grid.js'
 import { ensureFacings } from '../shared/stealth.js'
 import express from 'express'
 import path from 'path'
@@ -46,6 +47,7 @@ app.get(['/api/health', '/health'], (_req, res) => {
     client: 'infinity-godot',
     abilities: ABILITIES,
     difficultTerrain: DIFFICULT_TERRAIN,
+    sightBlockers: SIGHT_BLOCKERS,
     providers: getAvailableProviders(),
     defaultProvider: getDefaultProvider(),
     tts: getTtsEngineInfo(),
