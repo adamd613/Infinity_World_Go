@@ -320,6 +320,8 @@ func build_landing_diorama() -> Vector3:
 		u.look_at(Vector3.ZERO, Vector3.UP)
 		u.set_overhead_enabled(false)
 		u.set_selected(false)
+		if str(h["id"]) in ["diorama_ilyra", "diorama_kaelan"]:
+			u.set_rest_idle("idle_sit")
 		units_by_id[h["id"]] = u
 
 	_spawn_ambient_motes(8, 8, "camp", true)
@@ -896,12 +898,14 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 		if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
 			var u: UnitController = units_by_id[eid]
 			u.update_from_state(ent, path_cells, in_combat)
+			u.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
 			u.set_selected(eid == active_id)
 		else:
 			var nu := UnitController.new()
 			nu.terrain = self
 			unit_scene_container.add_child(nu)
 			nu.setup(ent, tile_size)
+			nu.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
 			nu.set_selected(eid == active_id)
 			units_by_id[eid] = nu
 

@@ -63,6 +63,23 @@ const TURN_IN_PLACE_ANGLE := 1.15
 
 
 var terrain: SceneBuilder
+## What this unit does when standing around out of combat: "idle", or "idle_sit" at camp.
+var rest_idle: String = "idle"
+
+
+func _idle_key() -> String:
+	return "idle_combat" if is_in_combat else rest_idle
+
+
+## Sit down by the fire (or stand back up). Takes effect at the next idle.
+func set_rest_idle(key: String) -> void:
+	if not clip_map.has(key):
+		key = "idle"
+	if rest_idle == key:
+		return
+	rest_idle = key
+	if not is_moving() and not is_downed and one_shot_timer <= 0.0:
+		_play_canonical(_idle_key())
 
 
 func _height(x: int, z: int) -> float:
@@ -473,11 +490,15 @@ func _build_animation_tree() -> bool:
 
 	var gait_trans := AnimationNodeTransition.new()
 	gait_trans.xfade_time = 0.22
-	gait_trans.input_count = 4
+	gait_trans.input_count = 5
 	gait_trans.set_input_name(0, "idle")
 	gait_trans.set_input_name(1, "idle_combat")
 	gait_trans.set_input_name(2, "walk")
 	gait_trans.set_input_name(3, "run")
+	gait_trans.set_input_name(4, "idle_sit")
+
+	var sit_anim := AnimationNodeAnimation.new()
+	sit_anim.animation = clip_map.get("idle_sit", clip_map["idle"])
 
 	var loco_scale := AnimationNodeTimeScale.new()
 
@@ -501,6 +522,7 @@ func _build_animation_tree() -> bool:
 	blend_tree.add_node("CombatIdleAnim", combat_anim)
 	blend_tree.add_node("WalkAnim", walk_anim)
 	blend_tree.add_node("RunAnim", run_anim)
+	blend_tree.add_node("SitAnim", sit_anim)
 	blend_tree.add_node("GaitTransition", gait_trans)
 	blend_tree.add_node("LocomotionScale", loco_scale)
 	blend_tree.add_node("ActionClip", action_clip)
@@ -512,6 +534,7 @@ func _build_animation_tree() -> bool:
 	blend_tree.connect_node("GaitTransition", 1, "CombatIdleAnim")
 	blend_tree.connect_node("GaitTransition", 2, "WalkAnim")
 	blend_tree.connect_node("GaitTransition", 3, "RunAnim")
+	blend_tree.connect_node("GaitTransition", 4, "SitAnim")
 	blend_tree.connect_node("LocomotionScale", 0, "GaitTransition")
 	blend_tree.connect_node("ActionOneShot", 0, "LocomotionScale")
 	blend_tree.connect_node("ActionOneShot", 1, "ActionClip")
@@ -554,7 +577,7 @@ func _play_canonical(key: String) -> void:
 			if was_downed:
 				was_downed = false
 				anim_tree.set("parameters/AliveTransition/transition_request", "alive")
-			if key in ["idle", "idle_combat", "walk", "run"]:
+			if key in ["idle", "idle_combat", "walk", "run", "idle_sit"]:
 				_set_gait(key, 1.0)
 			current_clip = "anim_tree:" + key
 		return
@@ -715,8 +738,8 @@ func snap_to_grid(gx: int, gz: int) -> void:
 	speed_blend = 0.0
 	one_shot_timer = 0.0
 	global_position = Vector3((gx + 0.5) * tile_size, _height(gx, gz), (gz + 0.5) * tile_size)
-	_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
-	_play_canonical("idle_combat" if is_in_combat else "idle")
+	_set_gait(_idle_key(), 1.0)
+	_play_canonical(_idle_key())
 
 
 func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> void:
@@ -790,7 +813,7 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	if is_downed:
 		_play_canonical("downed")
 	elif was_downed:
-		_play_canonical("idle_combat" if is_in_combat else "idle")
+		_play_canonical(_idle_key())
 	_refresh_overhead()
 
 
@@ -981,7 +1004,7 @@ func _tick_motion(delta: float) -> void:
 			jump_duration = 0.0
 			_refresh_selection_ring()
 			AudioManager.play_sfx("SFX_Footstep")
-			_set_gait("idle_combat" if is_in_combat else "idle", 1.0)
+			_set_gait(_idle_key(), 1.0)
 			if path_queue.is_empty():
 				arrived.emit()
 		return
@@ -998,7 +1021,7 @@ func _tick_motion(delta: float) -> void:
 	if one_shot_timer > 0.0:
 		one_shot_timer -= delta
 		if one_shot_timer <= 0.0:
-			_play_canonical("idle_combat" if is_in_combat else "idle")
+			_play_canonical(_idle_key())
 		return
 
 	var target_bank := 0.0
@@ -1024,7 +1047,7 @@ func _tick_motion(delta: float) -> void:
 			if path_queue.is_empty():
 				current_speed = 0.0
 				speed_blend = 0.0
-				_play_canonical("idle_combat" if is_in_combat else "idle")
+				_play_canonical(_idle_key())
 				arrived.emit()
 			return
 
@@ -1073,7 +1096,7 @@ func _tick_motion(delta: float) -> void:
 	else:
 		current_speed = move_toward(current_speed, 0.0, delta * 16.0)
 		speed_blend = move_toward(speed_blend, 0.0, delta * 10.0)
-		var idle_gait := "idle_combat" if is_in_combat else "idle"
+		var idle_gait := _idle_key()
 		if anim_tree != null and anim_tree.active:
 			_set_gait(idle_gait, 1.0)
 			if was_downed:
@@ -1082,7 +1105,7 @@ func _tick_motion(delta: float) -> void:
 		elif current_clip in ["walk", "run", ""]:
 			_play_canonical(idle_gait)
 
-		if not is_in_combat and speed_blend < 0.05:
+		if not is_in_combat and speed_blend < 0.05 and rest_idle == "idle":
 			idle_fidget_timer -= delta
 			if idle_fidget_timer <= 0.0:
 				idle_fidget_timer = randf_range(6.0, 11.0)
