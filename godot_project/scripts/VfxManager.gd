@@ -232,3 +232,94 @@ func create_arc_curve_mesh(start_p: Vector3, end_p: Vector3, col: Color) -> Arra
 		st.set_color(col)
 		st.add_vertex(pt)
 	return st.commit()
+
+
+## A prop breaking apart: wood or ice splinters flying out, plus a fireball for powder and oil barrels.
+func spawn_prop_break(world_pos: Vector3, kind: String) -> void:
+	var chunk_col := Color(0.42, 0.28, 0.16)
+	if kind == "frozen_pillar":
+		chunk_col = Color(0.7, 0.88, 1.0)
+	elif kind == "bramble_wall":
+		chunk_col = Color(0.25, 0.35, 0.15)
+	var gp := GPUParticles3D.new()
+	gp.position = world_pos + Vector3(0, 0.6, 0)
+	gp.one_shot = true
+	gp.explosiveness = 1.0
+	gp.amount = 26
+	gp.lifetime = 1.1
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 70.0
+	pm.initial_velocity_min = 2.5
+	pm.initial_velocity_max = 5.5
+	pm.gravity = Vector3(0, -12.0, 0)
+	pm.angular_velocity_min = -540.0
+	pm.angular_velocity_max = 540.0
+	pm.scale_min = 0.5
+	pm.scale_max = 1.3
+	pm.color = chunk_col
+	gp.process_material = pm
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.22, 0.05, 0.08)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.9
+	bm.material = mat
+	gp.draw_pass_1 = bm
+	add_child(gp)
+	gp.emitting = true
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if is_instance_valid(gp):
+			gp.queue_free()
+	)
+	_spawn_burst_particles(world_pos + Vector3(0, 0.7, 0), chunk_col.lightened(0.3), 14)
+	if kind in ["explosive_barrel", "oil_barrel"]:
+		_spawn_burst_particles(world_pos + Vector3(0, 0.8, 0), Color(1.0, 0.55, 0.15), 60)
+		# A quick fireball that swells and fades.
+		var ball := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		ball.mesh = sm
+		var fm := ShaderMaterial.new()
+		fm.shader = _fireball_shader()
+		fm.set_shader_parameter("tint", Color(1.0, 0.5, 0.12, 1.0))
+		ball.material_override = fm
+		ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ball.position = world_pos + Vector3(0, 0.9, 0)
+		ball.scale = Vector3.ONE * 0.3
+		add_child(ball)
+		var bt := create_tween().set_parallel(true)
+		bt.tween_property(ball, "scale", Vector3(2.4, 1.9, 2.4), 0.42).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		bt.tween_method(func(v: float) -> void: fm.set_shader_parameter("tint", Color(1.0, 0.5 * v + 0.1, 0.12 * v, v)), 1.0, 0.0, 0.6).set_ease(Tween.EASE_IN)
+		bt.chain().tween_callback(ball.queue_free)
+		var flash := OmniLight3D.new()
+		flash.position = world_pos + Vector3(0, 1.2, 0)
+		flash.light_color = Color(1.0, 0.6, 0.25)
+		flash.light_energy = 9.0
+		flash.omni_range = 9.0
+		add_child(flash)
+		var tw := create_tween()
+		tw.tween_property(flash, "light_energy", 0.0, 0.5).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(flash.queue_free)
+		AudioManager.play_sfx("SFX_SpellImpact")
+	else:
+		AudioManager.play_sfx("SFX_HitImpact")
+
+
+static var _fireball_shader_cache: Shader
+
+## Soft-edged glowing ball: bright in the middle, fading to nothing at the rim.
+static func _fireball_shader() -> Shader:
+	if _fireball_shader_cache == null:
+		_fireball_shader_cache = Shader.new()
+		_fireball_shader_cache.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_back, depth_draw_never, shadows_disabled;
+uniform vec4 tint : source_color = vec4(1.0, 0.5, 0.12, 1.0);
+void fragment() {
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float core = pow(facing, 2.2);
+	ALBEDO = mix(tint.rgb, vec3(1.0, 0.9, 0.6), core * 0.6) * 2.0;
+	ALPHA = core * tint.a;
+}"""
+	return _fireball_shader_cache
