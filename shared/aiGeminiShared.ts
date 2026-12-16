@@ -25,6 +25,9 @@ export const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-2.0-flash',
   'gemini-2.0-flash-lite',
   'gemini-2.5-pro',
+  // Retired by Google for new users (calls return 404).
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
 ])
 
 export type GeminiModelTier = 'recommended' | 'fast' | 'balanced' | 'pro' | 'frontier' | 'stable'
@@ -52,9 +55,6 @@ export const CURATED_GEMINI_MODELS: CuratedGeminiModel[] = [
   { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview (Gemini 3 Flash Preview)', tier: 'balanced' },
   { id: 'gemini-3.1-pro-preview', label: 'gemini-3.1-pro-preview (Deep Reasoning)', tier: 'pro' },
   { id: 'gemini-4-argon', label: 'gemini-4-argon (Frontier Model)', tier: 'frontier' },
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Stable Workhorse Flash)', tier: 'stable' },
-  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (Stable Ultra-Fast)', tier: 'stable' },
-  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro (Stable Deep Reasoning)', tier: 'stable' },
 ]
 
 const NON_DM_GEMINI_MODEL_PATTERN =

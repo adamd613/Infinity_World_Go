@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
+import { logDMFailure } from '../dmFailureLog.js'
 import type { DMRequest, DMResponse } from '../../shared/types.js'
 import { DM_SYSTEM_PROMPT, buildStateContext } from '../../shared/aiPrompts.js'
 import {
@@ -27,6 +28,23 @@ export interface DMStreamHooks {
   /** The text streamed so far is void (model retry, or a second call writes the narration). */
   onReset: () => void
 }
+
+/** HTTP-style status of a Gemini failure: 429, 503 and so on, 408 for a timeout, 0 when unknown. */
+export function geminiErrorStatus(err: any): number {
+  if (!err) return 0
+  if (err.name === 'TimeoutError' || err.name === 'AbortError') return 408
+  const direct = Number(err.status ?? err.code)
+  if (Number.isFinite(direct) && direct >= 100) return direct
+  const m = String(err.message || '').match(/"code"\s*:\s*(\d{3})/) || String(err.message || '').match(/\b(4\d\d|5\d\d)\b/)
+  return m ? Number(m[1]) : 0
+}
+
+/** Busy, overloaded or slow: worth retrying, unlike a bad key or a retired model. */
+export function isTransientGeminiStatus(status: number): boolean {
+  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** generateContent, or generateContentStream when hooks are given; returns { text, functionCalls }. */
 async function generate(ai: GoogleGenAI, params: any, hooks?: DMStreamHooks): Promise<{ text: string; functionCalls: any[] }> {
@@ -75,32 +93,49 @@ export async function askGeminiDM(
   let lastError: any = null
   let successfulModel = candidateModels[0]
 
+  const started = Date.now()
+  // Busy if some model was overloaded and none rejected the key.
+  let sawTransient = false
+  let sawAuth = false
   for (const modelName of candidateModels) {
-    try {
-      response = await generate(ai, {
-        model: modelName,
-        contents: userPrompt,
-        config: {
-          systemInstruction,
-          tools: GEMINI_TOOLS_CONFIG,
-          maxOutputTokens: Math.max(options?.maxTokens || 2048, 2048),
-          temperature: options?.temperature !== undefined ? options.temperature : 0.7,
-          ...geminiThinkingConfig(modelName),
-          abortSignal: AbortSignal.timeout(22000),
-        },
-      }, hooks)
-      if (response) {
-        successfulModel = modelName
-        break
+    // A model that is busy (503) gets one more try after a short pause before falling back.
+    for (let attempt = 0; attempt < 2 && !response; attempt++) {
+      if (Date.now() - started > 32000) break
+      try {
+        response = await generate(ai, {
+          model: modelName,
+          contents: userPrompt,
+          config: {
+            systemInstruction,
+            tools: GEMINI_TOOLS_CONFIG,
+            maxOutputTokens: Math.max(options?.maxTokens || 2048, 2048),
+            temperature: options?.temperature !== undefined ? options.temperature : 0.7,
+            ...geminiThinkingConfig(modelName),
+            abortSignal: AbortSignal.timeout(22000),
+          },
+        }, hooks)
+        if (response) {
+          successfulModel = modelName
+        }
+      } catch (mErr: any) {
+        lastError = mErr
+        const status = geminiErrorStatus(mErr)
+        if (isTransientGeminiStatus(status)) sawTransient = true
+        if (status === 401 || status === 403 || /API key/i.test(String(mErr?.message || ''))) sawAuth = true
+        logDMFailure({ provider: 'gemini', model: modelName, status, attempt })
+        hooks?.onReset()
+        // Quota (429) and retired or unknown models are per model: move on to the next one.
+        if (status !== 503 && status !== 500 && status !== 502) break
+        await sleep(1200 * (attempt + 1))
       }
-    } catch (mErr: any) {
-      lastError = mErr
-      console.warn('Infinity World request failed or was interrupted.')
     }
+    if (response) break
   }
 
   if (!response) {
-    throw lastError || new Error('All Gemini candidate models failed to generate content')
+    const err: any = lastError || new Error('All Gemini candidate models failed to generate content')
+    err.transient = sawTransient && !sawAuth
+    throw err
   }
 
   const rawFirstText = response.text || ''

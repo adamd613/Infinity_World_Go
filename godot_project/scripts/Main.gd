@@ -105,6 +105,10 @@ var xp_banner_lbl: Label
 var approval_seen: Dictionary = {}
 var approval_revision: int = -1
 var approval_stack: VBoxContainer
+## Shown when the DM could not answer, with a button to send the same action again.
+var retry_panel: PanelContainer
+var retry_lbl: Label
+var retry_action: Dictionary = {}
 var roll_chip: PanelContainer
 var roll_chip_lbl: RichTextLabel
 var roll_chip_tween: Tween
@@ -157,6 +161,8 @@ func _ready() -> void:
 	_build_xp_banner()
 	_build_approval_stack()
 	_iconify_nav()
+	_build_retry_panel()
+	GameBridge.dm_failed.connect(_on_dm_failed)
 	GameBridge.accessibility_changed.connect(_apply_accessibility)
 	_apply_accessibility.call_deferred()
 	_build_roll_chip()
@@ -832,6 +838,8 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 
 	scene_builder.apply_game_state(state, walked_paths, GameBridge.active_entity_id)
 	_check_approval_changes(state)
+	if retry_panel and retry_panel.visible and not GameBridge.is_busy:
+		retry_panel.visible = false
 
 	var scene: Dictionary = state.get("scene", {})
 	var is_camp := bool(scene.get("isCamp", false))
@@ -2562,6 +2570,12 @@ func _run_autotest_sequence() -> void:
 	await get_tree().create_timer(0.6).timeout
 	print("[IWAutoTest] ACCESS Scale=%.2f NavIcons=%s" % [get_tree().root.content_scale_factor, sheet_btn.icon != null and sheet_btn.text.is_empty()])
 	await _capture_shot("autotest_10b_accessibility.png")
+	modals_overlay.close()
+	GameBridge.dm_failed.emit("The Dungeon Master's servers are busy right now. Nothing happened yet, so your action is safe. Try again in a moment.", "I look around.", "action")
+	await get_tree().create_timer(0.5).timeout
+	print("[IWAutoTest] DM_RETRY Shown=%s Pending=%s" % [retry_panel.visible, str(retry_action.get("message", ""))])
+	await _capture_shot("autotest_11_dm_retry.png")
+	retry_panel.visible = false
 	GameBridge.ui_scale = 1.0
 	GameBridge.accessibility_changed.emit()
 	modals_overlay.close()
@@ -2805,4 +2819,54 @@ func _apply_accessibility() -> void:
 	get_tree().root.content_scale_factor = GameBridge.ui_scale
 	if dialogue_stage:
 		dialogue_stage.apply_text_scale(GameBridge.subtitle_scale)
+
+
+func _build_retry_panel() -> void:
+	retry_panel = PanelContainer.new()
+	retry_panel.visible = false
+	retry_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	retry_panel.offset_left = -300
+	retry_panel.offset_right = 300
+	retry_panel.offset_top = -330
+	retry_panel.offset_bottom = -250
+	UIStyle.style_pill_panel(retry_panel)
+	var m := MarginContainer.new()
+	for side: String in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 12)
+	retry_panel.add_child(m)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	m.add_child(row)
+	retry_lbl = Label.new()
+	retry_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	retry_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	retry_lbl.add_theme_color_override("font_color", UIStyle.TEXT_PARCHMENT)
+	row.add_child(retry_lbl)
+	var again := Button.new()
+	again.text = "Try again"
+	UIStyle.style_button_gold(again)
+	again.pressed.connect(_retry_dm)
+	row.add_child(again)
+	var dismiss := Button.new()
+	dismiss.text = "✕"
+	dismiss.flat = true
+	dismiss.tooltip_text = "Dismiss"
+	dismiss.pressed.connect(func() -> void: retry_panel.visible = false)
+	row.add_child(dismiss)
+	game_hud.add_child(retry_panel)
+
+
+func _on_dm_failed(text: String, message: String, kind: String) -> void:
+	if dialogue_stage and dialogue_stage.is_streaming():
+		dialogue_stage.hide_now()
+	retry_action = {"message": message, "kind": kind}
+	retry_lbl.text = text
+	UIStyle.fade_in(retry_panel)
+
+
+func _retry_dm() -> void:
+	if retry_action.is_empty() or GameBridge.is_busy:
+		return
+	retry_panel.visible = false
+	GameBridge.send_dm_chat(str(retry_action.get("message", "")), str(retry_action.get("kind", "action")))
 

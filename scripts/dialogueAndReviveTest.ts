@@ -7,14 +7,14 @@ import type { GameState } from '../shared/types'
 
 console.log('=== [Infinity World] Running Dialogue & Revival Rules Verification ===')
 
-// 1. Model Candidate Test: Deprecated models MUST NOT be selected, while active 2.5+ models remain available
+// 1. Model Candidate Test: retired models (2.5 and older) MUST NOT be selected, while a fast fallback remains available
 const candidates = getGeminiModelCandidates('gemini-2.0-flash')
 console.log('[Gemini Model Candidates]:', candidates)
-if (candidates.includes('gemini-2.0-flash') || candidates.includes('gemini-1.5-flash')) {
+if (candidates.includes('gemini-2.0-flash') || candidates.includes('gemini-1.5-flash') || candidates.includes('gemini-2.5-flash')) {
   throw new Error('FAIL: Deprecated Gemini models were not filtered out!')
 }
-if (!candidates.includes('gemini-2.5-flash')) {
-  throw new Error('FAIL: Active gemini-2.5-flash fallback model missing from candidates!')
+if (!candidates.includes('gemini-3.5-flash-lite')) {
+  throw new Error('FAIL: Active gemini-3.5-flash-lite fallback model missing from candidates!')
 }
 if (candidates[0] !== 'gemini-3.8-flash') {
   throw new Error(`FAIL: Expected gemini-3.8-flash first, got ${candidates[0]}`)

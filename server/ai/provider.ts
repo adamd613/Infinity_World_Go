@@ -1,4 +1,5 @@
 import { askClaudeDM } from './claude.js'
+import { logDMFailure } from '../dmFailureLog.js'
 import type { AIProviderId, DMRequest, DMResponse } from '../../shared/types.js'
 import { askGeminiDM, isGeminiAvailable } from './gemini.js'
 import { askOpenAIDM, isOpenAIAvailable } from './openai.js'
@@ -43,6 +44,7 @@ export async function askDM(
   const chosen = userKeys?.provider || req.provider
   const order: AIProviderId[] = chosen ? [chosen] : [getDefaultProvider(), 'gemini', 'openai', 'claude']
   let failed = false
+  let busy = true
   for (const provider of new Set(order)) {
     const key = keys[provider]
     if (!key) continue
@@ -52,14 +54,19 @@ export async function askDM(
         temperature:userKeys?.temperature, maxTokens:userKeys?.maxTokens}
       if (provider === 'openai') return await askOpenAIDM(req, key, opts)
       if (provider === 'gemini') return await askGeminiDM(req, key, opts, hooks)
-    } catch {
+    } catch (err: any) {
       failed = true
+      if (!err?.transient) busy = false
+      if (provider !== 'gemini') logDMFailure({ provider, status: Number(err?.status) || 0 })
     }
   }
   return {
     provider: chosen || getDefaultProvider(), effects: [], rolls: [],
-    error: failed ? 'DM_UNAVAILABLE' : 'AI_KEY_REQUIRED',
-    narration: failed ? 'The selected DM could not respond. Check the API key and provider credits, then retry.'
-      : 'Open Settings and enter an API key for the selected Dungeon Master.',
+    error: !failed ? 'AI_KEY_REQUIRED' : busy ? 'DM_BUSY' : 'DM_UNAVAILABLE',
+    narration: !failed
+      ? 'Open Settings and enter an API key for the selected Dungeon Master.'
+      : busy
+        ? "The Dungeon Master's servers are busy right now. Nothing happened yet, so your action is safe. Try again in a moment."
+        : 'The selected DM could not respond. Check the API key and provider credits, then retry.',
   }
 }

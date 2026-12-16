@@ -2,6 +2,8 @@ extends Node
 
 signal campaign_changed
 signal accessibility_changed
+## The DM could not answer (busy servers or a network failure); the action can be sent again.
+signal dm_failed(text: String, message: String, kind: String)
 signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
 signal narration_received(text: String)
@@ -303,13 +305,17 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 	var on_done := func(ok: bool, code: int, data: Dictionary) -> void:
 		_set_busy(false)
 		if not ok or data.is_empty():
-			system_message_received.emit("AI DM request failed (HTTP %d) — check your DM settings." % code)
+			dm_failed.emit("The Dungeon Master could not be reached (HTTP %d). Your action is safe." % code, clean_msg, kind)
 			return
 		if data.get("needsDmFollowUp", false) and not suppress_dm_followup:
 			pending_check = str(data.get("dmFollowUpPrompt", ""))
 			data["needsDmFollowUp"] = false
 		if data.get("error"):
-			system_message_received.emit(str(data.get("narration", "The DM could not respond. Check Settings and try again.")))
+			var why := str(data.get("narration", "The DM could not respond. Check Settings and try again."))
+			if str(data.get("error")) in ["DM_BUSY", "DM_UNAVAILABLE"]:
+				dm_failed.emit(why, clean_msg, kind)
+			else:
+				system_message_received.emit(why)
 			return
 		_apply_engine_response(data, true)
 	if stream_dm_replies:
