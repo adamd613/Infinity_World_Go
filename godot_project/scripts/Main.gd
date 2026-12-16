@@ -119,6 +119,7 @@ var roster_cards: Dictionary = {}
 var roster_sep: Label
 var dock_portrait_key := ""
 var dock_tiles_sig := ""
+var enemy_cam_seq := 0
 var hidden_world_labels: Array = []
 
 
@@ -163,7 +164,7 @@ func _ready() -> void:
 	# Live 3D crypt diorama behind landing screen
 	var diorama_focus := scene_builder.build_landing_diorama()
 	tactical_cam.snap_world_point(diorama_focus)
-	tactical_cam.distance = 8.8
+	tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 8.8
 	tactical_cam.orbit_demo_mode = true
 
 	_refresh_continue_button()
@@ -224,7 +225,7 @@ func _ready() -> void:
 		tactical_cam.render_path_breadcrumbs([], false)
 		var focus_p := scene_builder.build_landing_diorama()
 		tactical_cam.snap_world_point(focus_p)
-		tactical_cam.distance = 8.8
+		tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 8.8
 		tactical_cam.orbit_demo_mode = true
 		AudioManager.play_music_for_context("main")
 	)
@@ -256,7 +257,7 @@ func _ready() -> void:
 	# Scene & Camera links
 	scene_builder.scene_rebuilt.connect(func(focus_pos: Vector3) -> void:
 		tactical_cam.orbit_demo_mode = false
-		tactical_cam.distance = 14.5
+		tactical_cam.zoom_goal = -1.0; tactical_cam.distance = 14.5
 		tactical_cam.snap_world_point(focus_pos)
 		tactical_cam.render_path_breadcrumbs([], false)
 	)
@@ -762,7 +763,8 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	# Soft camera follow, turn banners & combat move ring
 	if scene_builder.units_by_id.has(GameBridge.active_entity_id) and is_instance_valid(scene_builder.units_by_id[GameBridge.active_entity_id]):
 		var active_u: UnitController = scene_builder.units_by_id[GameBridge.active_entity_id]
-		tactical_cam.set_follow_target(active_u, false)
+		if not (in_combat and _follow_enemy_turn(state, walked_paths)):
+			tactical_cam.set_follow_target(active_u, false)
 		if in_combat:
 			var combat_d: Dictionary = state.get("combat", {})
 			var res_m: Dictionary = combat_d.get("combatantResources", {}).get(GameBridge.active_entity_id, combat_d)
@@ -1465,12 +1467,20 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 		var lpath := scene_builder.compute_local_path(Vector2i(hx, hz), hovered_cell)
 		var lcells: Array = lpath.get("cells", [])
 		var lhaz := str(lpath.get("hazard", ""))
-		tactical_cam.render_path_breadcrumbs(lcells, not lhaz.is_empty())
 		var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
+		var budget := _movement_budget()
+		tactical_cam.render_path_breadcrumbs(lcells, not lhaz.is_empty(), budget.x if in_combat else -1, budget.y if in_combat else 0)
 		if not lhaz.is_empty() or in_combat:
 			var lines: Array[String] = []
 			if in_combat:
-				lines.append("[color=#94a3b8]Move: %d ft[/color]" % int(lpath.get("dist_ft", 0)))
+				var steps := maxi(0, lcells.size() - 1)
+				var ft := int(lpath.get("dist_ft", 0))
+				if steps <= budget.x:
+					lines.append("[color=#94a3b8]Move: %d ft[/color] [color=#64748b](%d ft left after)[/color]" % [ft, (budget.x - steps) * 5])
+				elif steps <= budget.x + budget.y:
+					lines.append("[color=#fb923c]Move: %d ft · needs Dash[/color]" % ft)
+				else:
+					lines.append("[color=#f87171]Move: %d ft · too far (%d ft left)[/color]" % [ft, budget.x * 5])
 			if not lhaz.is_empty():
 				lines.append("[color=#fb923c]⚠ Hazard: %s[/color]" % lhaz.capitalize())
 			hover_hud_lbl.text = "\n".join(lines)
@@ -1485,6 +1495,56 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 
 	if not hovered_entity_id.is_empty() or GameBridge.pending_action != "move":
 		hover_query_timer.start()
+
+
+## Movement left this turn in cells (x), and extra cells a Dash would add if the action is free (y).
+func _movement_budget() -> Vector2i:
+	var combat: Dictionary = GameBridge.game_state.get("combat", {})
+	var ent: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	var res: Dictionary = combat.get("combatantResources", {}).get(GameBridge.active_entity_id, combat)
+	var left := int(res.get("movementLeft", ent.get("speed", 6)))
+	var can_dash := bool(res.get("actionAvailable", true)) or bool(res.get("extraActionAvailable", false))
+	return Vector2i(left, int(ent.get("speed", 6)) if can_dash else 0)
+
+
+## Enemy turns: the camera follows the enemy that moved farthest, then returns to the party.
+func _follow_enemy_turn(state: Dictionary, walked_paths: Dictionary) -> bool:
+	if not tactical_cam.follow_enabled or walked_paths.is_empty():
+		return false
+	var entities: Dictionary = state.get("entities", {})
+	var best_id := ""
+	var best_len := 1
+	for eid_v: Variant in walked_paths.keys():
+		var eid := str(eid_v)
+		var path: Variant = walked_paths[eid_v]
+		if eid in state.get("partyIds", []) or typeof(path) != TYPE_ARRAY:
+			continue
+		if str(entities.get(eid, {}).get("faction", "")) != "enemy":
+			continue
+		if (path as Array).size() > best_len:
+			best_len = (path as Array).size()
+			best_id = eid
+	var u: UnitController = scene_builder.units_by_id.get(best_id)
+	if u == null or not is_instance_valid(u):
+		return false
+	enemy_cam_seq += 1
+	var my_seq := enemy_cam_seq
+	tactical_cam.set_follow_target(u, true)
+	_return_camera_after_enemy(u, my_seq)
+	return true
+
+
+func _return_camera_after_enemy(u: UnitController, my_seq: int) -> void:
+	var waited := 0.0
+	while waited < 6.0 and is_instance_valid(u) and not u.path_queue.is_empty():
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+	await get_tree().create_timer(0.7).timeout
+	if my_seq != enemy_cam_seq:
+		return
+	var hero: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	if hero and is_instance_valid(hero) and not tactical_cam.cinematic:
+		tactical_cam.set_follow_target(hero, true)
 
 
 func _fire_debounced_tactical_query() -> void:
@@ -2249,8 +2309,29 @@ func _run_autotest_sequence() -> void:
 		_set_action_bar_tab("combat")
 		await get_tree().create_timer(0.3).timeout
 		await _capture_shot("autotest_04c_hotbar.png")
+		# Zoom: mouse wheel, trackpad pinch and two-finger scroll all move the camera.
+		var z0 := tactical_cam.distance
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+		wheel.pressed = true
+		wheel.factor = 1.0
+		tactical_cam._unhandled_input(wheel)
+		await get_tree().create_timer(0.5).timeout
+		var z1 := tactical_cam.distance
+		var pinch := InputEventMagnifyGesture.new()
+		pinch.factor = 0.8
+		tactical_cam._unhandled_input(pinch)
+		await get_tree().create_timer(0.5).timeout
+		var z2 := tactical_cam.distance
+		var swipe := InputEventPanGesture.new()
+		swipe.delta = Vector2(0, -3.0)
+		tactical_cam._unhandled_input(swipe)
+		await get_tree().create_timer(0.5).timeout
+		var z3 := tactical_cam.distance
+		var zoom_ok := z1 < z0 - 0.5 and z2 > z1 + 0.5 and z3 < z2 - 0.5
+		print("[IWAutoTest] ZOOM wheel %.1f->%.1f pinch->%.1f swipe->%.1f ok=%s" % [z0, z1, z2, z3, str(zoom_ok)])
 		print("[IWAutoTest] HUD CardKept=%s HotkeyAttack=%s Tiles=%d" % [str(kept), str(hot_ok), tiles_flow.get_child_count()])
-		if not (kept and hot_ok):
+		if not (kept and hot_ok and zoom_ok):
 			get_tree().quit(1)
 			return
 		GameBridge.send_action("end_turn", {}, false)

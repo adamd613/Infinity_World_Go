@@ -229,29 +229,39 @@ func set_combat_move_ring(active: bool, origin_world: Vector3, radius_m: float) 
 	move_ring_root.add_child(mi)
 
 
-func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false) -> void:
+## Draws the hovered path. In combat, `budget_cells` is the movement left: steps within it are gold,
+## steps only reachable with Dash are amber, and steps beyond that are red (BG3-style cost preview).
+func render_path_breadcrumbs(path_cells: Array, is_hazard: bool = false, budget_cells: int = -1, dash_cells: int = 0) -> void:
 	for c in breadcrumb_root.get_children():
 		c.queue_free()
 	if path_cells.size() < 2:
 		return
-	var col := Color(0.96, 0.35, 0.22, 0.80) if is_hazard else Color(0.95, 0.82, 0.38, 0.78)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = col
+	var mats := {}
+	for key: String in ["ok", "dash", "far", "hazard"]:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = {"ok": Color(0.95, 0.82, 0.38, 0.78), "dash": Color(0.98, 0.58, 0.18, 0.82),
+			"far": Color(0.92, 0.22, 0.22, 0.55), "hazard": Color(0.96, 0.35, 0.22, 0.80)}[key]
+		mats[key] = mat
 	for i in range(1, path_cells.size()):
 		var pt: Variant = path_cells[i]
 		if typeof(pt) != TYPE_DICTIONARY:
 			continue
 		var gx := int(pt.get("x", 0))
 		var gz := int(pt.get("z", 0))
+		var band := "ok"
+		if budget_cells >= 0 and i > budget_cells:
+			band = "dash" if i <= budget_cells + dash_cells else "far"
+		if is_hazard and band == "ok":
+			band = "hazard"
 		var dot := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		var is_last := (i == path_cells.size() - 1)
 		cm.top_radius = 0.28 if is_last else 0.12
 		cm.bottom_radius = 0.31 if is_last else 0.14
 		cm.height = 0.03
-		cm.material = mat
+		cm.material = mats[band]
 		dot.mesh = cm
 		dot.position = Vector3((gx + 0.5) * tile_size, terrain.ground_y(int(gx), int(gz)) + 0.04, (gz + 0.5) * tile_size)
 		breadcrumb_root.add_child(dot)
@@ -297,6 +307,11 @@ func _process(delta: float) -> void:
 		var fp := follow_target.global_position
 		target_position = target_position.lerp(Vector3(fp.x, 0.0, fp.z), minf(1.0, delta * 5.5))
 
+	if zoom_goal > 0.0:
+		distance = lerpf(distance, zoom_goal, minf(1.0, delta * 12.0))
+		if absf(distance - zoom_goal) < 0.01:
+			distance = zoom_goal
+			zoom_goal = -1.0
 	_update_hover_ring()
 	_apply_transform(minf(1.0, delta * 12.0))
 	_apply_cinematic(delta)
@@ -374,15 +389,29 @@ func _update_hover_ring() -> void:
 		cell_hovered.emit(cx, cz)
 
 
+## Smooth zoom: input moves a goal distance and _process eases toward it.
+var zoom_goal: float = -1.0
+
+
+func _zoom_goal_or_distance() -> float:
+	return zoom_goal if zoom_goal > 0.0 else distance
+
+
+func zoom_by(amount: float) -> void:
+	if cinematic:
+		return
+	zoom_goal = clampf(_zoom_goal_or_distance() + amount, zoom_min, zoom_max)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if orbit_demo_mode:
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			distance = clampf(distance - 1.4, zoom_min, zoom_max)
+			zoom_by(-1.4 * (mb.factor if mb.factor > 0.0 else 1.0))
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			distance = clampf(distance + 1.4, zoom_min, zoom_max)
+			zoom_by(1.4 * (mb.factor if mb.factor > 0.0 else 1.0))
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
 				dragging_orbit = true
@@ -400,6 +429,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_check_context_menu(mb.position)
 			else:
 				_pick_screen_point(mb.position)
+	elif event is InputEventMagnifyGesture:
+		# Trackpad pinch: spread fingers to zoom in.
+		var mg := event as InputEventMagnifyGesture
+		zoom_by((1.0 - mg.factor) * _zoom_goal_or_distance() * 1.6)
+	elif event is InputEventPanGesture:
+		# Trackpad two-finger scroll (macOS sends these instead of wheel clicks): vertical swipe zooms.
+		var pg := event as InputEventPanGesture
+		if absf(pg.delta.y) > absf(pg.delta.x) * 0.5:
+			zoom_by(pg.delta.y * 0.55)
 	elif event is InputEventMouseMotion and dragging_orbit:
 		var mm := event as InputEventMouseMotion
 		rmb_drag_dist += mm.relative.length()
