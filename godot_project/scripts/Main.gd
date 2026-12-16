@@ -2472,6 +2472,49 @@ func _run_autotest_sequence() -> void:
 	sheet.save_png(ProjectSettings.globalize_path("res://../autotest_screenshots/autotest_02d_portraits.png"))
 	print("[IWAutoTest] PORTRAITS Made=%d Units=%d" % [portrait_studio._cache.size(), scene_builder.units_by_id.size()])
 
+	# Gear on the model: put a helm, a hood and a wizard hat on the party with magic weapons.
+	var gear_names := ["Iron Helm", "Shadow Hood", "Wizard Hat", "Silver Circlet", "Horned Helm"]
+	var gear_rar := ["rare", "uncommon", "epic", "legendary", "common"]
+	var gi := 0
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		if scene_builder.units_by_id.has(pid):
+			var gu: UnitController = scene_builder.units_by_id[pid]
+			gu.set_gear_visuals({"head": {"name": gear_names[gi % 5], "rarity": gear_rar[gi % 5]}, "mainHand": {"name": "Blade", "rarity": gear_rar[(gi + 2) % 5]}})
+			gi += 1
+	var g_hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	tactical_cam.follow_target = null
+	tactical_cam.snap_world_point(Vector3((int(g_hero.get("x", 0)) + 0.5) * scene_builder.tile_size, 0, (int(g_hero.get("z", 0)) + 0.5) * scene_builder.tile_size))
+	tactical_cam.zoom_by(-30.0)
+	await get_tree().create_timer(1.2).timeout
+	await _capture_shot("autotest_02f_gear.png")
+	tactical_cam.zoom_by(30.0)
+	for _i in 40:
+		if not portrait_studio._busy and portrait_studio._queue.is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		portrait_studio.portrait_for(pid, GameBridge.game_state.entities.get(pid, {}))
+	for _i in 40:
+		await get_tree().create_timer(0.1).timeout
+		if not portrait_studio._busy and portrait_studio._queue.is_empty():
+			break
+	var gsheet := Image.create(PortraitStudio.SIZE * 4, PortraitStudio.SIZE, false, Image.FORMAT_RGBA8)
+	gsheet.fill(Color(0.08, 0.10, 0.15))
+	var gn := 0
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		var gt: Texture2D = portrait_studio._cache.get(pid, {}).get("tex")
+		if gt and gn < 4:
+			var gimg := gt.get_image()
+			gimg.convert(Image.FORMAT_RGBA8)
+			gsheet.blend_rect(gimg, Rect2i(Vector2i.ZERO, gimg.get_size()), Vector2i(gn * PortraitStudio.SIZE, 0))
+			gn += 1
+	gsheet.save_png(ProjectSettings.globalize_path("res://../autotest_screenshots/autotest_02g_gear_portraits.png"))
+	print("[IWAutoTest] GEAR Units=%d Portraits=%d" % [gi, gn])
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		if scene_builder.units_by_id.has(pid):
+			var ru: UnitController = scene_builder.units_by_id[pid]
+			ru.set_gear_visuals(GameBridge.game_state.entities.get(pid, {}).get("equipment", {}))
+
 	# Stealth: hide the active hero (client-side only) and look at the enemies' vision cones.
 	var sneak_hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
 	if not sneak_hero.is_empty():

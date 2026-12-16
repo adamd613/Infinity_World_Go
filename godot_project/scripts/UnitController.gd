@@ -146,7 +146,190 @@ func set_torchbearer(on: bool) -> void:
 
 
 ## The torch follows the hand but stays upright and at real size, whatever the bone's axes and scale.
+## What the hero wears shows on the model: a helm, hood, hat or circlet from the headgear kit for
+## the head slot, and a glow at the weapon hand in the rarity's colour for magic weapons.
+const HEADGEAR_RULES := [
+	["horn", "hg_horned_helm"], ["wing", "hg_winged_helm"], ["hood|cowl", "hg_hood"],
+	["goggle", "hg_brass_goggles"], ["visor", "hg_scifi_visor"], ["wizard|pointed|sorcer|mage", "hg_wizard_hat"],
+	["tricorn|captain", "hg_tricorn"], ["beret|feather|cap\\b", "hg_feather_beret"],
+	["antler", "hg_antler_crown"], ["halo", "hg_halo"],
+	["circlet|crown|tiara|diadem|band|headband", "hg_circlet"], ["hat", "hg_wizard_hat"],
+	["helm|helmet|coif|sallet|bascinet", "hg_helm"],
+]
+static var _headgear_meshes: Dictionary = {}
+var gear_sig := ""
+var headgear_scale := 1.0
+## Head size and centre per model, measured once from the mesh: {offset (bone space), scale}.
+static var _head_fits: Dictionary = {}
+const HEAD_FIT := 1.0
+var normalized_height := 1.82
+var headgear: Node3D
+var weapon_glow: Node3D
+
+
+static func headgear_for(item_name: String) -> String:
+	var n := item_name.to_lower()
+	for rule: Array in HEADGEAR_RULES:
+		if RegEx.create_from_string(str(rule[0])).search(n) != null:
+			return str(rule[1])
+	return ""
+
+
+static func _headgear_mesh(key: String) -> Mesh:
+	if _headgear_meshes.is_empty():
+		var packed := load("res://assets/weapons/headgear_kit.glb") as PackedScene
+		if packed:
+			var inst := packed.instantiate()
+			for n in inst.find_children("*", "MeshInstance3D", true, false):
+				_headgear_meshes[str(n.name)] = (n as MeshInstance3D).mesh
+			inst.free()
+	return _headgear_meshes.get(key)
+
+
+var look_cloth := "#3a3340"
+
+
+func set_gear_visuals(equipment: Dictionary) -> void:
+	var head: Dictionary = equipment.get("head", {}) if typeof(equipment.get("head")) == TYPE_DICTIONARY else {}
+	var main: Dictionary = equipment.get("mainHand", {}) if typeof(equipment.get("mainHand")) == TYPE_DICTIONARY else {}
+	var sig := "%s|%s|%s" % [head.get("name", ""), main.get("name", ""), main.get("rarity", "")]
+	if sig == gear_sig or model_root == null:
+		return
+	gear_sig = sig
+	if is_instance_valid(headgear):
+		headgear.get_parent().queue_free()
+	headgear = null
+	if is_instance_valid(weapon_glow):
+		weapon_glow.get_parent().queue_free()
+	weapon_glow = null
+	var skels := model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return
+	var sk := skels[0] as Skeleton3D
+	var hg_key := headgear_for(str(head.get("name", "")))
+	var mesh := _headgear_mesh(hg_key) if not hg_key.is_empty() else null
+	if mesh != null and sk.find_bone("DEF-head") >= 0:
+		var att := BoneAttachment3D.new()
+		att.bone_name = "DEF-head"
+		sk.add_child(att)
+		headgear = Node3D.new()
+		headgear.name = "Headgear"
+		att.add_child(headgear)
+		var fit := _head_fit(sk)
+		headgear.position = fit.offset
+		headgear_scale = fit.scale
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		# The kit is plain grey; give it the look of what it's made of so it sits with the model.
+		var mat := StandardMaterial3D.new()
+		if hg_key in ["hg_helm", "hg_horned_helm", "hg_winged_helm", "hg_scifi_visor"]:
+			mat.albedo_color = Color(0.36, 0.37, 0.40)
+			mat.metallic = 0.85
+			mat.roughness = 0.38
+		elif hg_key in ["hg_hood", "hg_wizard_hat", "hg_feather_beret", "hg_tricorn"]:
+			var cloth := Color.from_string(str(look_cloth), Color(0.22, 0.2, 0.24))
+			mat.albedo_color = cloth.darkened(0.35) if cloth.v > 0.5 else cloth
+			mat.roughness = 0.92
+		else:
+			mat.albedo_color = Color(0.78, 0.62, 0.3)
+			mat.metallic = 0.9
+			mat.roughness = 0.3
+		mi.material_override = mat
+		if str(head.get("rarity", "common")) in ["rare", "epic", "very_rare", "legendary"]:
+			mi.material_overlay = _rim_material(UIStyle.rarity_color(str(head.get("rarity", "common"))))
+		headgear.add_child(mi)
+	var rarity := str(main.get("rarity", "common"))
+	if rarity in ["uncommon", "rare", "epic", "very_rare", "legendary"] and sk.find_bone("DEF-hand.R") >= 0 and terrain and terrain.vfx_manager:
+		var att2 := BoneAttachment3D.new()
+		att2.bone_name = "DEF-hand.R"
+		sk.add_child(att2)
+		weapon_glow = Node3D.new()
+		weapon_glow.name = "WeaponGlow"
+		att2.add_child(weapon_glow)
+		var col := UIStyle.rarity_color(rarity)
+		var wisps := terrain.vfx_manager.create_fire_particles(col, 0.07)
+		wisps.amount = 10 if rarity == "uncommon" else (16 if rarity == "rare" else 24)
+		wisps.local_coords = false
+		weapon_glow.add_child(wisps)
+		if rarity in ["epic", "very_rare", "legendary"]:
+			var gl := OmniLight3D.new()
+			gl.light_color = col
+			gl.light_energy = 0.9
+			gl.omni_range = 1.6
+			weapon_glow.add_child(gl)
+
+
+## Where a hat sits on this model and how big it must be. The AI-made heads vary a lot in size and
+## sit ahead of the neck bone, so measure the head from the mesh (vertices above the head bone, in
+## the rest pose): its centre and width, and its top. Kit headgear is modelled for a 0.25 m wide head
+## whose crown is 0.27 m above the neck.
+func _head_fit(sk: Skeleton3D) -> Dictionary:
+	var key := str(model_root.get_child(0).scene_file_path) if model_root.get_child_count() > 0 else str(get_instance_id())
+	var world_scale := sk.global_basis.get_scale().x
+	if _head_fits.has(key):
+		var c: Dictionary = _head_fits[key]
+		return {"offset": c.offset, "scale": float(c.width_skel) * world_scale * HEAD_FIT / 0.25}
+	var bi := sk.find_bone("DEF-head")
+	var bone_rest := sk.get_bone_global_rest(bi)
+	var by := bone_rest.origin.y
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+	var top := -INF
+	for n in sk.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not sk.is_ancestor_of(mi):
+			continue
+		var xf := sk.global_transform.affine_inverse() * mi.global_transform
+		for si in mi.mesh.get_surface_count():
+			var verts: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+			for v in verts:
+				var p := xf * v
+				if p.y < by:
+					continue
+				min_x = minf(min_x, p.x)
+				max_x = maxf(max_x, p.x)
+				min_z = minf(min_z, p.z)
+				max_z = maxf(max_z, p.z)
+				top = maxf(top, p.y)
+	if top == -INF:
+		return {"offset": Vector3.ZERO, "scale": world_scale}
+	var width := maxf(max_x - min_x, max_z - min_z) * 0.92
+	var scale_skel := width * HEAD_FIT / 0.25  # kit units -> skeleton units
+	var anchor := Vector3((min_x + max_x) * 0.5, top - 0.27 * scale_skel, (min_z + max_z) * 0.5)
+	var offset := bone_rest.affine_inverse() * anchor
+	_head_fits[key] = {"offset": offset, "width_skel": width}
+	return {"offset": offset, "scale": width * world_scale * HEAD_FIT / 0.25}
+
+
+## A soft rim of colour over a piece of gear, to mark magic items.
+static func _rim_material(col: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled;
+uniform vec4 tint : source_color;
+void fragment() {
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = tint.rgb * 1.3;
+	ALPHA = rim * 0.45;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", col)
+	return m
+
+
+func _update_gear() -> void:
+	if not is_instance_valid(headgear):
+		return
+	# The kit is modelled in metres with +Z forward; keep it level and facing where the unit faces,
+	# at real size whatever the skeleton's scale.
+	headgear.global_basis = Basis(Vector3.UP, global_rotation.y + PI).scaled(Vector3.ONE * headgear_scale)
+
+
 func _update_torch(delta: float) -> void:
+	_update_gear()
 	if not is_instance_valid(torch):
 		return
 	torch.global_basis = Basis.IDENTITY
@@ -271,6 +454,8 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 				var look: Dictionary = ent.get("appearance", {})
 				model_root.scale *= body_scale(str(look.get("bodyType", "average")))
 				apply_tint(model_root, Color.from_string(str(look.get("cloth", "#ffffff")), Color.WHITE))
+				if str(look.get("cloth", "")) != "":
+					look_cloth = str(look.get("cloth"))
 			base_model_pos = model_root.position
 			_bind_animations()
 
@@ -441,6 +626,7 @@ func _normalize_model(ent: Dictionary) -> void:
 		target_h = 2.45
 	elif "dragon" in comb and not ent.get("isPlayer", false):
 		target_h = 2.85
+	normalized_height = target_h
 
 	var min_y := 99999.0
 	var max_y := -99999.0

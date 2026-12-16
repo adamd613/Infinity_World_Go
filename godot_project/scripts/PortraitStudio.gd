@@ -95,7 +95,7 @@ func _key_for(unit: UnitController, ent: Dictionary) -> String:
 	var src := ""
 	if unit.model_root.get_child_count() > 0:
 		src = unit.model_root.get_child(0).scene_file_path
-	return "%s|%s|%s" % [src, JSON.stringify(ent.get("appearance", {})), unit.model_root.scale]
+	return "%s|%s|%s|%s" % [src, JSON.stringify(ent.get("appearance", {})), unit.model_root.scale, unit.gear_sig]
 
 
 func _render_next() -> void:

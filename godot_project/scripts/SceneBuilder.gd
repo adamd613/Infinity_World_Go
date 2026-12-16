@@ -966,6 +966,8 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			u.update_from_state(ent, path_cells, in_combat)
 			u.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
 			u.set_torchbearer(eid == torchbearer)
+			if typeof(ent.get("equipment")) == TYPE_DICTIONARY:
+				u.set_gear_visuals(ent["equipment"])
 			u.set_selected(eid == active_id)
 		else:
 			var nu := UnitController.new()
@@ -974,6 +976,8 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 			nu.setup(ent, tile_size)
 			nu.set_rest_idle("idle_sit" if is_camp and str(ent.get("faction", "")) == "party" else "idle")
 			nu.set_torchbearer(eid == torchbearer)
+			if typeof(ent.get("equipment")) == TYPE_DICTIONARY:
+				nu.set_gear_visuals(ent["equipment"])
 			nu.set_selected(eid == active_id)
 			units_by_id[eid] = nu
 	_update_vision_cones(state)
