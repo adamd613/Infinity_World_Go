@@ -33,3 +33,14 @@ test('deal_damage and heal_target produce engine-rolled effects and visible roll
   assert.ok(out.rolls.some((r) => r.kind === 'damage' && /Fire damage \(moderate, 2d6\)/.test(r.label)))
   assert.ok(out.rolls.some((r) => r.kind === 'heal'))
 })
+
+test('gold and XP from the DM are capped by party level', () => {
+  const state: any = createStarterGameState()
+  const out = processGeminiFunctionCalls([
+    { name: 'give_gold', args: { amount: 100000 } },
+    { name: 'award_xp', args: { amount: 99999 } },
+  ], { state, message: 'I open the chest.', kind: 'action' } as any, 'Gold spills out.')
+  assert.equal((out.effects.find((e) => e.type === 'give_gold') as any).amount, 60)
+  assert.equal((out.effects.find((e) => e.type === 'award_xp') as any).amount, 150)
+})
+

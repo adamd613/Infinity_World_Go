@@ -1649,6 +1649,11 @@ export interface ProcessedToolCalls {
   combatReason?: string
 }
 
+function partyLevelOf(state: GameState): number {
+  const heroes = (state.partyIds || []).map((id) => state.entities?.[id]).filter(Boolean) as Entity[]
+  return heroes.length ? Math.max(1, Math.round(heroes.reduce((s, h) => s + (h.level || 1), 0) / heroes.length)) : 1
+}
+
 /** Dice for DM-declared damage and healing, scaled to the party's level (tier 1 at levels 1-2). */
 export function narrativeDice(kind: 'damage' | 'heal', band: string, partyLevel: number): string {
   const t = Math.max(1, Math.min(5, Math.ceil(partyLevel / 2)))
@@ -1670,8 +1675,7 @@ export function narrativeDice(kind: 'damage' | 'heal', band: string, partyLevel:
  * one-shot a hero or heal a whole party.
  */
 export function rollNarrativeAmount(kind: 'damage' | 'heal', band: unknown, rawAmount: unknown, state: GameState, rng: () => number = Math.random) {
-  const heroes = (state.partyIds || []).map((id) => state.entities?.[id]).filter(Boolean) as Entity[]
-  const level = heroes.length ? Math.round(heroes.reduce((s, h) => s + (h.level || 1), 0) / heroes.length) : 1
+  const level = partyLevelOf(state)
   const bands = kind === 'heal' ? ['minor', 'moderate', 'major'] : ['graze', 'light', 'moderate', 'heavy', 'deadly']
   let chosen = typeof band === 'string' && bands.includes(band.toLowerCase()) ? band.toLowerCase() : ''
   const raw = Number(rawAmount)
@@ -1770,12 +1774,13 @@ export function processGeminiFunctionCalls(
     } else if (callName === 'end_combat') {
       effects.push({ type: 'end_combat' })
     } else if (callName === 'award_xp') {
-      const amt = Math.max(0, Math.round(Number(args.amount ?? args.xp ?? args.value) || 50))
+      // One award is at most a level's worth of story XP, whatever number the model picks.
+      const amt = Math.min(150 * partyLevelOf(req.state), Math.max(0, Math.round(Number(args.amount ?? args.xp ?? args.value) || 50)))
       if (amt > 0 && !effects.some((e) => e.type === 'award_xp')) {
         effects.push({ type: 'award_xp', amount: amt })
       }
     } else if (callName === 'give_gold') {
-      const amt = Math.max(0, Math.round(Number(args.amount) || 0))
+      const amt = Math.min(60 * partyLevelOf(req.state), Math.max(0, Math.round(Number(args.amount) || 0)))
       if (amt > 0) {
         effects.push({ type: 'give_gold', amount: amt, reason: args.reason ? String(args.reason) : undefined })
       }
