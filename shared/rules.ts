@@ -3136,15 +3136,21 @@ export function rollCheck(actor: Entity, attribute: Attribute, dc: number, label
   if (hasLucky && d20.kept === 1) {
     d20 = rollD20(advantage, rng)
   }
+  // Expertise (5e rogue and bard): Shadowblades double their proficiency on Agility checks (stealth,
+  // lockpicks, tumbling), Bards on Presence checks (persuasion, deception, performance).
+  const expertise = actor.faction === 'party' && ((actor.archetype === 'shadowblade' && attribute === 'agility') || (actor.archetype === 'bard' && attribute === 'presence'))
+  // Reliable Talent (Shadowblade, level 7): a d20 below 10 on a check counts as 10.
+  const reliable = actor.faction === 'party' && actor.archetype === 'shadowblade' && (actor.level || 1) >= 7 && d20.kept < 10
+  if (reliable) d20 = { ...d20, kept: 10 }
   const modifier =
     attrMod(actor.attributes[attribute] ?? 10) +
-    (actor.faction === 'party' ? proficiency(actor.level || 1) : 0) +
+    (actor.faction === 'party' ? proficiency(actor.level || 1) * (expertise ? 2 : 1) : 0) +
     (hasCondition(actor, 'blessed') ? 2 : 0) +
     (hasLucky ? 1 : 0)
   const total = d20.kept + modifier
   return {
     kind: 'check',
-    label: `${label} (${attribute[0].toUpperCase()}${attribute.slice(1)})${advantage !== 'none' ? ` [${advantage}]` : ''}${hasLucky ? ' [Lucky]' : ''}`,
+    label: `${label} (${attribute[0].toUpperCase()}${attribute.slice(1)})${advantage !== 'none' ? ` [${advantage}]` : ''}${hasLucky ? ' [Lucky]' : ''}${expertise ? ' [Expertise]' : ''}${reliable ? ' [Reliable Talent]' : ''}`,
     actorName: actor.name,
     dice: d20.dice,
     sides: 20,

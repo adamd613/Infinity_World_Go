@@ -334,3 +334,18 @@ test('Aura of Protection: a level 6 Warden adds Presence to the saves of allies 
   w.level = 5; ally.x = 1
   assert.equal(getSavingThrowModifier(ally, 'agility', [w, ally]), base)
 })
+
+test('Expertise and Reliable Talent: Shadowblades excel at Agility checks, Bards at Presence', async () => {
+  const { rollCheck } = await import('../shared/rules.js')
+  const mk = (archetype: string, level: number): any => ({ id: archetype, name: archetype, faction: 'party', archetype, level, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { agility: 10, presence: 10 } })
+  const low = () => 0.0 // d20 = 1
+  const rogue = rollCheck(mk('shadowblade', 3), 'agility', 10, 'Stealth', 'none', () => 0.5)
+  const fighter = rollCheck(mk('vanguard', 3), 'agility', 10, 'Stealth', 'none', () => 0.5)
+  assert.equal(rogue.modifier, fighter.modifier + 2)
+  assert.ok(/Expertise/.test(rogue.label))
+  const bard = rollCheck(mk('bard', 3), 'presence', 10, 'Persuasion', 'none', () => 0.5)
+  assert.equal(bard.modifier, fighter.modifier + 2)
+  const veteran = rollCheck(mk('shadowblade', 7), 'intellect', 30, 'Lockpicking', 'none', low)
+  assert.ok(/Reliable Talent/.test(veteran.label))
+  assert.equal(veteran.total, 10 + veteran.modifier)
+})
