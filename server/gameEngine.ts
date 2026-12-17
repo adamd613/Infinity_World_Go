@@ -1027,7 +1027,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
         if (!ent || ent.hp <= 0) continue
         if (hasCondition(ent, 'burning')) {
           const burnDmg = Math.floor(Math.random() * 4) + 1
-          applyEffect(state, { type: 'damage', targetId: ent.id, amount: burnDmg })
+          applyEffect(state, { type: 'damage', targetId: ent.id, amount: burnDmg, damageType: 'fire' })
           pushCombatLog(state, events, `${ent.name} takes ${burnDmg} fire damage from Burning.`)
           events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${burnDmg} Fire`, color: '#f97316' })
         }
@@ -1090,7 +1090,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
       let skipTurn = false
       if (hasCondition(livingActor, 'burning')) {
         const burnDmg = Math.floor(Math.random() * 4) + 1
-        applyEffect(state, { type: 'damage', targetId: livingActor.id, amount: burnDmg })
+        applyEffect(state, { type: 'damage', targetId: livingActor.id, amount: burnDmg, damageType: 'fire' })
         pushCombatLog(state, events, `${livingActor.name} takes ${burnDmg} fire damage from Burning.`)
         events.floatingTexts.push({ x: livingActor.x, z: livingActor.z, text: `-${burnDmg} Fire`, color: '#f97316' })
         if (livingActor.hp <= 0) {
@@ -1454,7 +1454,7 @@ function tickBleeding(state: GameState, ent: Entity, events: EventSink): boolean
   if (!hasCondition(ent, 'bleeding')) return false
   const raw = Math.floor(Math.random() * 4) + 1
   const dmg = adjustForAffinity(ent, raw, 'slashing').amount
-  applyEffect(state, { type: 'damage', targetId: ent.id, amount: dmg, damageType: 'slashing' })
+  applyEffect(state, { type: 'damage', targetId: ent.id, amount: dmg, damageType: 'slashing', affinityDone: true })
   pushCombatLog(state, events, `🩸 ${ent.name} bleeds for ${dmg} damage.`)
   events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${dmg} Bleed`, color: '#dc2626' })
   return ent.hp <= 0

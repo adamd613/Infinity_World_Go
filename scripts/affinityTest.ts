@@ -28,3 +28,15 @@ test('an attack outcome reports the adjusted damage', () => {
   }
   assert.ok(seen)
 })
+
+test('fire, bleeding and other typed damage outside attacks respects immunity too, without doubling', async () => {
+  const { applyEffect, createStarterGameState } = await import('../shared/state.js')
+  const s: any = createStarterGameState()
+  s.entities.d = { id: 'd', name: 'Infernal Fire Drake', template: 'fire_drake', faction: 'enemy', hp: 30, maxHp: 30, x: 0, z: 0, conditions: [], attributes: {} }
+  applyEffect(s, { type: 'damage', targetId: 'd', amount: 8, damageType: 'fire' })
+  assert.equal(s.entities.d.hp, 30)
+  applyEffect(s, { type: 'damage', targetId: 'd', amount: 5, damageType: 'cold' })
+  assert.equal(s.entities.d.hp, 20)
+  applyEffect(s, { type: 'damage', targetId: 'd', amount: 5, damageType: 'cold', affinityDone: true })
+  assert.equal(s.entities.d.hp, 15)
+})

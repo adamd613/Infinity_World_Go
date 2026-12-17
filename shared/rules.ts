@@ -3409,6 +3409,7 @@ export function applyAffinities(out: AbilityOutcome, entities: Entity[]): void {
     if (fx.type !== 'damage') continue
     const t = byId.get(fx.targetId)
     if (!t) continue
+    fx.affinityDone = true
     const adj = adjustForAffinity(t, fx.amount, fx.damageType)
     if (!adj.tag) continue
     const old = fx.amount

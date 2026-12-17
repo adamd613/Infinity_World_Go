@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { adjustForAffinity, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -1221,6 +1221,13 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         break
       }
       let remainingDmg = Math.max(0, Math.round(fx.amount))
+      if (!fx.affinityDone && fx.damageType) {
+        const adj = adjustForAffinity(t, remainingDmg, fx.damageType)
+        if (adj.tag === 'immune') lines.push(`🛡️ ${t.name} is immune to ${fx.damageType}.`)
+        else if (adj.tag === 'vulnerable') lines.push(`💥 ${t.name} is vulnerable to ${fx.damageType}: ${remainingDmg} ➔ ${adj.amount}.`)
+        else if (adj.tag === 'resisted') lines.push(`🛡️ ${t.name} resists ${fx.damageType}: ${remainingDmg} ➔ ${adj.amount}.`)
+        remainingDmg = adj.amount
+      }
       if ((t.tempHp || 0) > 0 && remainingDmg > 0) {
         const absorbed = Math.min(t.tempHp || 0, remainingDmg)
         t.tempHp = (t.tempHp || 0) - absorbed

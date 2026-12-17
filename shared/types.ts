@@ -1705,7 +1705,7 @@ export interface GameState {
 
 /** Flat, provider-friendly effect record emitted by the DM. */
 export type Effect =
-  | { type: 'damage'; targetId: string; amount: number; damageType?: string }
+  | { type: 'damage'; targetId: string; amount: number; damageType?: string; /** Resistances already applied. */ affinityDone?: boolean }
   | { type: 'heal'; targetId: string; amount: number }
   | { type: 'temp_hp'; targetId: string; amount: number }
   | { type: 'condition'; targetId: string; condition: Condition }
