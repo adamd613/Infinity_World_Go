@@ -3111,7 +3111,7 @@ export interface GameActionPayload {
   itemName?: string
   npcId?: string
   interactableId?: string
-  interactMode?: 'lockpick' | 'force' | 'disarm' | 'loot' | 'fire_ballista' | 'inspect'
+  interactMode?: 'lockpick' | 'force' | 'disarm' | 'loot' | 'fire_ballista' | 'inspect' | 'speak_with_dead'
   skill?: string
   actionTemplate?: string
   destination?: 'camp' | 'previous_scene'
@@ -3156,6 +3156,9 @@ function returnPartyFromCamp(state: GameState, events: EventSink): string {
   state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
   return narration
 }
+
+/** Classes that can cast Speak with Dead on a body. */
+const SPEAK_WITH_DEAD_CLASSES = ['warden', 'arcanist', 'warlock']
 
 export function executeGameAction(payload: GameActionPayload): GameEngineResponse {
   const state = clone(payload.state && payload.state.scene ? payload.state : createStarterGameState())
@@ -3527,6 +3530,25 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     const mode = payload.interactMode || (it?.type === 'chest' && it.state === 'locked' ? (hasLockpicks(state) ? 'lockpick' : 'force') : undefined)
     if (!actor || !it) {
       pushSystemLog(state, events, 'Target object is no longer reachable.')
+    } else if (mode === 'speak_with_dead') {
+      // BG3-style Speak with Dead: a Warden, Arcanist or Warlock lends a body its voice for a few questions.
+      const caster = SPEAK_WITH_DEAD_CLASSES.includes(String(actor.archetype)) ? actor
+        : party(state).find((p) => p.hp > 0 && SPEAK_WITH_DEAD_CLASSES.includes(String(p.archetype)))
+      if (it.type !== 'corpse') {
+        pushSystemLog(state, events, 'Only the dead can be spoken with.')
+      } else if (!caster) {
+        pushSystemLog(state, events, 'Nobody in the party knows Speak with Dead (a Warden, Arcanist or Warlock does).')
+      } else if (it.spokenWith) {
+        pushSystemLog(state, events, `${it.name} has already answered. The dead speak only once.`)
+      } else {
+        it.spokenWith = true
+        events.actionAnims.push({ entityId: caster.id, actionType: 'cast', targetX: it.x, targetZ: it.z })
+        events.floatingTexts.push({ x: it.x, z: it.z, text: 'SPEAK WITH DEAD', color: '#a5b4fc' })
+        addSfx(events, 'SFX_SpellCast')
+        pushSystemLog(state, events, `🕯️ ${caster.name} casts Speak with Dead on ${it.name}. The jaw stirs.`)
+        needsDmFollowUp = true
+        dmFollowUpPrompt = `SPEAK WITH DEAD: ${caster.name} casts Speak with Dead on the body of ${it.name} (${it.description || 'a corpse'}). Start a conversation in which the corpse itself is the speaker: answer in its own dry, halting voice, in first person, knowing only what it knew in life (how it died here, who it saw, what it carried or feared). It can answer at most five questions, then falls silent for good. Offer 2-3 questions the party might ask as choices.`
+      }
     } else if (mode === 'fire_ballista' || it.type === 'siege_ballista') {
       const foes = hostiles(state).filter((e) => e.hp > 0)
       foes.sort((a, b) => chebyshev(a, it) - chebyshev(b, it))

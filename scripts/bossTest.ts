@@ -977,3 +977,18 @@ test('Guidance adds 1d4 to the next check and is used up', async () => {
   assert.ok(String(roll?.label || '').includes('Guidance'), JSON.stringify(roll))
   assert.ok(!r2.state.entities[a.id].conditions.some((c: any) => c.id === 'guided'), 'spent')
 })
+
+// Speak with Dead: a Warden questions a body once; the DM voices it.
+test('Speak with Dead asks the DM to voice the body, once', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState({ character: { name: 'W', archetype: 'warden', race: 'human' } as any })
+  s.scene.obstacles = []; s.scene.surfaces = []
+  const a = s.entities[s.leaderId]
+  s.scene.interactables = [{ id: 'body', type: 'corpse', x: a.x + 1, z: a.z, name: 'Ambushed Courier', description: 'torn livery' }]
+  const r = executeGameAction({ action: 'interact', state: s, actorId: a.id, interactableId: 'body', interactMode: 'speak_with_dead' } as any)
+  assert.ok(r.needsDmFollowUp)
+  assert.match(String(r.dmFollowUpPrompt), /SPEAK WITH DEAD/)
+  const r2 = executeGameAction({ action: 'interact', state: r.state, actorId: a.id, interactableId: 'body', interactMode: 'speak_with_dead' } as any)
+  assert.ok(!r2.needsDmFollowUp, 'the dead speak only once')
+})

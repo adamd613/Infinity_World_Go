@@ -1250,6 +1250,8 @@ export interface Interactable {
   hidden?: boolean
   /** Heroes who already rolled Perception for this hidden thing (each gets one try). */
   perceivedBy?: string[]
+  /** A body the party already questioned with Speak with Dead (once per body). */
+  spokenWith?: boolean
   /** Cardinal facing rotation (0 = North/-Z, 90 = East/+X, 180 = South/+Z, 270 = West/-X). */
   rot?: 0 | 90 | 180 | 270
   /** Current state value (rune symbol, pitch tone, required key item name, etc.). */

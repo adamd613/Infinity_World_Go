@@ -1725,7 +1725,10 @@ func _interactable_hint(it: Dictionary, aiming: bool = false) -> String:
 				return "A spent trap"
 			return "[color=#f87171]Trap[/color] · Click to disarm (DC %d) · Or shoot it to set it off" % int(it.get("trapDC", 12))
 		"corpse":
-			return "Already searched" if spent else "Click to search the body"
+			var base := "Already searched" if spent else "Click to search the body"
+			if not bool(it.get("spokenWith", false)) and _party_can_speak_with_dead():
+				base += " · Right-click to Speak with Dead"
+			return base
 		"chest":
 			if st == "locked":
 				return "Locked · Click to pick the lock · Right-click to force it"
@@ -1942,10 +1945,22 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 			if typeof(itd) == TYPE_DICTIONARY and str(itd.get("id", "")) == it_id and str(itd.get("type", "")) == "chest" and str(itd.get("state", "")) == "locked":
 				quick_context_menu.add_icon_item(IconSet.texture("key", "utility", 0.75), "Pick the lock (Agility DC 13, needs lockpicks)", 7)
 				quick_context_menu.add_icon_item(IconSet.texture("hammer", "physical", 0.75), "Force it open (Might DC 15, loud)", 8)
+		for itd in GameBridge.game_state.get("scene", {}).get("interactables", []):
+			if typeof(itd) == TYPE_DICTIONARY and str(itd.get("id", "")) == it_id and str(itd.get("type", "")) == "corpse" and not bool(itd.get("spokenWith", false)) and _party_can_speak_with_dead():
+				quick_context_menu.add_icon_item(IconSet.texture("chat", "utility", 0.75), "Speak with Dead", 10)
 		quick_context_menu.add_icon_item(IconSet.texture("magnify", "guard", 0.75), "Inspect Closely (AI DM)", 5)
 	if quick_context_menu.item_count > 0:
 		quick_context_menu.position = Vector2i(screen_pos)
 		quick_context_menu.popup()
+
+
+## A living Warden, Arcanist or Warlock in the party can question the dead.
+func _party_can_speak_with_dead() -> bool:
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		var pm: Dictionary = GameBridge.game_state.get("entities", {}).get(pid, {})
+		if int(pm.get("hp", 0)) > 0 and str(pm.get("archetype", "")) in ["warden", "arcanist", "warlock"]:
+			return true
+	return false
 
 
 func _on_context_menu_selected(id: int) -> void:
@@ -1970,6 +1985,8 @@ func _on_context_menu_selected(id: int) -> void:
 			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "force"}, true)
 		9:
 			GameBridge.send_action("pickpocket", {"npcId": context_target_eid, "actorId": GameBridge.active_entity_id}, true)
+		10:
+			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "speak_with_dead"}, true)
 
 
 func _split_choices(text: String) -> Dictionary:
