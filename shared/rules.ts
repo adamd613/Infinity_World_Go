@@ -2116,6 +2116,23 @@ function snapCr(cr: number): number {
   return Math.min(30, Math.floor(cr))
 }
 
+export const DIFFICULTY_TUNING: Record<'explorer' | 'balanced' | 'tactician', { hp: number; hit: number; dmg: number; extraPotion: boolean }> = {
+  explorer: { hp: 0.85, hit: -1, dmg: 0, extraPotion: false },
+  balanced: { hp: 1.2, hit: 1, dmg: 1, extraPotion: false },
+  tactician: { hp: 1.45, hit: 2, dmg: 2, extraPotion: true },
+}
+
+/** Toughen (or soften) a freshly spawned foe for the game's difficulty. Safe to call twice. */
+export function applyDifficulty(e: Entity, mode: 'explorer' | 'balanced' | 'tactician' = 'balanced'): Entity {
+  if (e.difficultyMod || e.faction === 'party') return e
+  const t = DIFFICULTY_TUNING[mode] || DIFFICULTY_TUNING.balanced
+  e.maxHp = Math.max(1, Math.round(e.maxHp * t.hp))
+  e.hp = Math.max(1, Math.round(e.hp * t.hp))
+  e.difficultyMod = { hit: t.hit, dmg: t.dmg }
+  if (t.extraPotion && (e.potions || 0) > 0) e.potions = (e.potions || 0) + 1
+  return e
+}
+
 /** Foes who carry Healing Draughts into a fight: people, not beasts or undead. */
 export const POTION_CARRIERS = new Set<EnemyTemplateId>(['gnarlkin_raider', 'gnarlkin_archer', 'hollow_cultist', 'hobgoblin_warlord', 'githyanki_warrior', 'rune_knight', 'astral_reaver', 'mire_hag'])
 
@@ -2256,7 +2273,7 @@ export function weaponAttackEnchant(e: Entity, attr: Attribute, damageType?: str
 }
 
 export function attackBonus(e: Entity, attr: Attribute): number {
-  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0)
+  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0) + (e.difficultyMod?.hit ?? 0)
 }
 
 export function effectiveDefense(e: Entity, allies?: Entity[]): number {
@@ -2303,7 +2320,7 @@ export function initiativeBonus(e: Entity): number {
 }
 
 export function saveDC(caster: Entity, attr: Attribute): number {
-  return 8 + proficiency(caster.level || 1) + attrMod(caster.attributes[attr] ?? 10)
+  return 8 + proficiency(caster.level || 1) + attrMod(caster.attributes[attr] ?? 10) + (caster.difficultyMod?.hit ?? 0)
 }
 
 export function chebyshev(a: { x: number; z: number }, b: { x: number; z: number }): number {
@@ -2871,7 +2888,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const bloodRageBonus = hasBloodRage && o.melee ? 3 : 0
   const gwmBonus = (o.melee && attacker.feats?.includes('great_weapon_master') ? 3 : 0) + (o.melee === false && attacker.feats?.includes('sharpshooter') ? 2 : 0)
 
-  let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant)
+  let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant + (attacker.difficultyMod?.dmg ?? 0))
   let dice = [...dmg.dice]
   if (o.bonusDice) {
     const extra = rollDice(o.bonusDice, rng, crit)

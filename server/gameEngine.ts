@@ -2792,6 +2792,13 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         haggle: (() => { const h = haggleRate(state, npc); return h.rate === 0 ? '' : `${h.face}'s ${h.rate > 0 ? 'charm' : 'manner'}: prices ${Math.round(Math.abs(h.rate) * 100)}% ${h.rate > 0 ? 'better' : 'worse'}` })(),
       }
     }
+  } else if (action === 'set_difficulty') {
+    const mode = String((payload as any).mode || '').toLowerCase()
+    if (mode === 'explorer' || mode === 'balanced' || mode === 'tactician') {
+      state.difficulty = mode
+      const blurb = mode === 'explorer' ? 'foes are softer and miss more' : mode === 'tactician' ? 'foes are tougher, hit harder and carry more potions' : 'the standard challenge'
+      pushSystemLog(state, events, `⚖️ Difficulty set to ${mode[0].toUpperCase() + mode.slice(1)}: ${blurb}. It applies to foes met from now on.`)
+    }
   } else if (action === 'get_level_up_options') {
     const heroId = payload.actorId || state.leaderId
     const hero = (heroId && state.entities[heroId]) || currentActor(state, payload.actorId)

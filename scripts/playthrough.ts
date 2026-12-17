@@ -17,7 +17,7 @@ const THEMES = ['crypt', 'forest', 'cavern', 'ruins', 'village', 'swamp', 'templ
 
 type Problem = { campaign: number; area: number; step: number; what: string }
 const problems: Problem[] = []
-const stats = { fedNights: 0, hungryNights: 0, heals: 0, potions: 0, byDiff: {} as Record<string, [number, number]>, steps: 0, fights: 0, victories: 0, wipes: 0, areas: 0, camps: 0, levelUps: 0, loots: 0, stuck: 0, errors: 0, msgs: new Map<string, number>() }
+const stats = { lowestHpPct: [] as number[], downs: 0, fedNights: 0, hungryNights: 0, heals: 0, potions: 0, byDiff: {} as Record<string, [number, number]>, steps: 0, fights: 0, victories: 0, wipes: 0, areas: 0, camps: 0, levelUps: 0, loots: 0, stuck: 0, errors: 0, msgs: new Map<string, number>() }
 
 let lastAct = ''
 function act(state: any, payload: any): any {
@@ -95,10 +95,15 @@ function walkTo(s: any, hero: any, x: number, z: number) {
 
 function fight(s: any, ctx: Omit<Problem, 'what'>): any {
   stats.fights++
+  let lowest = 1
+  const downed = new Set<string>()
   let guard = 0
   let lastSig = ''
   let same = 0
   while (s.combat?.active && guard++ < 400 && s.combat.round < 60) {
+    const hpNow = party(s).reduce((a: number, p: any) => a + Math.max(0, p.hp), 0) / Math.max(1, party(s).reduce((a: number, p: any) => a + p.maxHp, 0))
+    lowest = Math.min(lowest, hpNow)
+    for (const p of party(s)) if (p.hp <= 0) downed.add(p.id)
     const order = s.combat.order
     const curId = order[s.combat.turnIndex] || order[0]
     const cur = s.entities[curId]
@@ -168,6 +173,8 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
     stats.stuck++
     problems.push({ ...ctx, what: `combat did not end: hero ${hero0 ? 'h' + (s.scene.heights?.[hero0.z * g0.w + hero0.x] ?? 0) : ''} round ${s.combat.round}; foes ${hs.join(', ')}; party ${ps.join(', ')}; log ${msgs.join(' | ')}` })
   }
+  stats.lowestHpPct.push(Math.round(lowest * 100))
+  stats.downs += downed.size
   if (!s.combat?.active) {
     const won = party(s).some((p: any) => p.hp > 0)
     if (won) stats.victories++
@@ -220,7 +227,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
       }
       if (!party(s).some((p: any) => p.hp > 0)) {
         stats.wipes++
-        if (!s.defeated) problems.push({ ...ctx, what: 'party all down but no defeat state' })
+        if (!s.defeated) { problems.push({ ...ctx, what: 'party all down but no defeat state' }); if (process.env.DUMP_WIPE) writeFileSync(process.env.DUMP_WIPE, JSON.stringify(s)) }
         if (s.combat?.active) problems.push({ ...ctx, what: 'party all down but combat still running' })
         s = act(s, { action: 'recover_from_defeat' }).state
         if (!s.scene?.isCamp || s.defeated || !party(s).every((p: any) => p.hp >= 1)) problems.push({ ...ctx, what: `wake at camp failed: camp=${s.scene?.isCamp} defeated=${s.defeated}` })
@@ -322,7 +329,9 @@ for (const p of problems) {
   const k = /^(could not|combat did not|exception)/.test(p.what) || / share a cell /.test(p.what) ? p.what : p.what.replace(/\d+/g, '#').slice(0, 140)
   grouped.set(k, (grouped.get(k) || 0) + 1)
 }
-console.log(JSON.stringify({ ...stats, msgs: undefined }, null, 0))
+const lows = [...stats.lowestHpPct].sort((a, b) => a - b)
+console.log(`CLOSENESS median lowest party HP ${lows[Math.floor(lows.length / 2)] ?? '-'}%, fights under 25%: ${lows.filter((v) => v < 25).length}/${lows.length}, heroes downed: ${stats.downs}`)
+console.log(JSON.stringify({ ...stats, msgs: undefined, lowestHpPct: undefined }, null, 0))
 console.log(`PROBLEMS ${problems.length}`)
 for (const [k, n] of [...grouped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log(`${String(n).padStart(4)}  ${k}`)
 console.log('TOP SYSTEM MESSAGES')

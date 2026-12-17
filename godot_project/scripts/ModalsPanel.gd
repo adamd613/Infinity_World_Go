@@ -1374,6 +1374,17 @@ func _render_settings_dm() -> void:
 	status_c.add_child(st_lbl)
 	content_box.add_child(status_c)
 
+	var dv := _settings_card("Difficulty", "How hard the fights are, as in BG3. Applies to foes you meet from now on.")
+	var diff_picker := OptionButton.new()
+	var modes := ["explorer", "balanced", "tactician"]
+	for m: String in ["Explorer: gentler foes", "Balanced: the standard challenge", "Tactician: tougher, deadlier foes"]:
+		diff_picker.add_item(m)
+	diff_picker.select(maxi(0, modes.find(str(GameBridge.game_state.get("difficulty", "balanced")))))
+	diff_picker.item_selected.connect(func(i: int) -> void:
+		GameBridge.send_action("set_difficulty", {"mode": modes[i]}, false)
+	)
+	_settings_row(dv, "Challenge", "Explorer, Balanced or Tactician.", diff_picker)
+
 	var gv := _settings_card("Dungeon Master", "Select your narrator and enter their API key. API usage is billed separately from chat subscriptions. Leave Remember off to keep keys in memory for this session. Turning it off and saving removes stored keys.")
 	var provider_picker := OptionButton.new()
 	var names := ["Google Gemini", "OpenAI (ChatGPT)", "Anthropic Claude"]

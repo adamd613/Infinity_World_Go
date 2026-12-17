@@ -343,6 +343,8 @@ export interface Entity {
   regenBlocked?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
+  /** Added to a foe's attack rolls, save DCs and weapon damage by the game's difficulty. */
+  difficultyMod?: { hit: number; dmg: number }
   /** A boss has already roared into its second wind. */
   bloodied?: boolean
   /** Caught a hero stealing: merchants won't trade any more. */
@@ -1649,7 +1651,11 @@ export interface CompanionApproval {
   recentReason?: string
 }
 
+export type DifficultyMode = 'explorer' | 'balanced' | 'tactician'
+
 export interface GameState {
+  /** Like BG3: Explorer is gentler, Tactician is brutal. Missing means Balanced. */
+  difficulty?: DifficultyMode
   version: number
   campaignTitle: string
   premise: string

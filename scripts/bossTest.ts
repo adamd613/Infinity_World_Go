@@ -152,3 +152,23 @@ test('Arcane Recovery restores one spent long-rest spell on a short rest, once p
   performShortRest(s)
   assert.equal(m.abilityUses.frost_nova, 0)
 })
+
+test('difficulty modes scale foes; Balanced is the default and applies once', async () => {
+  const { applyDifficulty, createEnemy, attackBonus } = await import('../shared/rules.js')
+  const base = createEnemy('gnarlkin_raider' as any, 'a', undefined, 0, 0, 1)
+  const bal = applyDifficulty(createEnemy('gnarlkin_raider' as any, 'b', undefined, 0, 0, 1))
+  const exp = applyDifficulty(createEnemy('gnarlkin_raider' as any, 'c', undefined, 0, 0, 1), 'explorer')
+  const tac = applyDifficulty(createEnemy('gnarlkin_raider' as any, 'd', undefined, 0, 0, 1), 'tactician')
+  assert.ok(exp.maxHp < base.maxHp && base.maxHp < bal.maxHp && bal.maxHp < tac.maxHp)
+  assert.equal(attackBonus(bal, 'might'), attackBonus(base, 'might') + 1)
+  const hp = bal.maxHp
+  applyDifficulty(bal, 'tactician')
+  assert.equal(bal.maxHp, hp)
+})
+
+test('set_difficulty switches the mode', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const out = executeGameAction({ action: 'set_difficulty', state: createStarterGameState(), mode: 'tactician' } as any)
+  assert.equal(out.state.difficulty, 'tactician')
+})

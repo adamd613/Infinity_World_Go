@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { adjustForAffinity, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { adjustForAffinity, applyDifficulty, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -785,7 +785,7 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   }
   syncGoldItem(state)
   const partyLevel = Math.max(1, ...members.map((m) => m.level || 1))
-  for (const e of activeScene.enemies) state.entities[e.id] = createEnemy(e.template, e.id, e.name, e.x, e.z, partyLevel)
+  for (const e of activeScene.enemies) state.entities[e.id] = applyDifficulty(createEnemy(e.template, e.id, e.name, e.x, e.z, partyLevel), state.difficulty)
   const companyIds = new Set([...state.partyIds, ...(state.campPartyIds || [])])
   const companyNames = new Set(
     getAllRosterMembers(state).map((m) => m.name.toLowerCase().trim())
@@ -1329,7 +1329,7 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
       const p = nearestFree(g, spawnOrigin.x, spawnOrigin.z) ?? { x: 1, z: 1 }
       const partyEntities = (state.partyIds || []).map((pid: string) => state.entities[pid]).filter((e): e is Entity => Boolean(e))
       const partyLevel = partyEntities.length > 0 ? Math.max(...partyEntities.map((e: Entity) => e.level || 1)) : 1
-      const created = createEnemy(fx.template, id, fx.name, p.x, p.z, partyLevel)
+      const created = applyDifficulty(createEnemy(fx.template, id, fx.name, p.x, p.z, partyLevel), state.difficulty)
       state.entities[id] = created
       if (!state.scene.enemies.some((e) => e.id === id)) {
         state.scene.enemies.push({
