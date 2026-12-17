@@ -463,6 +463,7 @@ test('Rampage: a gnoll that drops a hero lunges at another beside it', async () 
     const s: any = createStarterGameState()
     const [a, b] = s.partyIds.map((id: string) => s.entities[id])
     a.hp = 1; b.hp = b.maxHp = 300
+    a.defense = 10; b.defense = 18 // the gnoll goes for the wounded, lightly armored hero first
     b.x = a.x; b.z = a.z + 1
     const g = createEnemy('gnoll_hunter' as any, 'g', undefined, a.x + 1, a.z, 1)
     g.disposition = 'hostile'

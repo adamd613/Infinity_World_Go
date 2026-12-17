@@ -5413,6 +5413,13 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
     let s = chebyshev(enemy, h) * 2 + (h.hp / Math.max(1, h.maxHp)) * 4
     if (h.id === focusId) s -= 2.5
     if (expectedValue(enemy, abilities[0], h) >= h.hp) s -= 3
+    // Thinking foes read the fight: break the caster holding a spell, and pick on the lightly armored.
+    if ((enemy.attributes?.intellect ?? 10) >= 8) {
+      if (hasCondition(h, 'concentrating')) s -= 2
+      s += ((h.defense ?? 12) - 13) * 0.3
+    }
+    // Anyone lying prone is easy meat for a melee brute.
+    if (hasCondition(h, 'prone') && role !== 'ranged') s -= 1.5
     return s
   }
   const sortedTargets = [...livingParty].sort((a, b) => targetScore(a) - targetScore(b))
