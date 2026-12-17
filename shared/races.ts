@@ -39,7 +39,7 @@ export const RACES: Record<RaceId, Race> = {
     hpBonus: 0,
     defenseBonus: 0,
     passiveTrait: 'Fey Ancestry & Fleet of Foot',
-    passiveDescription: '+1 Movement Speed (+5 ft), advantage on saves against charm effects, and darkvision.',
+    passiveDescription: '+1 Movement Speed (+5 ft) and darkvision.',
     lore: 'With centuries to perfect their craft, elves view combat as an intricate dance of lethality, weaving precision arrows and twilight spells.',
     suggestedClasses: ['shadowblade', 'ranger', 'arcanist', 'monk'],
     physical: {
@@ -125,7 +125,7 @@ export const RACES: Record<RaceId, Race> = {
     hpBonus: 0,
     defenseBonus: 0,
     passiveTrait: 'Hellfire Blood',
-    passiveDescription: 'Resistance to Fire damage and bonus damage on fiery or retributive attacks.',
+    passiveDescription: 'Resistance to Fire damage; can answer a hit with a Hellish Rebuke (reaction).',
     lore: 'Carrying the legacy of an ancient devilish pact, tieflings walk the mortal realm with defiant pride, intimidating enemies with their sinister gaze.',
     suggestedClasses: ['warlock', 'arcanist', 'bard', 'shadowblade'],
     physical: {
@@ -184,7 +184,7 @@ export const RACES: Record<RaceId, Race> = {
     hpBonus: 3,
     defenseBonus: 0,
     passiveTrait: 'Relentless Endurance',
-    passiveDescription: 'Once per combat, when reduced to 0 HP, drop to 1 HP instead; weapon critical hits deal bonus damage.',
+    passiveDescription: 'Once per long rest, when reduced to 0 HP, drop to 1 HP instead; melee critical hits roll an extra weapon die.',
     lore: 'Born with a tempest of emotion coursing through their veins, half-orcs fight with an intensity that terrifies even seasoned gladiators.',
     suggestedClasses: ['vanguard', 'monk', 'ranger'],
     physical: {

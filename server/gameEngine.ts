@@ -935,7 +935,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       const dc = saveDC(enemy, 'presence')
       const scared: string[] = []
       for (const p of near) {
-        const save = rollSavingThrow(p, 'awareness', dc, `Resist ${enemy.name}'s Frightful Presence`, 'none', Math.random, Object.values(state.entities))
+        const save = rollSavingThrow(p, 'awareness', dc, `Resist ${enemy.name}'s Frightful Presence${p.race === 'halfling' ? ' [Brave]' : ''}`, p.race === 'halfling' ? 'advantage' : 'none', Math.random, Object.values(state.entities))
         events.rolls.push(save)
         if (!save.success) {
           applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'frightened', name: 'Frightened', turns: 2, sourceId: enemy.id } })

@@ -349,6 +349,8 @@ export interface Entity {
   regenBlocked?: boolean
   /** Stench sources this hero has saved against and no longer notices. */
   stenchImmune?: string[]
+  /** Relentless Endurance (Half-Orc) spent since the last Long Rest. */
+  relentlessUsed?: boolean
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
   regenSpent?: number
   /** Displacer beast: hit since its last turn, so its illusion no longer misleads. */

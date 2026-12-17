@@ -375,3 +375,32 @@ test('Character sheet: every class feature a hero carries has a description', as
   const { RACES } = await import('../shared/races.js')
   for (const r of Object.values(RACES) as any[]) assert.ok(notes[r.passiveTrait], r.passiveTrait)
 })
+
+test('Race gifts: dwarf poison resistance, tiefling fire resistance, halfling luck, half-orc endurance, gnome cunning', async () => {
+  const { adjustForAffinity, rollCheck, ABILITIES, resolveSaveAbility } = await import('../shared/rules.js')
+  const { applyEffect } = await import('../shared/state.js')
+  const mk = (race: string, extra: any = {}): any => ({ id: race, name: race, faction: 'party', race, archetype: 'vanguard', level: 3, hp: 30, maxHp: 30, x: 0, z: 0, conditions: [], attributes: {}, ...extra })
+  assert.equal(adjustForAffinity(mk('dwarf'), 10, 'poison').amount, 5)
+  assert.equal(adjustForAffinity(mk('tiefling'), 10, 'fire').amount, 5)
+  assert.equal(adjustForAffinity(mk('human'), 10, 'fire').amount, 10)
+  // Halfling Luck: a 1 is rerolled (the stub gives 1, then 20).
+  let calls = 0
+  const oneThenTwenty = () => (calls++ === 0 ? 0 : 0.99)
+  assert.equal(rollCheck(mk('halfling'), 'agility', 10, 'Tumble', 'none', oneThenTwenty).dice.length >= 1, true)
+  calls = 0
+  assert.ok(rollCheck(mk('halfling'), 'agility', 10, 'Tumble', 'none', oneThenTwenty).success)
+  calls = 0
+  assert.ok(!rollCheck(mk('human'), 'agility', 10, 'Tumble', 'none', oneThenTwenty).success)
+  // Relentless Endurance: once per long rest.
+  const s: any = createStarterGameState()
+  const h = s.entities[s.partyIds[0]]
+  h.race = 'orc'; h.hp = 10; h.maxHp = 30; h.relentlessUsed = undefined
+  applyEffect(s, { type: 'damage', targetId: h.id, amount: 15 } as any)
+  assert.equal(h.hp, 1)
+  applyEffect(s, { type: 'damage', targetId: h.id, amount: 5 } as any)
+  assert.equal(h.hp, 0)
+  // Gnomish Cunning: advantage on a mental save against a spell.
+  const mage: any = { id: 'm', name: 'Mage', faction: 'enemy', level: 5, hp: 40, maxHp: 40, x: 0, z: 1, conditions: [], attributes: { presence: 16 } }
+  const r = resolveSaveAbility(mage, mk('gnome'), ABILITIES.hypnotic_pattern, () => 0.5, { others: [] })
+  assert.ok(/Gnomish Cunning/.test(r.rolls[0].label))
+})

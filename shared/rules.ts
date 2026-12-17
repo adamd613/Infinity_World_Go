@@ -2769,7 +2769,8 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   if (hasDisplacement(target)) coverTag += ' [Displacement - Disadv]'
   if (hasPackTactics(attacker, target, o.others)) coverTag += ' [Pack Tactics]'
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
-  const d20 = rollD20(adv, rng)
+  let d20 = rollD20(adv, rng)
+  if (d20.kept === 1 && isHalfling(attacker)) d20 = rollD20(adv, rng) // Halfling Luck
   const sharpshooter = o.melee === false && Boolean(attacker.feats?.includes('sharpshooter'))
   const highGroundBonus = o.highGround ? 2 : o.lowGround && !sharpshooter ? -2 : 0
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
@@ -2970,7 +2971,8 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     if (dmg2.total > dmg.total) dmg = dmg2
   }
   // Brutal Critical (Vanguard, level 9): a melee critical rolls one more weapon die.
-  if (crit && o.melee && attacker.faction === 'party' && attacker.archetype === 'vanguard' && (attacker.level || 1) >= 9) {
+  // Savage Attacks (Half-Orc, Relentless Endurance): melee crits roll one more weapon die too.
+  if (crit && o.melee && attacker.faction === 'party' && (attacker.race === 'orc' || (attacker.archetype === 'vanguard' && (attacker.level || 1) >= 9))) {
     const die = String(o.dice).match(/d(\d+)/)
     if (die) {
       const extra = rollDice(`1d${die[1]}`, rng)
@@ -3142,7 +3144,7 @@ export interface CheckResult {
 export function rollCheck(actor: Entity, attribute: Attribute, dc: number, label: string, advantage: Advantage = 'none', rng: Rng = Math.random): RollRecord {
   let d20 = rollD20(advantage, rng)
   const hasLucky = Boolean(actor.feats?.includes('lucky'))
-  if (hasLucky && d20.kept === 1) {
+  if ((hasLucky || isHalfling(actor)) && d20.kept === 1) {
     d20 = rollD20(advantage, rng)
   }
   // Expertise (5e rogue and bard): Shadowblades double their proficiency on Agility checks (stealth,
@@ -3233,7 +3235,7 @@ export function rollSavingThrow(
 ): RollRecord {
   let d20 = rollD20(advantage, rng)
   const hasLucky = Boolean(actor.feats?.includes('lucky'))
-  if (hasLucky && d20.kept === 1) {
+  if ((hasLucky || isHalfling(actor)) && d20.kept === 1) {
     d20 = rollD20(advantage, rng)
   }
   const modifier = getSavingThrowModifier(actor, attribute, allies)
@@ -3483,7 +3485,12 @@ export function resolveSaveAbility(
   const magicRes = isSpell && hasMagicResistance(target)
   // Danger Sense (Vanguard, level 2): advantage on Agility saves against what it can see coming.
   const dangerSense = saveAttr === 'agility' && target.faction === 'party' && target.archetype === 'vanguard' && (target.level || 1) >= 2 && !hasCondition(target, 'blinded')
-  let d20 = rollD20(magicRes || dangerSense ? 'advantage' : 'none', rng)
+  // Gnomish Cunning: advantage on Intellect, Awareness and Presence saves against magic.
+  const gnomish = isSpell && target.faction === 'party' && target.race === 'gnome' && ['intellect', 'awareness', 'presence'].includes(saveAttr)
+  // Dwarven Resilience: advantage on saves against poison.
+  const dwarven = target.faction === 'party' && target.race === 'dwarf' && (ability.damageType === 'poison' || ability.applies?.id === 'poisoned')
+  let d20 = rollD20(magicRes || dangerSense || gnomish || dwarven ? 'advantage' : 'none', rng)
+  if (d20.kept === 1 && isHalfling(target)) d20 = rollD20(magicRes || dangerSense || gnomish || dwarven ? 'advantage' : 'none', rng) // Halfling Luck
   const hasLucky = Boolean(target.feats?.includes('lucky'))
   if (hasLucky && d20.kept === 1) {
     d20 = rollD20('none', rng)
@@ -3512,7 +3519,7 @@ export function resolveSaveAbility(
   }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${dangerSense ? ' [Danger Sense]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${dangerSense ? ' [Danger Sense]' : ''}${gnomish ? ' [Gnomish Cunning]' : ''}${dwarven ? ' [Dwarven Resilience]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,
@@ -3795,6 +3802,11 @@ export const POUNCE: ReadonlySet<string> = new Set(['shadow_direwolf', 'owlbear'
 /** Reeking creatures whose stench sickens heroes beside them (5e Ghast Stench). */
 export const STENCH: ReadonlySet<string> = new Set(['bog_wretch', 'ash_ghoul', 'cavern_troll'])
 
+/** Halfling Luck: a natural 1 on an attack, check or save is rerolled. */
+export function isHalfling(e: Entity): boolean {
+  return e.faction === 'party' && e.race === 'halfling'
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 
@@ -3885,7 +3897,10 @@ export const DAMAGE_AFFINITIES: Partial<Record<EnemyTemplateId, DamageAffinity>>
 }
 
 export function damageAffinity(target: Entity): DamageAffinity {
-  const base = (target.template && DAMAGE_AFFINITIES[target.template]) || {}
+  let base: DamageAffinity = (target.template && DAMAGE_AFFINITIES[target.template]) || {}
+  // Race gifts: Dwarven Resilience shrugs off poison, Hellfire Blood off fire.
+  if (target.faction === 'party' && target.race === 'dwarf') base = { ...base, resist: [...(base.resist || []), 'poison'] }
+  if (target.faction === 'party' && target.race === 'tiefling') base = { ...base, resist: [...(base.resist || []), 'fire'] }
   if (target.elixir?.id === 'fire_resistance') return { ...base, resist: [...(base.resist || []), 'fire'] }
   return base
 }

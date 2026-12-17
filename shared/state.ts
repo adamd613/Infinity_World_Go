@@ -1254,6 +1254,13 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         lines.push(`${t.name}'s shimmering illusion falters: it can be seen plainly until its next turn.`)
       }
       t.hp = Math.max(0, t.hp - remainingDmg)
+      // Relentless Endurance (Half-Orc): once per long rest, a blow that would drop them leaves them at 1 HP,
+      // unless it was enough to kill outright.
+      if (wasUp && t.hp === 0 && t.faction === 'party' && t.race === 'orc' && !t.relentlessUsed && remainingDmg < t.maxHp * 2) {
+        t.hp = 1
+        t.relentlessUsed = true
+        lines.push(`💢 **Relentless Endurance!** ${t.name} refuses to fall and stays standing at 1 HP.`)
+      }
       // Undead Fortitude: shambling dead may refuse to fall (Resilience save, DC 5 + the damage) unless it was radiant.
       if (wasUp && t.hp === 0 && t.faction !== 'party' && fx.damageType !== 'radiant' && hasUndeadFortitude(t)) {
         const dc = 5 + remainingDmg
@@ -3217,6 +3224,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
     m.arcaneRecoveryUsed = false
     m.layOnHandsSpent = undefined
     m.indomitableUsed = undefined
+    m.relentlessUsed = undefined
     endElixir(m)
     if (m.exhaustion) setExhaustion(m, m.exhaustion - 1)
     rechargedAbilities[m.id] = (m.abilities || [])
