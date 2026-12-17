@@ -1048,7 +1048,11 @@ func _spawn_interactable(it: Dictionary) -> void:
 	halo.visible = false
 	holder.add_child(halo)
 
-	interactables_by_id[it_id] = {"holder": holder, "label": lbl, "ring": halo, "data": it}
+	# Names show on hover or while Alt is held (BG3-style), not as small text all over the map.
+	# Found traps keep theirs: they are a warning.
+	var always := kind in ["bear_trap", "tripwire", "arcane_mine"] and str(it.get("state", "")) != "used"
+	lbl.visible = always
+	interactables_by_id[it_id] = {"holder": holder, "label": lbl, "ring": halo, "data": it, "base_col": lbl.modulate, "always": always}
 	static_scene_container.add_child(holder)
 
 	if kind in ["brazier", "campfire", "portal", "crystal_beacon"]:
@@ -1380,7 +1384,8 @@ func set_reveal_all(on: bool) -> void:
 			l.outline_size = 10 if on else 0
 			l.outline_modulate = Color(0, 0, 0, 0.85)
 			l.scale = Vector3.ONE * (1.35 if on else (1.12 if hovered else 1.0))
-			l.modulate = Color(0.98, 0.86, 0.45) if (on or hovered) else Color(0.55, 0.88, 0.98)
+			l.modulate = Color(0.98, 0.86, 0.45) if (on or hovered) else entry.get("base_col", Color(0.55, 0.88, 0.98))
+			l.visible = on or hovered or bool(entry.get("always", false))
 	for l in exit_labels:
 		if is_instance_valid(l):
 			l.scale = Vector3.ONE * (1.3 if on else 1.0)
@@ -1396,8 +1401,9 @@ func set_hovered_interactable(it_id: String) -> void:
 			(pring as MeshInstance3D).visible = false
 		var plbl: Variant = prev.get("label")
 		if is_instance_valid(plbl):
-			(plbl as Label3D).modulate = Color(0.55, 0.88, 0.98)
+			(plbl as Label3D).modulate = prev.get("base_col", Color(0.55, 0.88, 0.98))
 			(plbl as Label3D).scale = Vector3.ONE
+			(plbl as Label3D).visible = reveal_all or bool(prev.get("always", false))
 	hovered_interactable_id = it_id
 	if not it_id.is_empty() and interactables_by_id.has(it_id):
 		var cur: Dictionary = interactables_by_id[it_id]
@@ -1408,6 +1414,7 @@ func set_hovered_interactable(it_id: String) -> void:
 		if is_instance_valid(clbl):
 			(clbl as Label3D).modulate = Color(0.98, 0.86, 0.45)
 			(clbl as Label3D).scale = Vector3.ONE * 1.12
+			(clbl as Label3D).visible = true
 	if reveal_all:
 		set_reveal_all(true)
 
