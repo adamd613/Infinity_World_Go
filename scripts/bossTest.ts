@@ -1052,3 +1052,17 @@ test('World clock moves with travel and rests', async () => {
   assert.equal(s.day, d0 + 2); assert.equal(s.hour, 8)
   assert.equal(timeOfDay(23), 'night'); assert.equal(timeOfDay(18), 'dusk'); assert.equal(timeOfDay(8), 'morning')
 })
+
+// Night outdoors is dim (shorter sight for sentries); dungeons stay dark whatever the hour.
+test('Outdoor light follows the clock', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { annotateLight, baseLight, DIM, BRIGHT, DARK } = await import('../shared/light.js')
+  const s: any = createStarterGameState({ character: { name: 'A', archetype: 'vanguard', race: 'human' } as any })
+  s.scene.theme = 'forest'; s.scene.isCamp = false; s.scene.ambient = undefined
+  s.hour = 23; annotateLight(s)
+  assert.equal(baseLight(s.scene), DIM)
+  s.hour = 12; annotateLight(s)
+  assert.equal(baseLight(s.scene), BRIGHT)
+  s.scene.theme = 'crypt'; s.hour = 12; annotateLight(s)
+  assert.equal(baseLight(s.scene), DARK)
+})

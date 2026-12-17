@@ -39,6 +39,17 @@ const LIT_SURFACES: Record<string, [number, number]> = { fire: [1, 2], lava: [1,
 /** The torch the party carries in the dark (matches the light drawn on the board). */
 export const TORCH_RADII: [number, number] = [3, 5]
 
+/** Open-air areas follow the world clock: dim from evening to before dawn (so sneaking is easier). */
+export function syncDaylight(state: GameState): void {
+  const sc = state.scene
+  if (!sc || sc.isCamp || state.hour === undefined) return
+  if (sc.ambient?.timeOfDay === 'underground' || DARK_THEME_RE.test(String(sc.theme || ''))) return
+  const h = state.hour
+  const tod: 'day' | 'dusk' | 'night' = h >= 19 || h < 5 ? 'night' : (h >= 17 || h < 7) ? 'dusk' : 'day'
+  if (sc.ambient) sc.ambient.timeOfDay = tod
+  else (sc as any).ambient = { timeOfDay: tod }
+}
+
 /** The light a scene has before any lamps: dark underground, dim at night, otherwise bright. */
 export function baseLight(scene: SceneBlueprint): Light {
   if (scene.isCamp) return BRIGHT
@@ -141,6 +152,7 @@ export function sceneLightAt(scene: SceneBlueprint | null | undefined, x: number
  */
 export function annotateLight(state: GameState): void {
   if (!state.scene) return
+  syncDaylight(state)
   const dark = baseLight(state.scene) !== BRIGHT
   const map = dark ? computeLightMap(state, false) : null
   state.scene.lightMap = map ? Array.from(map).join('') : undefined
