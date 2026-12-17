@@ -64,6 +64,8 @@ const SFX_NAMES := [
 
 
 func _ready() -> void:
+	if _silent_test():
+		AudioServer.set_bus_volume_db(0, -80.0)
 	for bus_name: String in BUSES:
 		if AudioServer.get_bus_index(bus_name) < 0:
 			AudioServer.add_bus()
@@ -159,10 +161,16 @@ func set_volumes(m_vol: float, s_vol: float, v_vol: float) -> void:
 			p.volume_db = -60.0 if sfx_volume <= 0.01 else linear_to_db(sfx_volume * 0.65)
 
 
+## Automated test runs are inaudible: they play in the background while people work (IW_AUTOTEST_SOUND=1 to hear
+## them). The volume goes to -80 dB rather than muting, so audio keeps flowing and macOS doesn't nap the window.
+func _silent_test() -> bool:
+	return "--iw-autotest" in OS.get_cmdline_user_args() and OS.get_environment("IW_AUTOTEST_SOUND") != "1"
+
+
 ## Settings > Audio and Voice: master, effects, music choice, ducking, narrator pitch and rate.
 func apply_prefs(p: Node) -> void:
 	AudioServer.set_bus_mute(0, not bool(p.get_v("master_enabled")))
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, float(p.get_v("master_volume")))))
+	AudioServer.set_bus_volume_db(0, -80.0 if _silent_test() else linear_to_db(maxf(0.001, float(p.get_v("master_volume")))))
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), not bool(p.get_v("sfx_enabled")))
 	narrator_ducking = bool(p.get_v("narrator_ducking"))
 	dynamic_combat = bool(p.get_v("music_dynamic_combat"))

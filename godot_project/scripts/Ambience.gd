@@ -1,6 +1,6 @@
 extends Node
-## Procedural ambience under the music: a looping bed per kind of place (dungeon drone, wind,
-## forest air, surf, campfire, the void's hum, a town's murmur) and small detail sounds on top
+## Procedural ambience under the music: a looping bed per kind of place (dungeon draft, wind,
+## forest air, surf, campfire, the void's shimmer, a town's murmur) and small detail sounds on top
 ## (drips, creaks, birdsong, crickets, crackles, gusts, bells). Everything is synthesized here,
 ## so there are no audio files to ship. Plays on the Ambience bus.
 
@@ -187,7 +187,8 @@ func _build_bed(bed: String) -> void:
 		var v := 0.0
 		match bed:
 			"dungeon":
-				v = brown * 3.2 + lp1 * 0.6 + sin(TAU * 55.0 * t) * 0.025 * (0.6 + 0.4 * sin(TAU * 0.125 * t))
+				# A cold draft through stone. No pitched tone: a steady 55 Hz sine read as an electrical hum.
+				v = (lp2 - lp1) * 0.45 * (0.75 + 0.25 * sin(TAU * 0.125 * t)) + brown * 1.3
 			"wind":
 				var swell := 0.55 + 0.45 * sin(TAU * 0.125 * t + sin(TAU * 0.25 * t))
 				v = (lp2 - lp1) * 1.6 * swell + brown * 1.2
@@ -199,7 +200,7 @@ func _build_bed(bed: String) -> void:
 			"fire":
 				v = brown * 2.6 + (lp2 - lp1) * 0.35 * (0.8 + 0.2 * sin(TAU * 0.5 * t))
 			"void":
-				v = sin(TAU * 41.2 * t) * 0.08 + sin(TAU * 61.7 * t + sin(TAU * 0.125 * t)) * 0.05 + brown * 1.8
+				v = (lp3 - lp2) * 0.35 * (0.5 + 0.5 * sin(TAU * 0.125 * t + sin(TAU * 0.25 * t))) + brown * 1.2
 			"town":
 				v = (lp2 - lp1) * 0.7 * (0.6 + 0.4 * sin(TAU * 0.375 * t) * sin(TAU * 0.25 * t)) + brown * 1.6
 		raw[i] = v
