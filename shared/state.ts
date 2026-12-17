@@ -2697,6 +2697,13 @@ export interface UseItemResult {
 
 /** Consume an item from party inventory (e.g. Healing Draught, Rations). */
 /** A hero getting back up never shares a square: if someone stands there, they rise on the nearest free one. */
+/** An elixir wears off (a long rest, or drinking another): Might goes back to what it was. */
+export function endElixir(e: Entity): void {
+  if (!e.elixir) return
+  if (e.elixir.id === 'giant_strength' && e.elixir.mightBoost) e.attributes.might = (e.attributes.might ?? 10) - e.elixir.mightBoost
+  e.elixir = undefined
+}
+
 export function standClear(state: GameState, t: Entity): void {
   if (!state.scene) return
   const crowded = Object.values(state.entities).some((e) => e && e.id !== t.id && e.hp > 0 && e.x === t.x && e.z === t.z)
@@ -2713,6 +2720,7 @@ export type ItemUse =
   | { kind: 'shield' | 'misty_step'; cost: 'action' | 'bonus' }
   | { kind: 'throw'; cost: 'action' }
   | { kind: 'revivify'; cost: 'action' }
+  | { kind: 'elixir'; id: 'giant_strength' | 'fire_resistance' | 'vigilance'; cost: 'bonus' }
   | { kind: 'none'; cost: 'none'; why?: string }
 
 /** What using an item from the pack does, and what it costs in combat (potions are a bonus action, as in BG3). */
@@ -2724,6 +2732,9 @@ export function itemUse(item: Item): ItemUse {
   if (/antitoxin|antidote/.test(n)) return { kind: 'cure_poison', cost: 'bonus' }
   if (/scroll of shield/.test(n)) return { kind: 'shield', cost: 'action' }
   if (/scroll of misty step/.test(n)) return { kind: 'misty_step', cost: 'bonus' }
+  if (/elixir/.test(n) && /giant strength/.test(n)) return { kind: 'elixir', id: 'giant_strength', cost: 'bonus' }
+  if (/elixir/.test(n) && /fire resist/.test(n)) return { kind: 'elixir', id: 'fire_resistance', cost: 'bonus' }
+  if (/elixir/.test(n) && /vigilance/.test(n)) return { kind: 'elixir', id: 'vigilance', cost: 'bonus' }
   if (/supreme|superior/.test(n) && /heal|draught|potion/.test(n)) return { kind: 'heal', dice: 8, plus: 8, cost: 'bonus' }
   if (/greater/.test(n) && /heal|draught|potion/.test(n)) return { kind: 'heal', dice: 4, plus: 4, cost: 'bonus' }
   if (/heal|draught|potion|elixir|tonic|salve/.test(n) || item.kind === 'potion') return { kind: 'heal', dice: 2, plus: 2, cost: 'bonus' }
@@ -2860,6 +2871,18 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
       mover.x = spot.x
       mover.z = spot.z
       logText = `📜 **${mover.name}** reads **${item.name}** and vanishes in silver mist, reappearing out of reach at (${spot.x}, ${spot.z}).`
+      break
+    }
+    case 'elixir': {
+      endElixir(target)
+      target.elixir = { id: use.id, name: item.name }
+      if (use.id === 'giant_strength') {
+        // Stored as the boost, so gear swapped while it lasts still adds and subtracts cleanly.
+        target.elixir.mightBoost = Math.max(0, 21 - (target.attributes.might ?? 10))
+        target.attributes.might = (target.attributes.might ?? 10) + target.elixir.mightBoost
+      }
+      const what = use.id === 'giant_strength' ? 'Might 21' : use.id === 'fire_resistance' ? 'resistance to fire' : '+5 initiative and no surprises'
+      logText = `⚗️ **${target.name}** drinks **${item.name}**: ${what} until the next long rest.`
       break
     }
     case 'throw':
@@ -3129,6 +3152,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
       healed[m.id] = m.hp - oldHp
       m.deathSaves = undefined
       m.conditions = m.conditions.filter((c) => c.id === 'warded' || c.id === 'blessed' || c.turns < 0)
+      endElixir(m)
       if (!m.abilityUses) m.abilityUses = {}
       rechargedAbilities[m.id] = []
       for (const aid of m.abilities || []) {
@@ -3159,6 +3183,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
     // Recharge all abilities
     m.abilityUses = initialUses(m.abilities || [])
     m.arcaneRecoveryUsed = false
+    endElixir(m)
     rechargedAbilities[m.id] = (m.abilities || [])
       .filter((aid) => ABILITIES[aid]?.uses)
       .map((aid) => ABILITIES[aid].name)

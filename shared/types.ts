@@ -343,6 +343,8 @@ export interface Entity {
   regenBlocked?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
+  /** A BG3-style elixir in effect until the next long rest (one at a time). */
+  elixir?: { id: 'giant_strength' | 'fire_resistance' | 'vigilance'; name: string; mightBoost?: number }
   /** Added to a foe's attack rolls, save DCs and weapon damage by the game's difficulty. */
   difficultyMod?: { hit: number; dmg: number }
   /** A boss has already roared into its second wind. */

@@ -1975,7 +1975,7 @@ function executeAbilityAction(
       return
     }
     for (const en of aliveEnemies) {
-      if (en.id !== target.id && !hasCondition(en, 'surprised') && !en.feats?.includes('alert')) {
+      if (en.id !== target.id && !hasCondition(en, 'surprised') && !en.feats?.includes('alert') && en.elixir?.id !== 'vigilance') {
         en.conditions.push({ id: 'surprised', name: 'Surprised', turns: 1 })
         events.floatingTexts.push({ x: en.x, z: en.z, text: 'SURPRISED!', color: '#eab308' })
       }

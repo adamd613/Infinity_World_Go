@@ -2306,6 +2306,7 @@ export function effectiveSpeed(e: Entity, round = 1, hasVisibleHostiles = false)
 export function initiativeBonus(e: Entity): number {
   let bonus = 0
   if (e.feats?.includes('alert')) bonus += 5
+  if (e.elixir?.id === 'vigilance') bonus += 5
   if (
     e.subclass?.toLowerCase() === 'chronoturge' ||
     e.subclass?.toLowerCase() === 'gloomstalker' ||
@@ -3585,7 +3586,9 @@ export const DAMAGE_AFFINITIES: Partial<Record<EnemyTemplateId, DamageAffinity>>
 }
 
 export function damageAffinity(target: Entity): DamageAffinity {
-  return (target.template && DAMAGE_AFFINITIES[target.template]) || {}
+  const base = (target.template && DAMAGE_AFFINITIES[target.template]) || {}
+  if (target.elixir?.id === 'fire_resistance') return { ...base, resist: [...(base.resist || []), 'fire'] }
+  return base
 }
 
 /** Damage after the target's resistance (half), vulnerability (double) or immunity (none). */

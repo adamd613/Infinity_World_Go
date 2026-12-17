@@ -127,3 +127,25 @@ test('in a fight, a potion for an ally must be handed over adjacent and costs th
   assert.equal(near.state.combat.combatantResources[a.id].actionAvailable, false)
   assert.equal(near.state.combat.combatantResources[a.id].bonusAvailable, true)
 })
+
+test('elixirs last until a long rest, one at a time', async () => {
+  const { createStarterGameState, useInventoryItem, performLongRest } = await import('../shared/state.js')
+  const { adjustForAffinity, initiativeBonus } = await import('../shared/rules.js')
+  const s: any = createStarterGameState()
+  const h = s.entities[s.partyIds[0]]
+  h.attributes.might = 12
+  s.inventory.push({ name: 'Elixir of Hill Giant Strength', quantity: 1, kind: 'potion' }, { name: 'Elixir of Fire Resistance', quantity: 1, kind: 'potion' })
+  assert.ok(useInventoryItem(s, 'Elixir of Hill Giant Strength', h.id, h.id).success)
+  assert.equal(h.attributes.might, 21)
+  assert.ok(useInventoryItem(s, 'Elixir of Fire Resistance', h.id, h.id).success)
+  assert.equal(h.attributes.might, 12) // the first one ended
+  assert.equal(adjustForAffinity(h, 10, 'fire').amount, 5)
+  s.inventory.push({ name: 'Rations', quantity: 10, kind: 'misc' })
+  performLongRest(s, { force: true })
+  assert.equal(h.elixir, undefined)
+  assert.equal(adjustForAffinity(h, 10, 'fire').amount, 10)
+  s.inventory.push({ name: 'Elixir of Vigilance', quantity: 1, kind: 'potion' })
+  const before = initiativeBonus(h)
+  useInventoryItem(s, 'Elixir of Vigilance', h.id, h.id)
+  assert.equal(initiativeBonus(h), before + 5)
+})
