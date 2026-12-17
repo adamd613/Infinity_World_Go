@@ -21,3 +21,15 @@ test('attacks against a dodger roll with disadvantage', () => {
   const out = resolveAttack(foe, hero, { attribute: 'might', dice: '1d6', label: 'Claw', melee: true })
   assert.match(out.rolls[0].label, /disadvantage/)
 })
+
+test('the Cast hotkey fires the hero\'s own ranged spell', () => {
+  const s: any = createStarterGameState()
+  const caster = Object.values(s.entities).find((e: any) => e.faction === 'party' && e.abilities.some((id: string) => ABILITIES[id]?.kind === 'attack' && ABILITIES[id].range >= 4 && ['intellect', 'awareness', 'presence'].includes(ABILITIES[id].attribute))) as any
+  if (!caster) return
+  const spell = caster.abilities.map((id: string) => ABILITIES[id]).find((a: any) => a?.kind === 'attack' && a.range >= 4 && ['intellect', 'awareness', 'presence'].includes(a.attribute))
+  s.entities.foe = { id: 'foe', name: 'Ghoul', faction: 'enemy', disposition: 'hostile', hp: 30, maxHp: 30, defense: 5, x: caster.x + 3, z: caster.z, conditions: [], abilities: ['basic_attack'], attributes: {} }
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [caster.id, ...s.partyIds.filter((i: string) => i !== caster.id), 'foe'], combatantResources: {} }
+  const out = executeGameAction({ action: 'ability', state: s, actorId: caster.id, abilityId: 'arcane_bolt', targetId: 'foe' } as any)
+  const text = [...out.combatLines, ...out.systemMessages].join(' | ')
+  assert.ok(text.includes(spell.name), text)
+})

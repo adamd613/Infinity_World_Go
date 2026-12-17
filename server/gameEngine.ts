@@ -1232,6 +1232,12 @@ function startCombat(
 }
 
 function resolveHeroAbility(actor: Entity, requestedAbilityId?: string): Ability {
+  // The "Cast" hotkey (G) asks for the hero's ranged spell: their first ranged attack cast with a mental attribute.
+  if (requestedAbilityId === 'arcane_bolt' && !ABILITIES.arcane_bolt) {
+    const spell = (actor.abilities || []).map((id) => ABILITIES[id]).find((a) => a && a.kind === 'attack' && a.target === 'enemy' && (a.range || 1) >= 4 && ['intellect', 'awareness', 'presence'].includes(a.attribute))
+      || (actor.abilities || []).map((id) => ABILITIES[id]).find((a) => a && a.kind === 'attack' && a.target === 'enemy' && (a.range || 1) >= 4)
+    if (spell) return spell
+  }
   if (requestedAbilityId && requestedAbilityId !== 'basic_attack' && ABILITIES[requestedAbilityId]) {
     return ABILITIES[requestedAbilityId]
   }
