@@ -357,6 +357,8 @@ export interface Entity {
   counterspellUsed?: boolean
   /** Reactions this hero has switched off (ids from TOGGLEABLE_REACTIONS). */
   reactionsOff?: string[]
+  /** This foe has already called for help this fight. */
+  calledForHelp?: boolean
   /** Extra range on some of a hero's abilities from feats and traits, by ability id. */
   rangeBonus?: Record<string, number>
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
@@ -1586,6 +1588,10 @@ export interface CombatState {
   movementLeft: number
   /** Per-combatant turn resources for BG3-style shared initiative and independent character budgets */
   combatantResources?: Record<string, CombatantResource>
+  /** Help a foe called for, arriving at the top of the given round. */
+  /** A foe has already called for help this fight (one call per fight). */
+  helpCalled?: boolean
+  reinforcements?: { template: string; count: number; round: number; x: number; z: number; caller: string }[]
   /** The hero enemies are ganging up on this round (focus fire). */
   focusTargetId?: string
 }

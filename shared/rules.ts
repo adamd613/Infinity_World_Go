@@ -4022,6 +4022,17 @@ export function reactionOn(e: Entity, id: string): boolean {
   return !(e.reactionsOff || []).includes(id)
 }
 
+/** Foes who sound a horn or shriek for help when the fight turns, and who answers (arriving next round). */
+export const CALLS_FOR_HELP: Record<string, { call: string; answer: string; count: number }> = {
+  gnarlkin_raider: { call: 'blows a cracked war horn', answer: 'gnarlkin_raider', count: 1 },
+  gnoll_hunter: { call: 'throws back its head and howls', answer: 'gnoll_hunter', count: 1 },
+  hobgoblin_warlord: { call: 'bellows for the reserve', answer: 'gnarlkin_raider', count: 2 },
+  hollow_priest: { call: 'rings a funeral bell', answer: 'hollow_cultist', count: 2 },
+  sahuagin_raider: { call: 'clicks a shrill call into the water', answer: 'sahuagin_raider', count: 1 },
+  harpy: { call: 'shrieks to the flock', answer: 'harpy', count: 1 },
+  crypt_wight: { call: 'raises a hand, and the dead stir', answer: 'skeleton_warrior', count: 2 },
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 

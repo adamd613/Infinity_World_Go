@@ -540,3 +540,35 @@ test('Foe Counterspell: a mire hag snuffs out one big hero spell per fight', asy
     Math.random = realRandom
   }
 })
+
+test('Call for Help: a hurt gnoll howls, and another gnoll arrives the next round', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.5
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.race = 'human'; b.race = 'human'
+    a.hp = a.maxHp = 300; b.hp = b.maxHp = 300
+    a.x = 3; a.z = 3; b.x = 3; b.z = 4
+    const g = createEnemy('gnoll_hunter' as any, 'g', undefined, 10, 10, 1)
+    g.disposition = 'hostile'
+    g.hp = Math.floor(g.maxHp * 0.5)
+    s.entities.g = g
+    s.combat = { active: true, round: 2, turnIndex: 0, order: [a.id, b.id, 'g'], combatantResources: {} }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/howls/.test(text), text.slice(-600))
+    assert.ok(st.entities.g.calledForHelp)
+    const gnolls = Object.values(st.entities).filter((e: any) => e.template === 'gnoll_hunter' && e.hp > 0)
+    assert.equal(gnolls.length, 2, text.slice(-600))
+    assert.ok(/Reinforcements answer/.test(text))
+  } finally {
+    Math.random = realRandom
+  }
+})

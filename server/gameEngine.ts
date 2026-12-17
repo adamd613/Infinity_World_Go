@@ -9,6 +9,7 @@ import type {
   DMRequest,
   DMResponse,
   Entity,
+  EnemyTemplateId,
   GameState,
   GridPoint,
   Item,
@@ -49,6 +50,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  CALLS_FOR_HELP,
   reactionOn,
   TOGGLEABLE_REACTIONS,
   FOE_COUNTERSPELL,
@@ -486,6 +488,56 @@ function lairAction(state: GameState, round: number, events: EventSink): void {
   }
 }
 
+/**
+ * Call for Help: some foes, once hurt, spend their turn sounding a horn or a shriek. Help arrives at the
+ * far edge of the field at the top of the next round, so dropping the caller fast is worth it.
+ */
+function callForHelp(state: GameState, enemy: Entity, events: EventSink): boolean {
+  const call = enemy.template ? CALLS_FOR_HELP[enemy.template] : undefined
+  if (!call || enemy.calledForHelp || !state.scene || !state.combat?.active) return false
+  // One call per fight: once help has been sent for, the rest of the pack fights on.
+  if (state.combat.helpCalled) return false
+  if ((state.combat.round || 1) < 2 || enemy.hp > enemy.maxHp * 0.6) return false
+  if (hasCondition(enemy, 'stunned') || hasCondition(enemy, 'frozen')) return false
+  const heroes = party(state).filter((p) => p.hp > 0)
+  if (!heroes.length) return false
+  enemy.calledForHelp = true
+  state.combat.helpCalled = true
+  // The far edge from the party.
+  const w = state.scene.width
+  const d = state.scene.depth
+  const cx = heroes.reduce((a, h) => a + h.x, 0) / heroes.length
+  const cz = heroes.reduce((a, h) => a + h.z, 0) / heroes.length
+  const edges = [{ x: Math.floor(w / 2), z: 1 }, { x: Math.floor(w / 2), z: d - 2 }, { x: 1, z: Math.floor(d / 2) }, { x: w - 2, z: Math.floor(d / 2) }]
+  const spot = edges.sort((a, b) => Math.hypot(b.x - cx, b.z - cz) - Math.hypot(a.x - cx, a.z - cz))[0]
+  if (!state.combat.reinforcements) state.combat.reinforcements = []
+  state.combat.reinforcements.push({ template: call.answer, count: call.count, round: (state.combat.round || 1) + 1, x: spot.x, z: spot.z, caller: enemy.name })
+  events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'CALLS FOR HELP', color: '#f59e0b' })
+  pushCombatLog(state, events, `📯 ${enemy.name} ${call.call}! Something answers from the edge of the field. Help arrives next round.`)
+  return true
+}
+
+function arriveReinforcements(state: GameState, round: number, events: EventSink): void {
+  const due = (state.combat.reinforcements || []).filter((r) => r.round <= round)
+  if (!due.length) return
+  state.combat.reinforcements = (state.combat.reinforcements || []).filter((r) => r.round > round)
+  for (const r of due) {
+    for (let i = 0; i < r.count; i++) {
+      if (!state.scene) break
+      const g = buildGrid(state.scene, { entities: Object.values(state.entities) })
+      const taken = new Set(Object.values(state.entities).filter((e) => e.hp > 0).map((e) => idx(g, e.x, e.z)))
+      const spot = nearestFree(g, r.x, r.z, taken)
+      if (!spot) break
+      const before = new Set(Object.keys(state.entities))
+      applyEffect(state, { type: 'spawn_enemy', template: r.template as EnemyTemplateId, x: spot.x, z: spot.z })
+      // Those who answer a call don't call in turn.
+      for (const id of Object.keys(state.entities)) if (!before.has(id)) state.entities[id].calledForHelp = true
+    }
+    pushCombatLog(state, events, `⚔️ Reinforcements answer ${r.caller}'s call: ${r.count > 1 ? `${r.count} more foes join` : 'another foe joins'} the fight!`)
+    events.floatingTexts.push({ x: r.x, z: r.z, text: 'REINFORCEMENTS', color: '#ef4444' })
+  }
+}
+
 /** Death Burst: some creatures explode as they fall, and everyone close by makes an Agility save for half. */
 function deathBurst(state: GameState, dead: Entity, events: EventSink): void {
   const burst = dead.template ? DEATH_BURST[dead.template] : undefined
@@ -871,6 +923,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
 
   if (checkEnemyMorale(state, enemy, events)) return
+  if (callForHelp(state, enemy, events)) return
 
   // Regeneration: trolls, vampire spawn and treants knit their wounds each turn unless burned (or seared) since.
   const regen = monsterRegeneration(enemy)
@@ -1355,6 +1408,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
         return
       }
       lairAction(state, targetRound, events)
+      arriveReinforcements(state, targetRound, events)
     }
     let curIdx = targetIdx % state.combat.order.length
     let curRound = targetRound
@@ -1878,6 +1932,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.isBoss) parts.push('Lair actions: each round its lair erupts around one hero (Agility save)')
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
   if (target.template && FOE_COUNTERSPELL.has(target.template)) parts.push(target.counterspellUsed ? 'Counterspell: spent this fight' : 'Counterspell: will snuff out one of your big spells (once a fight)')
+  if (target.template && CALLS_FOR_HELP[target.template]) parts.push(target.calledForHelp ? 'Has already called for help' : 'Calls for help when badly hurt (reinforcements arrive a round later)')
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
   if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
