@@ -1513,6 +1513,8 @@ export interface CombatantResource {
   turnEnded?: boolean
   /** Sneak Attack already landed this turn. */
   sneakAttackUsed?: boolean
+  /** Extra Attack: one more weapon attack is ready after this turn's first. */
+  extraAttackReady?: boolean
 }
 
 export interface CombatState {

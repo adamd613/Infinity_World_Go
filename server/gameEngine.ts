@@ -260,6 +260,26 @@ function addSfx(events: EventSink, cue: string) {
   }
 }
 
+const EXTRA_ATTACK_CLASSES = new Set(['vanguard', 'berserker', 'templar', 'paladin', 'ranger', 'adept'])
+
+/** A plain weapon attack: an Action, no limited uses, swung or shot with Might or Agility. */
+function isExtraAttackWeapon(ab: Ability): boolean {
+  return ab.kind === 'attack' && ab.cost === 'action' && !ab.uses && ab.target === 'enemy' && (ab.attribute === 'might' || ab.attribute === 'agility')
+}
+
+/** 5e Extra Attack: from level 5, martial heroes follow a weapon attack with a second one in the same Action. */
+function spendActionWithExtraAttack(state: GameState, actor: Entity, res: NonNullable<GameState["combat"]["combatantResources"]>[string], ab: Ability, events: EventSink): void {
+  if (ab.cost === 'action' && res.extraAttackReady && !res.actionAvailable && !res.extraActionAvailable && isExtraAttackWeapon(ab)) {
+    res.extraAttackReady = false
+    return
+  }
+  consumeCombatResource(res, ab.cost)
+  if (actor.faction === 'party' && (actor.level || 1) >= 5 && EXTRA_ATTACK_CLASSES.has(actor.archetype || '') && isExtraAttackWeapon(ab) && actor.hp > 0) {
+    res.extraAttackReady = true
+    pushSystemLog(state, events, `⚔️ Extra Attack: ${actor.name} can make one more weapon attack this turn.`)
+  }
+}
+
 function consumeCombatResource(res: NonNullable<GameState['combat']['combatantResources']>[string], cost: Ability['cost']) {
   if (cost === 'action') {
     if (res.extraActionAvailable) res.extraActionAvailable = false
@@ -289,7 +309,7 @@ function ensureCombatantResource(state: GameState, actor: Entity) {
 function syncTopLevelCombatResources(state: GameState, actorId: string) {
   const res = state.combat.combatantResources?.[actorId]
   if (res) {
-    state.combat.actionAvailable = res.actionAvailable || Boolean(res.extraActionAvailable)
+    state.combat.actionAvailable = res.actionAvailable || Boolean(res.extraActionAvailable) || Boolean(res.extraAttackReady)
     state.combat.bonusAvailable = res.bonusAvailable
     state.combat.reactionAvailable = res.reactionAvailable ?? true
     state.combat.movementLeft = res.movementLeft
@@ -1652,8 +1672,10 @@ function executeAbilityAction(
       pushSystemLog(state, events, `${actor.name}'s turn has already ended!`)
       return
     }
-    if (ab.cost === 'action' && !res.actionAvailable && !res.extraActionAvailable) {
-      pushSystemLog(state, events, `${actor.name} has already spent their Action this turn! Click End Turn to pass.`)
+    if (ab.cost === 'action' && !res.actionAvailable && !res.extraActionAvailable && !(res.extraAttackReady && isExtraAttackWeapon(ab))) {
+      pushSystemLog(state, events, res.extraAttackReady
+        ? `${actor.name}'s Extra Attack can only be a plain weapon attack.`
+        : `${actor.name} has already spent their Action this turn! Click End Turn to pass.`)
       return
     }
     if (ab.cost === 'bonus' && !res.bonusAvailable) {
@@ -1848,7 +1870,7 @@ function executeAbilityAction(
     }
     if (wasInCombat && state.combat.active) {
       const res = ensureCombatantResource(state, actor)
-      consumeCombatResource(res, ab.cost)
+      spendActionWithExtraAttack(state, actor, res, ab, events)
       syncTopLevelCombatResources(state, actor.id)
     }
     processSlainEnemies(state, actor, Object.values(state.entities), events)
@@ -1873,7 +1895,7 @@ function executeAbilityAction(
 
   if (wasInCombat && state.combat.active) {
     const res = ensureCombatantResource(state, actor)
-    consumeCombatResource(res, ab.cost)
+    spendActionWithExtraAttack(state, actor, res, ab, events)
     syncTopLevelCombatResources(state, actor.id)
   }
 

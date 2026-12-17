@@ -1279,16 +1279,17 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	var res_map: Dictionary = combat.get("combatantResources", {})
 	var cur_res: Dictionary = res_map.get(GameBridge.active_entity_id, combat)
 	var action_used := in_combat and not bool(cur_res.get("actionAvailable", true)) and not bool(cur_res.get("extraActionAvailable", false))
+	var extra_attack := in_combat and action_used and bool(cur_res.get("extraAttackReady", false))
 	var bonus_used := in_combat and not bool(cur_res.get("bonusAvailable", true))
 	var move_cells := int(cur_res.get("movementLeft", ent.get("speed", 6)))
 
-	action_badge.text = "△ ACT SPENT" if action_used else "▲ ACT"
-	action_badge.modulate = Color(0.55, 0.58, 0.64) if action_used else Color(0.32, 0.90, 0.56)
+	action_badge.text = "⚔ EXTRA ATTACK" if extra_attack else ("△ ACT SPENT" if action_used else "▲ ACT")
+	action_badge.modulate = Color(0.98, 0.80, 0.35) if extra_attack else (Color(0.55, 0.58, 0.64) if action_used else Color(0.32, 0.90, 0.56))
 	bonus_badge.text = "◇ BON SPENT" if bonus_used else "◆ BON"
 	bonus_badge.modulate = Color(0.55, 0.58, 0.64) if bonus_used else Color(0.98, 0.72, 0.28)
 	move_badge.text = "→ %d FT" % ((move_cells * 5) if in_combat else (int(ent.get("speed", 6)) * 5))
 
-	var tiles_sig := str([GameBridge.active_entity_id, action_bar_tab, ent.get("abilities", []), action_used, bonus_used, in_combat,
+	var tiles_sig := str([GameBridge.active_entity_id, action_bar_tab, ent.get("abilities", []), action_used, extra_attack, bonus_used, in_combat,
 		bool(state.get("scene", {}).get("isCamp", false)), GameBridge.pending_action, GameBridge.pending_ability_id, ent.get("attributes", {})])
 	if tiles_sig == dock_tiles_sig and tiles_flow.get_child_count() > 0:
 		return
@@ -1311,7 +1312,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 				if seen_ids.has(low_id) or _is_spell_ability(ab_id):
 					continue
 				seen_ids[low_id] = true
-				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration"]))
+				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration"]) and not (extra_attack and _is_plain_weapon_attack(ab_id)))
 		if not seen_ids.has("dodge"):
 			seen_ids["dodge"] = true
 			_add_action_tile("◆\nDodge", "Take Dodge stance (+defensive evasion until next turn).", func() -> void:
@@ -3465,6 +3466,13 @@ func _dice_average(expr: String) -> float:
 
 
 ## Mirrors shared/trade.ts isMerchant, to offer Trade in the right-click menu.
+## Matches the server's Extra Attack rule: an Action weapon attack with no limited uses, using Might or Agility.
+func _is_plain_weapon_attack(ab_id: String) -> bool:
+	var spec: Dictionary = GameBridge.abilities.get(ab_id, {}) if typeof(GameBridge.abilities.get(ab_id, {})) == TYPE_DICTIONARY else {}
+	return str(spec.get("kind", "")) == "attack" and str(spec.get("cost", "")) == "action" and not spec.has("uses") \
+		and str(spec.get("target", "")) == "enemy" and str(spec.get("attribute", "")) in ["might", "agility"]
+
+
 func _is_merchant(ent: Dictionary) -> bool:
 	if ent.is_empty() or str(ent.get("faction", "")) in ["party", "enemy"] or str(ent.get("disposition", "")) == "hostile" or int(ent.get("hp", 0)) <= 0:
 		return false

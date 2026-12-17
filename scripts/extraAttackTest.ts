@@ -1,0 +1,38 @@
+// Extra Attack: a level 5 martial hero follows a weapon attack with a second one.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ABILITIES } from '../shared/rules.js'
+import { createStarterGameState } from '../shared/state.js'
+import { executeGameAction } from '../server/gameEngine.js'
+
+function setup(archetype: string, level: number): any {
+  const s: any = createStarterGameState()
+  const hero = s.entities[s.partyIds[0]]
+  hero.archetype = archetype
+  hero.level = level
+  hero.abilities = ['cleaving_strike', 'dash']
+  s.entities.foe = { id: 'foe', name: 'Ogre', faction: 'enemy', disposition: 'hostile', hp: 500, maxHp: 500, defense: 1, x: hero.x + 1, z: hero.z, conditions: [], abilities: ['basic_attack'], attributes: {} }
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [hero.id, ...s.partyIds.slice(1), 'foe'], combatantResources: {} }
+  return s
+}
+const swing = (s: any) => executeGameAction({ action: 'ability', state: s, actorId: s.partyIds[0], abilityId: 'cleaving_strike', targetId: 'foe' } as any)
+
+test('a level 5 vanguard swings twice, then is done', () => {
+  assert.ok(ABILITIES.cleaving_strike && !ABILITIES.cleaving_strike.uses)
+  const s = setup('vanguard', 5)
+  const one = swing(s)
+  assert.ok(one.systemMessages.some((m: string) => /Extra Attack/.test(m)), one.systemMessages.join(' | '))
+  const two = swing(one.state)
+  assert.ok(two.state.entities.foe.hp < one.state.entities.foe.hp || two.combatLines.some((l: string) => /miss/i.test(l)), two.systemMessages.join(' | '))
+  assert.ok(!two.systemMessages.some((m: string) => /already spent/.test(m)))
+  const three = swing(two.state)
+  assert.ok(three.systemMessages.some((m: string) => /already spent/.test(m)), three.systemMessages.join(' | '))
+})
+
+test('below level 5, or an arcanist, gets one swing', () => {
+  for (const [arch, lvl] of [['vanguard', 4], ['arcanist', 6]] as const) {
+    const one = swing(setup(arch, lvl))
+    const two = swing(one.state)
+    assert.ok(two.systemMessages.some((m: string) => /already spent/.test(m)), `${arch} ${lvl}: ${two.systemMessages.join(' | ')}`)
+  }
+})
