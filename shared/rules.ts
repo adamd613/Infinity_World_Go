@@ -3367,7 +3367,9 @@ export function resolveSaveAbility(
   const out = emptyOutcome()
   const dc = saveDC(caster, ability.attribute)
   const saveAttr = ability.saveAttribute ?? 'agility'
-  let d20 = rollD20('none', rng)
+  const isSpell = ['intellect', 'awareness', 'presence'].includes(ability.attribute)
+  const magicRes = isSpell && hasMagicResistance(target)
+  let d20 = rollD20(magicRes ? 'advantage' : 'none', rng)
   const hasLucky = Boolean(target.feats?.includes('lucky'))
   if (hasLucky && d20.kept === 1) {
     d20 = rollD20('none', rng)
@@ -3386,7 +3388,7 @@ export function resolveSaveAbility(
   }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}${legendary ? ' [Legendary Resistance]' : ''}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,
@@ -3538,6 +3540,13 @@ export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity
   if (!attacker.template || !PACK_TACTICS.has(attacker.template) || !others) return false
   return others.some((o) => o.id !== attacker.id && o.id !== target.id && o.hp > 0 && o.faction === attacker.faction
     && !hasCondition(o, 'stunned') && !hasCondition(o, 'frozen') && Math.max(Math.abs(o.x - target.x), Math.abs(o.z - target.z)) <= 1)
+}
+
+/** Foes steeped in magic roll saves against spells with advantage (5e Magic Resistance). */
+export const MAGIC_RESISTANCE: ReadonlySet<string> = new Set(['githyanki_warrior', 'rune_knight', 'intellect_devourer', 'sunstone_sentinel', 'astral_reaver'])
+
+export function hasMagicResistance(e: Entity): boolean {
+  return Boolean(e.template && MAGIC_RESISTANCE.has(e.template))
 }
 
 /** Monsters that knit their wounds each turn unless hurt by what they fear (5e Regeneration). */

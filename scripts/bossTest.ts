@@ -228,3 +228,14 @@ test('regeneration gives out after half the monster\'s max HP', async () => {
     Math.random = realRandom
   }
 })
+
+test('Magic Resistance: githyanki save against spells with advantage, not against shoves', async () => {
+  const { resolveSaveAbility, ABILITIES } = await import('../shared/rules.js')
+  const mage: any = { id: 'm', name: 'Mage', faction: 'party', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { intellect: 16, might: 16 } }
+  const gith: any = { id: 'g', name: 'Gith', template: 'githyanki_warrior', faction: 'enemy', hp: 30, maxHp: 30, x: 2, z: 0, conditions: [], attributes: {} }
+  const spell = resolveSaveAbility(mage, gith, ABILITIES.fireball, () => 0.3)
+  assert.ok(/Magic Resistance/.test(spell.rolls[0].label))
+  assert.equal(spell.rolls[0].dice.length, 2)
+  const shove = resolveSaveAbility(mage, gith, ABILITIES.shove, () => 0.3)
+  assert.ok(!/Magic Resistance/.test(shove.rolls[0].label))
+})
