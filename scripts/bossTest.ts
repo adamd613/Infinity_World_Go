@@ -600,3 +600,42 @@ test('Weather: storms hide long shots and rain puts out fires', async () => {
   assert.ok(!st.scene.surfaces.some((x: any) => x.type === 'fire'))
   assert.ok(!st.entities[a.id].conditions.some((c: any) => c.id === 'burning'))
 })
+
+test('Summons: a warlock calls a pact imp that fights on its own and fades when the fight ends', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.6
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = []
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.archetype = 'warlock'; a.level = 3; a.race = 'human'; b.race = 'human'
+    a.hp = a.maxHp = 200; b.hp = b.maxHp = 200
+    a.x = 2; a.z = 2; b.x = 2; b.z = 3
+    const g = createEnemy('gnarlkin_raider' as any, 'g', undefined, 7, 2, 1)
+    g.disposition = 'hostile'
+    g.hp = g.maxHp = 200
+    s.entities.g = g
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'g'], combatantResources: {} }
+    // ensureCommonTactics grants Find Familiar to a level 3 warlock on any action.
+    let st = executeGameAction({ action: 'end_turn', state: s, actorId: b.id } as any).state
+    assert.ok(st.entities[a.id].abilities.includes('find_familiar'))
+    st = executeGameAction({ action: 'ability', state: st, actorId: a.id, abilityId: 'find_familiar', targetId: a.id } as any).state
+    const imp: any = Object.values(st.entities).find((e: any) => e.summonerId === a.id)
+    assert.ok(imp, st.log.slice(-3).map((l: any) => l.text).join(' | '))
+    assert.equal(imp.faction, 'npc')
+    st = executeGameAction({ action: 'end_turn', state: st, actorId: a.id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/Pact Imp/.test(text))
+    assert.ok(st.entities.g.hp < 200 || /bounds toward/.test(text), text.slice(-800))
+    // The fight ends: the imp fades.
+    st.entities.g.hp = 0
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.ok(!Object.values(st.entities).some((e: any) => e.summonerId), `${st.combat.active} ` + st.log.slice(-4).map((l: any) => l.text).join(' | '))
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -283,6 +283,11 @@ export const ABILITIES: Record<string, Ability> = {
   battle_roar: A({ id: 'battle_roar', name: 'Battle Roar', icon: '🦁', cost: 'action', kind: 'save', target: 'any', range: 4, radius: 2, attribute: 'presence', saveAttribute: 'resilience', dice: '2d6', damageType: 'force', applies: makeCondition('prone', 1), uses: 1, recharge: 'short_rest', description: 'Thundering war cry in radius 2: 2d6 force damage (Resilience save for half) and knocks foes Prone on fail (1/Short Rest).' }),
   hypnotic_pattern: A({ id: 'hypnotic_pattern', name: 'Hypnotic Pattern', icon: '✨', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 2, attribute: 'presence', saveAttribute: 'awareness', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'Swirling mesmerizing lights in radius 2 (Awareness save): Stuns hostiles for 1 turn (1/Long Rest).' }),
   words_of_creation: A({ id: 'words_of_creation', name: 'Words of Creation', icon: '📜', cost: 'action', kind: 'heal', target: 'ally', range: 8, radius: 3, attribute: 'presence', dice: '3d8+4', applies: makeCondition('blessed', 2), uses: 1, recharge: 'long_rest', description: 'Restore 3d8+4 + Presence HP to allies in radius 3, cleanse ailments, and grant Blessed for 2 turns (1/Long Rest).' }),
+  // ── Summons ──
+  call_beast_companion: A({ id: 'call_beast_companion', name: 'Call Beast Companion', icon: '🐺', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'awareness', uses: 1, recharge: 'short_rest', description: 'Call your spirit wolf to your side for this fight. It acts on its own after your turn and bites the nearest foe (1/Short Rest).' }),
+  find_familiar: A({ id: 'find_familiar', name: 'Find Familiar', icon: '😈', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'presence', uses: 1, recharge: 'short_rest', description: 'Summon a pact imp for this fight. It acts on its own and stings the nearest foe with poison (1/Short Rest).' }),
+  spirit_bite: A({ id: 'spirit_bite', name: 'Spirit Bite', icon: '🐺', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8+1', damageType: 'piercing', description: 'A spectral wolf bite.' }),
+  imp_sting: A({ id: 'imp_sting', name: 'Imp Sting', icon: '🦂', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d6', damageType: 'poison', applies: makeCondition('poisoned', 1), description: 'A venomous tail sting.' }),
   // ── Level 7 subclass powers ──
   unstoppable_charge: A({ id: 'unstoppable_charge', name: 'Unstoppable Charge', icon: '🐂', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '3d10', damageType: 'bludgeoning', applies: makeCondition('prone', 1), uses: 2, recharge: 'short_rest', description: 'Crash through a foe: 3d10 bludgeoning and knocked Prone (2/Short Rest).' }),
   berserk_fury: A({ id: 'berserk_fury', name: 'Berserk Fury', icon: '🩸', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'might', applies: makeCondition('hasted', 2), uses: 1, recharge: 'long_rest', description: 'Lose yourself to the red mist: Hasted for 2 turns (Bonus Action, 1/Long Rest).' }),
@@ -3785,6 +3790,12 @@ export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'grapple', 'jump', 'hid
 export function ensureCommonTactics(e: Entity): void {
   if (e.faction !== 'party' || !e.abilities) return
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+  // Summons: Beast Wardens call their spirit wolf; warlocks from level 3 bind a pact imp.
+  const summon = e.subclass === 'beast_warden' ? 'call_beast_companion' : e.archetype === 'warlock' && (e.level || 1) >= 3 ? 'find_familiar' : undefined
+  if (summon && !e.abilities.includes(summon)) {
+    e.abilities.push(summon)
+    if (e.abilityUses && e.abilityUses[summon] === undefined) e.abilityUses[summon] = 1
+  }
   // Arcanists learn Counterspell at level 5.
   if (e.archetype === 'arcanist' && (e.level || 1) >= 5 && !e.abilities.includes('counterspell')) {
     e.abilities.push('counterspell')
@@ -4055,6 +4066,12 @@ export function weatherNote(weather?: string): string | undefined {
     case 'snow': return 'Snow: ranged attacks beyond 8 cells have disadvantage.'
     default: return undefined
   }
+}
+
+/** What each summoning power brings to the fight. Stats scale with the summoner's level. */
+export const SUMMONS: Record<string, { template: string; name: string; ability: string; hp: (lvl: number) => number; defense: (lvl: number) => number; attributes: Entity['attributes']; speed: number }> = {
+  call_beast_companion: { template: 'shadow_direwolf', name: 'Spirit Wolf', ability: 'spirit_bite', hp: (l) => 10 + 5 * l, defense: (l) => 12 + Math.floor(l / 3), attributes: { might: 14, agility: 14, resilience: 13, intellect: 4, awareness: 12, presence: 7 }, speed: 8 },
+  find_familiar: { template: 'abyssal_imp', name: 'Pact Imp', ability: 'imp_sting', hp: (l) => 6 + 3 * l, defense: (l) => 13 + Math.floor(l / 3), attributes: { might: 6, agility: 16, resilience: 11, intellect: 10, awareness: 12, presence: 12 }, speed: 7 },
 }
 
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
@@ -4678,6 +4695,13 @@ export function isThreatened(attacker: Entity, others?: Entity[]): boolean {
 
 export function areEntitiesHostile(a: Entity, b: Entity): boolean {
   if (a.id === b.id) return false
+  // A summoned ally fights on the party's side.
+  if (a.summonerId || b.summonerId) {
+    const side = (e: Entity) => (e.summonerId || e.faction === 'party' ? 'party' : e.faction === 'enemy' || e.disposition === 'hostile' ? 'enemy' : 'neutral')
+    const sa = side(a)
+    const sb = side(b)
+    return sa !== sb && sa !== 'neutral' && sb !== 'neutral'
+  }
   if (a.faction === b.faction) return false
   if (a.faction === 'party' && (b.faction === 'enemy' || (b.faction === 'npc' && b.disposition === 'hostile'))) return true
   if (b.faction === 'party' && (a.faction === 'enemy' || (a.faction === 'npc' && a.disposition === 'hostile'))) return true
@@ -5656,7 +5680,8 @@ export interface EnemyTacticalPlan {
  * barrelmancy opportunism, and cliff-shove tactics.
  */
 export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyTacticalPlan | null {
-  const livingParty = Object.values(state.entities).filter((e) => e && e.faction === 'party' && e.hp > 0)
+  // Heroes and their summoned allies are fair game.
+  const livingParty = Object.values(state.entities).filter((e) => e && (e.faction === 'party' || e.summonerId) && e.hp > 0)
   if (livingParty.length === 0) return null
 
   const available = (enemy.abilities || [])

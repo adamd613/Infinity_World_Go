@@ -359,6 +359,8 @@ export interface Entity {
   reactionsOff?: string[]
   /** This foe has already called for help this fight. */
   calledForHelp?: boolean
+  /** A summoned ally: the hero who called it. It fights on its own and leaves when the fight ends. */
+  summonerId?: string
   /** Extra range on some of a hero's abilities from feats and traits, by ability id. */
   rangeBonus?: Record<string, number>
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */

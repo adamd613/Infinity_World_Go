@@ -50,6 +50,8 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  createEnemy,
+  SUMMONS,
   weatherNote,
   CALLS_FOR_HELP,
   reactionOn,
@@ -532,7 +534,12 @@ function arriveReinforcements(state: GameState, round: number, events: EventSink
       const before = new Set(Object.keys(state.entities))
       applyEffect(state, { type: 'spawn_enemy', template: r.template as EnemyTemplateId, x: spot.x, z: spot.z })
       // Those who answer a call don't call in turn.
-      for (const id of Object.keys(state.entities)) if (!before.has(id)) state.entities[id].calledForHelp = true
+      for (const id of Object.keys(state.entities)) {
+        if (before.has(id)) continue
+        state.entities[id].calledForHelp = true
+        // Reinforcements are passing through: they aren't part of the scene's standing garrison.
+        if (state.scene.enemies) state.scene.enemies = state.scene.enemies.filter((e) => e.id !== id)
+      }
     }
     pushCombatLog(state, events, `⚔️ Reinforcements answer ${r.caller}'s call: ${r.count > 1 ? `${r.count} more foes join` : 'another foe joins'} the fight!`)
     events.floatingTexts.push({ x: r.x, z: r.z, text: 'REINFORCEMENTS', color: '#ef4444' })
@@ -553,6 +560,102 @@ function weatherTick(state: GameState, events: EventSink): void {
       e.conditions = e.conditions.filter((c) => c.id !== 'burning')
       events.floatingTexts.push({ x: e.x, z: e.z, text: 'DOUSED', color: '#60a5fa' })
     }
+  }
+}
+
+/** Call a summoned ally into the fight beside its summoner. It acts at the end of the round order. */
+function summonAlly(state: GameState, summoner: Entity, abilityId: string, events: EventSink): void {
+  const def = SUMMONS[abilityId]
+  if (!def || !state.scene) return
+  // One summon per hero: a new call replaces the old one.
+  for (const old of Object.values(state.entities).filter((e) => e.summonerId === summoner.id)) dismissSummon(state, old, events, 'fades as a new ally answers')
+  const g = buildGrid(state.scene, { entities: Object.values(state.entities) })
+  const taken = new Set(Object.values(state.entities).filter((e) => e.hp > 0).map((e) => idx(g, e.x, e.z)))
+  const spot = nearestFree(g, summoner.x, summoner.z, taken)
+  if (!spot) return
+  const lvl = summoner.level || 1
+  const id = `summon_${summoner.id}_${state.combat.round || 1}`
+  const base = createEnemy(def.template as EnemyTemplateId, id, def.name, spot.x, spot.z, lvl)
+  const s: Entity = {
+    ...base,
+    faction: 'npc',
+    disposition: 'friendly',
+    isNpc: true,
+    summonerId: summoner.id,
+    hp: def.hp(lvl),
+    maxHp: def.hp(lvl),
+    defense: def.defense(lvl),
+    speed: def.speed,
+    attributes: { ...def.attributes },
+    abilities: [def.ability],
+    abilityUses: {},
+    xpValue: 0,
+    isBoss: false,
+    tier: 'minion',
+    level: lvl,
+    conditions: [],
+  }
+  state.entities[id] = s
+  if (!state.combat.order.includes(id)) state.combat.order.push(id)
+  if (!state.combat.combatantResources) state.combat.combatantResources = {}
+  state.combat.combatantResources[id] = { actionAvailable: true, bonusAvailable: true, reactionAvailable: true, movementLeft: def.speed, turnEnded: false }
+  events.actionAnims.push({ entityId: summoner.id, actionType: 'cast', targetX: spot.x, targetZ: spot.z })
+  events.floatingTexts.push({ x: spot.x, z: spot.z, text: def.name.toUpperCase(), color: '#a7f3d0' })
+  pushCombatLog(state, events, `✨ ${summoner.name} calls a ${def.name} (${s.hp} HP) to fight at their side. It acts on its own each round.`)
+}
+
+function dismissSummon(state: GameState, s: Entity, events: EventSink, why: string): void {
+  delete state.entities[s.id]
+  state.combat.order = (state.combat.order || []).filter((id) => id !== s.id)
+  if (state.combat.combatantResources) delete state.combat.combatantResources[s.id]
+  pushCombatLog(state, events, `${s.name} ${why}.`)
+}
+
+/** Summons leave when they drop or when the fight is over. */
+function cleanupSummons(state: GameState, events: EventSink): void {
+  for (const s of Object.values(state.entities).filter((e) => e.summonerId)) {
+    const summoner = state.entities[s.summonerId!]
+    if (s.hp <= 0) dismissSummon(state, s, events, 'is destroyed and fades away')
+    else if (!state.combat.active) dismissSummon(state, s, events, 'fades away as the fight ends')
+    else if (!summoner || summoner.hp <= 0) dismissSummon(state, s, events, 'loses its bond and fades away')
+  }
+}
+
+/** A summoned ally's turn: close on the nearest foe and attack it. */
+function executeSummonTurn(state: GameState, s: Entity, events: EventSink): void {
+  const foes = hostiles(state).filter((e) => e.hp > 0)
+  if (!foes.length || !state.scene) return
+  foes.sort((a, b) => chebyshev(a, s) - chebyshev(b, s))
+  const target = foes[0]
+  const ab = ABILITIES[(s.abilities || [])[0]]
+  if (!ab) return
+  if (chebyshev(target, s) > 1 && !hasCondition(s, 'rooted') && !hasCondition(s, 'grappled')) {
+    const g = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [s.id] })
+    const field = flood(g, { x: s.x, z: s.z })
+    const taken = new Set(Object.values(state.entities).filter((e) => e.hp > 0 && e.id !== s.id).map((e) => idx(g, e.x, e.z)))
+    const dest = adjacentReachable(g, field, target, 1).find((p) => !taken.has(idx(g, p.x, p.z)))
+    const path = dest ? pathTo(g, field, dest) : null
+    if (path && path.length) {
+      const speed = effectiveSpeed(s, state.combat.round || 1, true)
+      let stop = -1
+      for (let i = 0; i < path.length; i++) {
+        if (field.dist[idx(g, path[i].x, path[i].z)] > speed) break
+        if (!taken.has(idx(g, path[i].x, path[i].z))) stop = i
+      }
+      if (stop >= 0) {
+        events.walkedPaths[s.id] = [{ x: s.x, z: s.z }, ...path.slice(0, stop + 1)]
+        s.x = path[stop].x
+        s.z = path[stop].z
+      }
+    }
+  }
+  if (chebyshev(target, s) <= 1) {
+    events.actionAnims.push({ entityId: s.id, actionType: 'attack', targetX: target.x, targetZ: target.z })
+    const outcome = resolveAbility(s, ab, [target], { others: Object.values(state.entities), scene: state.scene || undefined, combatantResources: state.combat?.combatantResources })
+    applyOutcomeWithFeedback(state, s, ab, { x: target.x, z: target.z }, [target], outcome, events)
+    processSlainEnemies(state, s, [target], events)
+  } else {
+    pushCombatLog(state, events, `${s.name} bounds toward ${target.name}.`)
   }
 }
 
@@ -919,6 +1022,10 @@ function rollAverageDice(expr?: string): number {
 function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSink) {
   const enemy = state.entities[enemyId]
   if (!enemy || enemy.hp <= 0) return
+  if (enemy.summonerId) {
+    executeSummonTurn(state, enemy, events)
+    return
+  }
   if (enemy.faction !== 'enemy' && enemy.disposition !== 'hostile') return
 
   const livingParty = party(state).filter((p) => p.hp > 0)
@@ -2344,6 +2451,19 @@ function executeAbilityAction(
   addSfx(events, ab.kind === 'heal' ? 'SFX_HealChime' : isSpellOrHeal ? 'SFX_SpellCast' : 'SFX_SwordSwing')
 
   const wasInCombat = state.combat.active
+  if (SUMMONS[ab.id]) {
+    if (!wasInCombat) {
+      pushSystemLog(state, events, `${ab.name} only answers in a fight.`)
+      return
+    }
+    summonAlly(state, actor, ab.id, events)
+    if (!actor.abilityUses) actor.abilityUses = initialUses(actor.abilities || [])
+    actor.abilityUses[ab.id] = Math.max(0, (actor.abilityUses[ab.id] ?? 1) - 1)
+    const res = ensureCombatantResource(state, actor)
+    spendActionWithExtraAttack(state, actor, res, ab, events)
+    syncTopLevelCombatResources(state, actor.id)
+    return
+  }
   if (target.id === '__prop__') {
     // Striking a prop: no attack roll against a creature; the environment reacts.
     if (state.scene && (ab.range || 1) > 1 && !lineOfSight(buildGrid(state.scene), actor, target)) {
@@ -3434,6 +3554,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     addBanter(state, events, 'scene_enter')
   }
   releaseBrokenGrapples(state, events)
+  cleanupSummons(state, events)
   // However the last hero fell (a trap, a fall, their own blast, a parting blow as the last foe dies),
   // a party with nobody standing has lost, in or out of combat.
   const partyNow = party(state)
