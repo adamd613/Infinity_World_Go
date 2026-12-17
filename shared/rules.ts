@@ -123,6 +123,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   iron_bulwark: { name: 'Iron Bulwark', icon: '🛡️', description: '+3 Defense.' },
   shadow_clone: { name: 'Shadow Clone', icon: '👥', description: '+3 Defense from illusory decoys.' },
   sanctified: { name: 'Sanctuary Field', icon: '🕊️', description: '+3 Defense and regenerates 3 HP at the start of each turn.' },
+  dodging: { name: 'Dodging', icon: '🌀', description: 'Attacks against it have disadvantage until its next turn.' },
   bleeding: { name: 'Bleeding', icon: '🩸', description: 'Takes 1d4 slashing damage at the start of each turn.' },
   concentrating: { name: 'Concentrating', icon: '🔮', description: 'Holding a spell in place. Only one at a time; taking damage calls for a Resilience save (DC 10 or half the damage) or the spell ends.' },
   call_of_the_wild: { name: 'Call of the Wild', icon: '🦅', description: '+3 Speed and +2 to attack rolls and saving throws.' },
@@ -165,6 +166,7 @@ export const ABILITIES: Record<string, Ability> = {
   dash: A({ id: 'dash', name: 'Dash', icon: '💨', cost: 'action', kind: 'utility', target: 'self', range: 0, attribute: 'agility', description: 'Double your remaining movement this turn (Action).' }),
   shove: A({ id: 'shove', name: 'Shove', icon: '✋', cost: 'bonus', kind: 'save', target: 'enemy', range: 1, attribute: 'might', saveAttribute: 'might', applies: makeCondition('prone', 1), description: 'Knock an adjacent foe prone and shove them back (Bonus Action, Might save).' }),
   jump: A({ id: 'jump', name: 'Jump', icon: '🦘', cost: 'bonus', kind: 'utility', target: 'tile', range: 5, attribute: 'might', description: 'Leap across the battlefield (up to 25 ft / 5 cells), clearing difficult terrain, ground hazards, and reaching elevated platforms (Bonus Action).' }),
+  dodge: A({ id: 'dodge', name: 'Dodge', icon: '🌀', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dodging', 1), description: 'Focus entirely on defense: attacks against you have disadvantage until your next turn (Action).' }),
   help_ally: A({ id: 'help_ally', name: 'Help', icon: '🤝', cost: 'action', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', description: 'Aid an adjacent downed ally (0 HP), reviving them to 1 HP, halting death saves, and standing them up (Action). Also cleanses prone or burning from conscious allies.' }),
   hide: A({ id: 'hide', name: 'Hide', icon: '👤', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('hidden', 2), description: 'Conceal yourself in the shadows as a bonus action. Grants advantage on your next attack and prevents enemies from directly targeting you until revealed.' }),
   dip: A({ id: 'dip', name: 'Dip Weapon', icon: '🗡️🔥', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dipped', 3), description: 'Coat your melee weapon in nearby embers, fire, or toxins: melee weapon attacks deal +1d4 bonus elemental damage for 3 turns (Bonus Action).' }),
@@ -1935,8 +1937,7 @@ export function createPartyMember(
   const attributes: Attributes = options?.attributes ? { ...options.attributes } : { ...arch.attributes }
   const abilities = options?.abilities && options.abilities.length > 0 ? [...options.abilities] : [...arch.abilities]
   // Guarantee BG3 common tactical toolkit across all party members
-  const commonTactics = ['dash', 'shove', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
-  for (const t of commonTactics) {
+  for (const t of COMMON_TACTICS) {
     if (!abilities.includes(t)) abilities.push(t)
   }
 
@@ -2638,6 +2639,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     hasCondition(target, 'prone') && o.melee ? 'advantage' : 'none',
     hasCondition(target, 'prone') && !o.melee ? 'disadvantage' : 'none',
     hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
+    hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
   )
   const d20 = rollD20(adv, rng)
   const highGroundBonus = o.highGround ? 2 : 0
@@ -3296,6 +3298,15 @@ export interface AbilityContext {
 }
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
+/** The BG3-style toolkit every hero has. */
+export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
+
+/** Heroes from older saves pick up common actions added since. */
+export function ensureCommonTactics(e: Entity): void {
+  if (e.faction !== 'party' || !e.abilities) return
+  for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+}
+
 export type WeaponFamily = 'bludgeon' | 'blade' | 'point' | 'staff' | 'bow'
 export const WEAPON_ACTION_BY_FAMILY: Record<WeaponFamily, string> = {
   bludgeon: 'concussive_smash',
@@ -4686,7 +4697,8 @@ export function computeTacticalHitPreview(
     terrain.obscured ? 'disadvantage' : 'none',
     hasCondition(target, 'prone') && isMelee ? 'advantage' : 'none',
     hasCondition(target, 'prone') && !isMelee ? 'disadvantage' : 'none',
-    hasCondition(target, 'hidden') ? 'disadvantage' : 'none'
+    hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
+    hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none'
   )
 
   const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : 0)

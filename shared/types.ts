@@ -201,6 +201,7 @@ export type ConditionId =
   | 'call_of_the_wild'
   | 'concentrating'
   | 'bleeding'
+  | 'dodging'
 
 export interface Condition {
   id: ConditionId

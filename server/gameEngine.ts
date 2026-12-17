@@ -44,6 +44,7 @@ import {
   resolveAbility,
   adjustForAffinity,
   syncWeaponAction,
+  ensureCommonTactics,
   damageAffinity,
   rollDeathSave,
   resolveOpportunityAttack,
@@ -2617,7 +2618,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         pushSystemLog(state, events, res.message)
       }
       annotateGear(state)
-      for (const m of Object.values(state.entities)) syncWeaponAction(m)
+      for (const m of Object.values(state.entities)) { syncWeaponAction(m); ensureCommonTactics(m) }
       ensureFacings(state)
       const stock = ensureShopStock(state, npc)
       shop = {
@@ -2799,7 +2800,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   annotateGear(state)
-  for (const m of Object.values(state.entities)) syncWeaponAction(m)
+  for (const m of Object.values(state.entities)) { syncWeaponAction(m); ensureCommonTactics(m) }
   ensureFacings(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 
