@@ -3,11 +3,11 @@
  * The server applies DM effects to a scratch copy (so later tool calls see updated HP etc.),
  * the client applies the exact same effects to the real state.
  */
-import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary } from './types.js'
+import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
 import { ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
-import { buildGrid, idx, nearestFree } from './grid.js'
+import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
 import { linkArrival } from './sceneTransitions.js'
 import { drainSurfaceArea, evaluatePuzzles, applyPuzzleReward, type PuzzleEvaluationResult } from './puzzles.js'
 import { resolveSurfaceAlchemy } from './surfaceAlchemy.js'
@@ -2663,6 +2663,50 @@ export interface UseItemResult {
 }
 
 /** Consume an item from party inventory (e.g. Healing Draught, Rations). */
+export type ItemUse =
+  | { kind: 'heal'; dice: number; plus: number; cost: 'bonus' }
+  | { kind: 'food'; cost: 'none' }
+  | { kind: 'cure_poison'; cost: 'bonus' }
+  | { kind: 'shield' | 'misty_step'; cost: 'action' | 'bonus' }
+  | { kind: 'throw'; cost: 'action' }
+  | { kind: 'none'; cost: 'none'; why?: string }
+
+/** What using an item from the pack does, and what it costs in combat (potions are a bonus action, as in BG3). */
+export function itemUse(item: Item): ItemUse {
+  const n = item.name.toLowerCase()
+  const d = (item.description || '').toLowerCase()
+  if (/alchemist|oil flask|water jug|flask of|bomb|grenade|acid vial|holy water/.test(n) || /throwable/.test(d)) return { kind: 'throw', cost: 'action' }
+  if (/antitoxin|antidote/.test(n)) return { kind: 'cure_poison', cost: 'bonus' }
+  if (/scroll of shield/.test(n)) return { kind: 'shield', cost: 'action' }
+  if (/scroll of misty step/.test(n)) return { kind: 'misty_step', cost: 'bonus' }
+  if (/supreme|superior/.test(n) && /heal|draught|potion/.test(n)) return { kind: 'heal', dice: 8, plus: 8, cost: 'bonus' }
+  if (/greater/.test(n) && /heal|draught|potion/.test(n)) return { kind: 'heal', dice: 4, plus: 4, cost: 'bonus' }
+  if (/heal|draught|potion|elixir|tonic|salve/.test(n) || item.kind === 'potion') return { kind: 'heal', dice: 2, plus: 2, cost: 'bonus' }
+  if (/^rations?$|food|bread|meat|apple|cheese|stew|waterskin/.test(n)) return { kind: 'food', cost: 'none' }
+  if (/scroll/.test(n)) return { kind: 'none', cost: 'none', why: `Nobody in the party can make sense of ${item.name} yet.` }
+  if (/lockpick|thieves.? tools/.test(n)) return { kind: 'none', cost: 'none', why: `${item.name} is used automatically when someone picks a lock.` }
+  if (/torch|lantern/.test(n)) return { kind: 'none', cost: 'none', why: 'The torchbearer lights the way in dark places on their own.' }
+  if (item.kind === 'treasure' || /gem|garnet|ruby|pearl|idol|coin/.test(n)) return { kind: 'none', cost: 'none', why: `${item.name} is worth more to a merchant than to you. Sell it.` }
+  return { kind: 'none', cost: 'none', why: `${item.name} has no use from the pack.` }
+}
+
+/** Misty Step: the clear cell within 6 that is farthest from any hostile, in line of sight of the caster. */
+function mistyStepSpot(state: GameState, mover: Entity): GridPoint | null {
+  if (!state.scene) return null
+  const g = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [mover.id] })
+  const foes = Object.values(state.entities).filter((e) => e.hp > 0 && (e.faction === 'enemy' || e.disposition === 'hostile'))
+  let best: GridPoint | null = null
+  let bestScore = -Infinity
+  for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+    const x = mover.x + dx
+    const z = mover.z + dz
+    if ((dx === 0 && dz === 0) || !isWalkable(g, x, z) || !mainRegion(g)[idx(g, x, z)] || !lineOfSight(g, mover, { x, z })) continue
+    const score = foes.length ? Math.min(...foes.map((f) => Math.max(Math.abs(f.x - x), Math.abs(f.z - z)))) : Math.abs(dx) + Math.abs(dz)
+    if (score > bestScore) { bestScore = score; best = { x, z } }
+  }
+  return best
+}
+
 export function useInventoryItem(state: GameState, itemName: string, targetId?: string, initiatorId?: string): UseItemResult {
   const itemIndex = state.inventory.findIndex(
     (i) => i.name.toLowerCase() === itemName.toLowerCase() || i.name.toLowerCase().includes(itemName.toLowerCase())
@@ -2703,44 +2747,60 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
   const nameLower = item.name.toLowerCase()
   let healAmount = 0
   let logText = ''
-
-  if (nameLower.includes('healing draught') || nameLower.includes('potion') || item.kind === 'potion') {
-    // 2d4+2 HP restoration
-    const roll = Math.floor(Math.random() * 4) + 1 + (Math.floor(Math.random() * 4) + 1) + 2
-    healAmount = roll
+  const use = itemUse(item)
+  const inCombat = Boolean(state.combat?.active)
+  const revive = (amount: number, verb: string, icon: string) => {
     const oldHp = target.hp
-    target.hp = Math.min(target.maxHp, target.hp + healAmount)
+    target.hp = Math.min(target.maxHp, target.hp + amount)
+    healAmount = amount
     const actualHeal = target.hp - oldHp
     if (oldHp <= 0 && target.hp > 0) {
       target.deathSaves = undefined
       target.conditions = target.conditions.filter((c) => c.id !== 'prone')
-      logText = rescuerName
-        ? `🧪 **${rescuerName}** administers a **${item.name}** to downed ally **${target.name}**, restoring **${actualHeal} HP** and reviving them back to their feet!`
-        : `🧪 **${target.name}** was administered a **${item.name}**, recovering **${actualHeal} HP** and rising back to their feet!`
-    } else {
-      logText = rescuerName
-        ? `🧪 **${rescuerName}** administers a **${item.name}** to **${target.name}**, restoring **${actualHeal} HP** (${target.hp}/${target.maxHp}).`
-        : `🧪 **${target.name}** drinks a **${item.name}**, restoring **${actualHeal} HP** (${target.hp}/${target.maxHp}).`
+      return rescuerName
+        ? `${icon} **${rescuerName}** gives **${item.name}** to downed ally **${target.name}**, restoring **${actualHeal} HP** and bringing them back to their feet!`
+        : `${icon} **${target.name}** is given **${item.name}**, recovering **${actualHeal} HP** and rising back to their feet!`
     }
-  } else if (nameLower.includes('ration') || nameLower.includes('food') || item.kind === 'misc') {
-    // 1d4+2 HP nourishment
-    const roll = Math.floor(Math.random() * 4) + 1 + 2
-    healAmount = roll
-    const oldHp = target.hp
-    target.hp = Math.min(target.maxHp, target.hp + healAmount)
-    const actualHeal = target.hp - oldHp
-    if (oldHp <= 0 && target.hp > 0) {
-      target.deathSaves = undefined
-      target.conditions = target.conditions.filter((c) => c.id !== 'prone')
-      logText = rescuerName
-        ? `🍞 **${rescuerName}** feeds **${item.name}** to downed ally **${target.name}**, recovering **${actualHeal} HP** and reviving them!`
-        : `🍞 **${target.name}** was fed **${item.name}**, recovering **${actualHeal} HP** and rising back to their feet!`
-    } else {
-      logText = `🍞 **${target.name}** consumes **${item.name}**, recovering **${actualHeal} HP** (${target.hp}/${target.maxHp}).`
-    }
-  } else {
-    logText = `🎒 **${target.name}** uses **${item.name}**.`
+    return rescuerName
+      ? `${icon} **${rescuerName}** gives **${item.name}** to **${target.name}**, restoring **${actualHeal} HP** (${target.hp}/${target.maxHp}).`
+      : `${icon} **${target.name}** ${verb} **${item.name}**, restoring **${actualHeal} HP** (${target.hp}/${target.maxHp}).`
   }
+  const d4s = (n: number, plus: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 4) + 1).reduce((a, b) => a + b, 0) + plus
+
+  switch (use.kind) {
+    case 'heal':
+      logText = revive(d4s(use.dice, use.plus), 'drinks', '🧪')
+      break
+    case 'food':
+      if (inCombat) return { success: false, message: `There's no time to eat in the middle of a fight. Save the ${item.name} for camp.` }
+      logText = revive(d4s(1, 2), 'eats', '🍞')
+      break
+    case 'cure_poison':
+      if (!target.conditions.some((c) => c.id === 'poisoned')) return { success: false, message: `${target.name} isn't poisoned. Keep the ${item.name} for when they are.` }
+      target.conditions = target.conditions.filter((c) => c.id !== 'poisoned')
+      logText = `💧 **${target.name}** takes **${item.name}**: the poison is gone.`
+      break
+    case 'shield':
+      target.conditions = target.conditions.filter((c) => c.id !== 'warded')
+      target.conditions.push({ id: 'warded', name: 'Warded', turns: 2 })
+      logText = `📜 **${initiator?.name || target.name}** reads **${item.name}**: a shimmering ward surrounds **${target.name}** (+2 Defense).`
+      break
+    case 'misty_step': {
+      const mover = initiator && initiator.hp > 0 ? initiator : target
+      const spot = mistyStepSpot(state, mover)
+      if (!spot) return { success: false, message: `There's nowhere clear within 30 ft for ${mover.name} to step to.` }
+      mover.x = spot.x
+      mover.z = spot.z
+      logText = `📜 **${mover.name}** reads **${item.name}** and vanishes in silver mist, reappearing out of reach at (${spot.x}, ${spot.z}).`
+      break
+    }
+    case 'throw':
+      return { success: false, message: `${item.name} is thrown, not drunk. Pick Throw on the action bar and aim it.` }
+    case 'none':
+    default:
+      return { success: false, message: use.why || `${item.name} can't be used like that.` }
+  }
+  void nameLower
 
   // Decrement quantity and remove if 0
   item.quantity -= 1

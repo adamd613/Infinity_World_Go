@@ -74,6 +74,7 @@ import {
   performLongRest,
   performShortRest,
   RATIONS_DESC,
+  itemUse,
   pushPendingWorldEvent,
   sceneLogMeta,
   sendActiveMemberToCamp,
@@ -2328,7 +2329,25 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       }
     }
   } else if (action === 'use_item' && payload.itemName) {
-    const res = useInventoryItem(state, payload.itemName, payload.targetId, payload.actorId)
+    // In a fight, drinking a potion takes a bonus action and reading a scroll an action, on your own turn.
+    const pick = state.inventory.find((i) => i.name.toLowerCase() === payload.itemName!.toLowerCase())
+    const use = pick ? itemUse(pick) : undefined
+    const user = payload.actorId ? state.entities[payload.actorId] : undefined
+    const costly = state.combat.active && use && use.cost !== 'none' && use.kind !== 'throw'
+    let blocked = ''
+    if (costly && user) {
+      const cres = ensureCombatantResource(state, user)
+      if (!isEntityInActiveBlock(state, user.id)) blocked = `Wait for ${user.name}'s turn to use ${pick!.name}.`
+      else if (use!.cost === 'bonus' && !cres.bonusAvailable) blocked = `${user.name} has already used their bonus action this turn.`
+      else if (use!.cost === 'action' && !cres.actionAvailable) blocked = `${user.name} has already used their action this turn.`
+    }
+    const res = blocked ? { success: false, message: blocked } as ReturnType<typeof useInventoryItem> : useInventoryItem(state, payload.itemName, payload.targetId, payload.actorId)
+    if (res.success && costly && user) {
+      const cres = ensureCombatantResource(state, user)
+      if (use!.cost === 'bonus') cres.bonusAvailable = false
+      else cres.actionAvailable = false
+      syncTopLevelCombatResources(state, user.id)
+    }
     if (!res.success) {
       pushSystemLog(state, events, res.message)
     } else {
