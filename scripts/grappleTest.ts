@@ -61,3 +61,19 @@ test('Help gives a conscious ally advantage on their next attack, used up by tha
   assert.equal(atk.rolls[0].dice.length, 2)
   assert.ok(atk.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'helped'))
 })
+
+test('Lay on Hands: a warden heals from a 5 x level pool and cures poison', async () => {
+  const { createPartyMember, ensureCommonTactics, layOnHandsLeft } = await import('../shared/rules.js')
+  const w: any = createPartyMember('warden' as any, 'Wren', 'w')
+  w.level = 2
+  ensureCommonTactics(w)
+  assert.ok(w.abilities.includes('lay_on_hands'))
+  const ally: any = { id: 'a', name: 'Ally', faction: 'party', level: 1, hp: 1, maxHp: 20, x: 1, z: 0, conditions: [{ id: 'poisoned', name: 'Poisoned', turns: 3 }], attributes: {} }
+  const out = resolveAbility(w, ABILITIES.lay_on_hands, [ally], { others: [w, ally] } as any)
+  assert.ok(out.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'poisoned'))
+  const healed = out.effects.find((fx: any) => fx.type === 'heal') as any
+  assert.equal(healed.amount, 5) // pool 10: 5 for the cure, 5 left to heal
+  assert.equal(layOnHandsLeft(w), 0)
+  const again = resolveAbility(w, ABILITIES.lay_on_hands, [ally], { others: [w, ally] } as any)
+  assert.ok(!again.effects.some((fx: any) => fx.type === 'heal'))
+})

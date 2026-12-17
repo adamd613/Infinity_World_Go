@@ -362,6 +362,8 @@ export interface Entity {
   exhaustion?: number
   /** Parry reaction spent since this foe's last turn. */
   parryUsed?: boolean
+  /** Lay on Hands HP spent since the last Long Rest (the pool is 5 x level). */
+  layOnHandsSpent?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

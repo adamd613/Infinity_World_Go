@@ -3446,6 +3446,9 @@ func _ability_tooltip(ab_id: String, spec: Dictionary) -> String:
 		var uses: Dictionary = ent.get("abilityUses", {}) if typeof(ent.get("abilityUses")) == TYPE_DICTIONARY else {}
 		var rech := str(spec.get("recharge", "long_rest")).replace("_", " ")
 		lines.append("Uses: %d / %d · recharges on %s" % [int(uses.get(ab_id, spec.get("uses", 0))), int(spec.get("uses", 0)), rech])
+	if ab_id == "lay_on_hands":
+		var pool := 5 * maxi(1, int(ent.get("level", 1)))
+		lines.append("Pool: %d / %d HP · refills on long rest" % [maxi(0, pool - int(ent.get("layOnHandsSpent", 0))), pool])
 	var desc := str(spec.get("description", "")).strip_edges()
 	if not desc.is_empty():
 		lines.append("")

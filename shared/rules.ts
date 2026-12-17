@@ -244,6 +244,7 @@ export const ABILITIES: Record<string, Ability> = {
   // Subclass: Chronoturge
   offhand_strike: A({ id: 'offhand_strike', name: 'Off-Hand Strike', icon: '🗡️', cost: 'bonus', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d4', damageType: 'piercing', description: 'Two-weapon fighting: a quick jab with your off-hand blade for 1d4 + Agility piercing (Bonus Action).' }),
   cutting_words: A({ id: 'cutting_words', name: 'Cutting Words', icon: '🗯️', cost: 'reaction', kind: 'utility', target: 'enemy', range: 12, attribute: 'presence', uses: 2, recharge: 'short_rest', description: 'Reaction: when a foe within 60 ft is about to hit an ally, a cutting jibe subtracts 1d8 from its attack roll. Used automatically (2/Short Rest).' }),
+  lay_on_hands: A({ id: 'lay_on_hands', name: 'Lay on Hands', icon: '🙌', cost: 'bonus', kind: 'heal', target: 'ally', range: 1, attribute: 'presence', description: 'Bonus Action: touch an ally (or yourself) to restore HP from a pool of 5 x your level, refilled by a Long Rest. Spends 5 from the pool to cure poison first.' }),
   turn_undead: A({ id: 'turn_undead', name: 'Turn Undead', icon: '✨', cost: 'action', kind: 'utility', target: 'self', range: 0, radius: 6, attribute: 'awareness', uses: 1, recharge: 'short_rest', description: 'Channel Divinity: undead within 30 ft make an Awareness save or are Turned for 3 turns, fleeing from you until they take damage (1/Short Rest).' }),
   counterspell: A({ id: 'counterspell', name: 'Counterspell', icon: '🚫', cost: 'reaction', kind: 'utility', target: 'enemy', range: 12, attribute: 'intellect', uses: 1, recharge: 'long_rest', description: 'Reaction: when a foe within 60 ft casts a powerful spell, unravel it before it takes shape. Used automatically on spells with limited uses (1/Long Rest).' }),
   action_surge: A({ id: 'action_surge', name: 'Action Surge', icon: '💢', cost: 'bonus', kind: 'utility', target: 'self', range: 0, attribute: 'might', uses: 1, recharge: 'short_rest', description: 'Push past your limits: gain one extra Action this turn. Costs no Action or Bonus Action (1/Short Rest).' }),
@@ -3519,6 +3520,8 @@ export function ensureCommonTactics(e: Entity): void {
     e.abilities.push('cutting_words')
     if (e.abilityUses && e.abilityUses.cutting_words === undefined) e.abilityUses.cutting_words = 2
   }
+  // Wardens carry a pool of healing in their hands (Lay on Hands), from level 1.
+  if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
   // Wardens channel divinity to Turn Undead from level 2.
   if (e.archetype === 'warden' && (e.level || 1) >= 2 && !e.abilities.includes('turn_undead')) {
     e.abilities.push('turn_undead')
@@ -3619,6 +3622,11 @@ export function setExhaustion(e: Entity, level: number): void {
   e.exhaustion = n || undefined
   e.conditions = (e.conditions || []).filter((c) => c.id !== 'exhausted')
   if (n > 0) e.conditions.push({ id: 'exhausted', name: `Exhausted ${n}`, turns: -1 })
+}
+
+/** HP left in a hero's Lay on Hands pool (5 x level per Long Rest). */
+export function layOnHandsLeft(e: Entity): number {
+  return Math.max(0, 5 * (e.level || 1) - (e.layOnHandsSpent || 0))
 }
 
 /** Foes trained to turn a blade: +2 Defense against one melee hit a round (5e Parry). */
@@ -3934,6 +3942,28 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
     }
     case 'heal': {
       const t = targets[0] ?? actor
+      if (ability.id === 'lay_on_hands') {
+        let left = layOnHandsLeft(actor)
+        if (left <= 0) {
+          out.lines.push(`${actor.name}'s Lay on Hands pool is spent until a Long Rest.`)
+          break
+        }
+        let spent = 0
+        const cure = hasCondition(t, 'poisoned') && left >= 5
+        if (cure) {
+          out.effects.push({ type: 'remove_condition', targetId: t.id, conditionId: 'poisoned' })
+          spent += 5
+          left -= 5
+        }
+        const amount = Math.min(left, Math.max(0, t.maxHp - Math.max(0, t.hp)))
+        if (amount > 0) {
+          out.effects.push({ type: 'heal', targetId: t.id, amount })
+          spent += amount
+        }
+        actor.layOnHandsSpent = (actor.layOnHandsSpent || 0) + spent
+        out.lines.push(`🙌 ${actor.name} lays hands on ${t.id === actor.id ? 'themselves' : t.name}${amount ? `, restoring ${amount} HP` : ''}${cure ? `${amount ? ' and' : ','} curing the poison` : ''} (${layOnHandsLeft(actor)} left in the pool).`)
+        break
+      }
       if (ability.id === 'help_ally') {
         if (t.id === actor.id) {
           out.lines.push(`⚠️ **${actor.name}** cannot use Help on themselves! A friendly conscious ally must initiate Help.`)
