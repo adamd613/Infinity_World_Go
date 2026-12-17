@@ -431,3 +431,25 @@ test('Hero traits: Shield Bastion, Elemental Affinity, Infernal Retribution, Eld
   const save = resolveSaveAbility(caster, tough, ABILITIES.fireball, () => 0.42, { others: [] })
   assert.ok(/Tenacious Spirit/.test(save.rolls[0].label), save.rolls[0].label + ' ' + save.rolls[0].total + ' vs ' + save.rolls[0].dc)
 })
+
+test('Levels 6-10 grant class powers, and a level with a subclass power grants the class power too', async () => {
+  const { applyLevelUp } = await import('../shared/state.js')
+  const { CLASS_LEVEL_UNLOCKS, ABILITIES, getSubclassesForArchetype } = await import('../shared/rules.js')
+  for (const arch of ['vanguard', 'shadowblade', 'arcanist', 'warden', 'ranger', 'bard', 'warlock', 'monk']) {
+    const s: any = createStarterGameState()
+    const h = s.entities[s.partyIds[0]]
+    h.archetype = arch
+    h.level = 1
+    h.subclass = undefined
+    for (let l = 2; l <= 10; l++) {
+      const choices: any = {}
+      if (l === 3) choices.chosenSubclassId = getSubclassesForArchetype(arch)[0]?.id
+      applyLevelUp(s, h.id, choices)
+    }
+    for (const l of [3, 4, 6, 8, 10]) {
+      const id = CLASS_LEVEL_UNLOCKS[arch][l]?.abilityId
+      assert.ok(id && ABILITIES[id], `${arch} L${l}`)
+      assert.ok(h.abilities.includes(id), `${arch} missing ${id} at L${l}`)
+    }
+  }
+})

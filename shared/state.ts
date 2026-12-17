@@ -952,23 +952,22 @@ export function applyLevelUp(
   m.hp = Math.min(m.maxHp, m.hp + (m.maxHp - oldMaxHp))
 
   // 4. Unlock Ability: Check chosen ability, subclass ability, or base class unlock
-  let abilityName: string | undefined
-  let abilityToUnlock = choices.unlockedAbilityId
-
-  if (!abilityToUnlock && m.subclass && SUBCLASSES[m.subclass]) {
+  // A level can bring both a class power and a subclass power: grant every one of them.
+  const unlocks: string[] = []
+  if (choices.unlockedAbilityId) unlocks.push(choices.unlockedAbilityId)
+  if (m.subclass && SUBCLASSES[m.subclass]) {
     const scUnlock = SUBCLASSES[m.subclass].unlocksByLevel[nextLevel]
-    if (scUnlock) abilityToUnlock = scUnlock.abilityId
+    if (scUnlock) unlocks.push(scUnlock.abilityId)
   }
-
-  if (!abilityToUnlock) {
-    const classUnlock = CLASS_LEVEL_UNLOCKS[m.archetype]?.[nextLevel]
-    if (classUnlock) abilityToUnlock = classUnlock.abilityId
+  const classUnlock = CLASS_LEVEL_UNLOCKS[m.archetype]?.[nextLevel]
+  if (classUnlock) unlocks.push(classUnlock.abilityId)
+  const gained: string[] = []
+  for (const id of unlocks) {
+    if (!ABILITIES[id] || m.abilities.includes(id)) continue
+    m.abilities.push(id)
+    gained.push(ABILITIES[id].name)
   }
-
-  if (abilityToUnlock && !m.abilities.includes(abilityToUnlock)) {
-    m.abilities.push(abilityToUnlock)
-    abilityName = ABILITIES[abilityToUnlock]?.name || abilityToUnlock
-  }
+  const abilityName: string | undefined = gained.length ? gained.join(' & ') : undefined
 
   // 5. Replenish ability uses
   m.abilityUses = initialUses(m.abilities)

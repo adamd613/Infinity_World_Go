@@ -283,6 +283,31 @@ export const ABILITIES: Record<string, Ability> = {
   battle_roar: A({ id: 'battle_roar', name: 'Battle Roar', icon: '🦁', cost: 'action', kind: 'save', target: 'any', range: 4, radius: 2, attribute: 'presence', saveAttribute: 'resilience', dice: '2d6', damageType: 'force', applies: makeCondition('prone', 1), uses: 1, recharge: 'short_rest', description: 'Thundering war cry in radius 2: 2d6 force damage (Resilience save for half) and knocks foes Prone on fail (1/Short Rest).' }),
   hypnotic_pattern: A({ id: 'hypnotic_pattern', name: 'Hypnotic Pattern', icon: '✨', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 2, attribute: 'presence', saveAttribute: 'awareness', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'Swirling mesmerizing lights in radius 2 (Awareness save): Stuns hostiles for 1 turn (1/Long Rest).' }),
   words_of_creation: A({ id: 'words_of_creation', name: 'Words of Creation', icon: '📜', cost: 'action', kind: 'heal', target: 'ally', range: 8, radius: 3, attribute: 'presence', dice: '3d8+4', applies: makeCondition('blessed', 2), uses: 1, recharge: 'long_rest', description: 'Restore 3d8+4 + Presence HP to allies in radius 3, cleanse ailments, and grant Blessed for 2 turns (1/Long Rest).' }),
+  // ── Level 6-10 class powers ──
+  sundering_blow: A({ id: 'sundering_blow', name: 'Sundering Blow', icon: '🪓', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '3d8', damageType: 'slashing', applies: makeCondition('bleeding', 2), uses: 2, recharge: 'short_rest', description: 'A rending overhead blow: 3d8 slashing and Bleeding for 2 turns (2/Short Rest).' }),
+  rallying_cry: A({ id: 'rallying_cry', name: 'Rallying Cry', icon: '📯', cost: 'bonus', kind: 'heal', target: 'self', range: 0, radius: 3, attribute: 'presence', dice: '2d6+2', uses: 1, recharge: 'short_rest', description: 'A bellow that steadies the line: allies within 3 cells recover 2d6+2 HP (Bonus Action, 1/Short Rest).' }),
+  titans_wrath: A({ id: 'titans_wrath', name: "Titan's Wrath", icon: '⛰️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '5d10', damageType: 'bludgeoning', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'An earth-splitting strike: 5d10 bludgeoning and Stunned for a turn (1/Long Rest).' }),
+  blinding_powder: A({ id: 'blinding_powder', name: 'Blinding Powder', icon: '🌫️', cost: 'bonus', kind: 'save', target: 'any', range: 4, radius: 1, attribute: 'agility', saveAttribute: 'awareness', applies: makeCondition('blinded', 2), uses: 2, recharge: 'short_rest', description: 'Fling a pouch of stinging powder: foes within 1 cell make an Awareness save or are Blinded for 2 turns (Bonus Action, 2/Short Rest).' }),
+  assassins_strike: A({ id: 'assassins_strike', name: "Assassin's Strike", icon: '🗡️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '4d6', damageType: 'piercing', applies: makeCondition('bleeding', 3), uses: 2, recharge: 'short_rest', description: 'A killing thrust between the plates: 4d6 piercing and Bleeding for 3 turns (2/Short Rest).' }),
+  thousand_cuts: A({ id: 'thousand_cuts', name: 'Thousand Cuts', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '7d6', damageType: 'slashing', uses: 1, recharge: 'long_rest', description: 'A blur of blades: 7d6 slashing (1/Long Rest).' }),
+  cone_of_cold: A({ id: 'cone_of_cold', name: 'Cone of Cold', icon: '🧊', cost: 'action', kind: 'save', target: 'any', range: 6, radius: 2, attribute: 'intellect', saveAttribute: 'resilience', dice: '5d8', damageType: 'cold', applies: makeCondition('slowed', 2), uses: 1, recharge: 'long_rest', description: 'A blast of killing frost in radius 2: 5d8 cold (Resilience save for half) and Slowed (1/Long Rest).' }),
+  disintegrate: A({ id: 'disintegrate', name: 'Disintegrate', icon: '🟢', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'agility', dice: '8d6+10', damageType: 'force', uses: 1, recharge: 'long_rest', description: 'A thin green ray: 8d6+10 force (Agility save for half) (1/Long Rest).' }),
+  prismatic_spray: A({ id: 'prismatic_spray', name: 'Prismatic Spray', icon: '🌈', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 2, attribute: 'intellect', saveAttribute: 'agility', dice: '8d6', damageType: 'force', applies: makeCondition('blinded', 1), uses: 1, recharge: 'long_rest', description: 'Seven rays of shifting colour in radius 2: 8d6 (Agility save for half) and Blinded (1/Long Rest).' }),
+  shield_of_faith: A({ id: 'shield_of_faith', name: 'Shield of Faith', icon: '🛡️', cost: 'bonus', kind: 'buff', target: 'ally', range: 6, attribute: 'awareness', applies: makeCondition('warded', 10), uses: 2, recharge: 'long_rest', description: 'A shimmering field guards an ally: +2 Defense for 10 turns (Bonus Action, 2/Long Rest).' }),
+  mass_cure_wounds: A({ id: 'mass_cure_wounds', name: 'Mass Cure Wounds', icon: '💖', cost: 'action', kind: 'heal', target: 'ally', range: 8, radius: 2, attribute: 'awareness', dice: '3d8+3', uses: 1, recharge: 'long_rest', description: 'A wave of healing light: allies within 2 cells of the target recover 3d8+3 HP (1/Long Rest).' }),
+  banishing_smite: A({ id: 'banishing_smite', name: 'Banishing Smite', icon: '🌟', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '5d10', damageType: 'radiant', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'A blow that half-hurls the foe from this plane: 5d10 radiant and Stunned for a turn (1/Long Rest).' }),
+  lightning_arrow: A({ id: 'lightning_arrow', name: 'Lightning Arrow', icon: '⚡', cost: 'action', kind: 'attack', target: 'any', range: 10, radius: 1, attribute: 'agility', dice: '4d8', damageType: 'lightning', uses: 2, recharge: 'long_rest', description: 'An arrow that bursts into lightning: 4d8 to foes within 1 cell of the target (2/Long Rest).' }),
+  conjure_barrage: A({ id: 'conjure_barrage', name: 'Conjure Barrage', icon: '🏹', cost: 'action', kind: 'attack', target: 'any', range: 8, radius: 2, attribute: 'agility', dice: '5d6', damageType: 'piercing', uses: 1, recharge: 'long_rest', description: 'Your shot splits into a hundred: 5d6 piercing to foes in radius 2 (1/Long Rest).' }),
+  swift_quiver: A({ id: 'swift_quiver', name: 'Swift Quiver', icon: '🎯', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('hasted', 3), uses: 1, recharge: 'long_rest', description: 'Your quiver refills itself and your hands blur: Hasted for 3 turns (Bonus Action, 1/Long Rest).' }),
+  shatter: A({ id: 'shatter', name: 'Shatter', icon: '🔊', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 1, attribute: 'presence', saveAttribute: 'resilience', dice: '3d8', damageType: 'thunder', uses: 2, recharge: 'long_rest', description: 'A ringing note that cracks stone and bone: 3d8 thunder in radius 1 (Resilience save for half) (2/Long Rest).' }),
+  mass_healing_word: A({ id: 'mass_healing_word', name: 'Mass Healing Word', icon: '🎶', cost: 'bonus', kind: 'heal', target: 'ally', range: 8, radius: 3, attribute: 'presence', dice: '2d4+3', uses: 1, recharge: 'long_rest', description: 'A few words of hope: allies within 3 cells of the target recover 2d4+3 HP (Bonus Action, 1/Long Rest).' }),
+  power_word_stun: A({ id: 'power_word_stun', name: 'Power Word Stun', icon: '💬', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'resilience', applies: makeCondition('stunned', 2), uses: 1, recharge: 'long_rest', description: 'One word of power: the target makes a Resilience save or is Stunned for 2 turns (1/Long Rest).' }),
+  hunger_of_hadar: A({ id: 'hunger_of_hadar', name: 'Hunger of Hadar', icon: '🕳️', cost: 'action', kind: 'save', target: 'any', range: 10, radius: 2, attribute: 'presence', saveAttribute: 'agility', dice: '3d6', damageType: 'cold', applies: makeCondition('blinded', 1), uses: 1, recharge: 'long_rest', description: 'Open a rift of starless void in radius 2: 3d6 cold (Agility save for half) and Blinded (1/Long Rest).' }),
+  finger_of_death: A({ id: 'finger_of_death', name: 'Finger of Death', icon: '☠️', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'resilience', dice: '7d8+15', damageType: 'necrotic', uses: 1, recharge: 'long_rest', description: 'Negative energy tears through the target: 7d8+15 necrotic (Resilience save for half) (1/Long Rest).' }),
+  dark_star: A({ id: 'dark_star', name: 'Dark Star', icon: '🌑', cost: 'action', kind: 'save', target: 'any', range: 10, radius: 2, attribute: 'presence', saveAttribute: 'resilience', dice: '8d8', damageType: 'necrotic', uses: 1, recharge: 'long_rest', description: 'A collapsing sphere of crushing dark in radius 2: 8d8 necrotic (Resilience save for half) (1/Long Rest).' }),
+  diamond_soul: A({ id: 'diamond_soul', name: 'Diamond Soul', icon: '💎', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'awareness', applies: makeCondition('blessed', 3), uses: 2, recharge: 'short_rest', description: 'Ki hardens body and will: Blessed (+2 to attacks and saves) for 3 turns (Bonus Action, 2/Short Rest - Ki).' }),
+  ki_blast: A({ id: 'ki_blast', name: 'Ki Blast', icon: '🔵', cost: 'action', kind: 'attack', target: 'enemy', range: 4, attribute: 'agility', dice: '4d10', damageType: 'force', uses: 2, recharge: 'short_rest', description: 'Hurl a sphere of focused ki: 4d10 force (2/Short Rest - Ki).' }),
+  empty_body: A({ id: 'empty_body', name: 'Empty Body', icon: '👻', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('shadow_clone', 3), uses: 1, recharge: 'long_rest', description: 'Turn half-insubstantial: +3 Defense for 3 turns (1/Long Rest).' }),
 
   // ─────────────────────────────────────────── Warlock Abilities
   eldritch_blast: A({ id: 'eldritch_blast', name: 'Eldritch Blast', icon: '👁️', cost: 'action', kind: 'attack', target: 'enemy', range: 10, attribute: 'presence', dice: '1d10', damageType: 'force', description: 'A crackling beam of violet force energy dealing 1d10 + Presence damage.' }),
@@ -1582,48 +1607,72 @@ export const CLASS_LEVEL_UNLOCKS: Record<ArchetypeId, Record<number, LevelUnlock
     3: { level: 3, abilityId: 'whirlwind', title: 'Whirlwind', description: 'Devastating 360-degree cleave striking all adjacent foes.' },
     4: { level: 4, abilityId: 'iron_bulwark', title: 'Iron Bulwark', description: 'Enter an impregnable stance: +3 Defense and warded protection for 3 turns.' },
     5: { level: 5, abilityId: 'earthshaker', title: 'Earthshaker', description: 'Shockwave slam dealing 3d8 damage and knocking all foes prone.' },
+    6: { level: 6, abilityId: 'sundering_blow', title: 'Sundering Blow', description: 'A rending blow that leaves the foe bleeding.' },
+    8: { level: 8, abilityId: 'rallying_cry', title: 'Rallying Cry', description: 'A bellow that heals allies within 3 cells.' },
+    10: { level: 10, abilityId: 'titans_wrath', title: "Titan's Wrath", description: 'An earth-splitting strike that stuns.' },
   },
   shadowblade: {
     2: { level: 2, abilityId: 'envenomed_strike', title: 'Envenomed Strike', description: 'Venomous strike inflicting persistent poison.' },
     3: { level: 3, abilityId: 'shadow_step', title: 'Shadow Step', description: 'Phase through shadows to teleport across the battlefield and turn hidden.' },
     4: { level: 4, abilityId: 'death_mark', title: 'Death Mark', description: 'Mark a target: allies deal +4 damage when attacking them.' },
     5: { level: 5, abilityId: 'fan_of_knives', title: 'Fan of Knives', description: 'Hurl a cone of poison-coated throwing knives for 3d6 damage.' },
+    6: { level: 6, abilityId: 'blinding_powder', title: 'Blinding Powder', description: 'Blind foes in a small area as a bonus action.' },
+    8: { level: 8, abilityId: 'assassins_strike', title: "Assassin's Strike", description: 'A killing thrust that leaves the foe bleeding.' },
+    10: { level: 10, abilityId: 'thousand_cuts', title: 'Thousand Cuts', description: 'A blur of blades for 7d6.' },
   },
   arcanist: {
     2: { level: 2, abilityId: 'scorch', title: 'Scorch', description: 'Blazing ray igniting the target with ongoing burning damage.' },
     3: { level: 3, abilityId: 'chain_lightning', title: 'Chain Lightning', description: 'Forked lightning bolt arcing through multiple hostiles.' },
     4: { level: 4, abilityId: 'fireball', title: 'Fireball', description: 'Cataclysmic explosion dealing 4d6 fire damage in radius 2.' },
     5: { level: 5, abilityId: 'meteor_strike', title: 'Meteor Strike', description: 'Call down a flaming celestial meteor dealing 5d8 devastation.' },
+    6: { level: 6, abilityId: 'cone_of_cold', title: 'Cone of Cold', description: 'Killing frost that slows.' },
+    8: { level: 8, abilityId: 'disintegrate', title: 'Disintegrate', description: 'A ray of 8d6+10 force.' },
+    10: { level: 10, abilityId: 'prismatic_spray', title: 'Prismatic Spray', description: 'Seven blinding rays in radius 2.' },
   },
   warden: {
     2: { level: 2, abilityId: 'healing_word', title: 'Healing Word', description: 'Quick bonus action prayer healing an ally from across the room.' },
     3: { level: 3, abilityId: 'divine_smite', title: 'Divine Smite', description: 'Surge holy radiance into your hammer, crushing the wicked.' },
     4: { level: 4, abilityId: 'sanctuary_field', title: 'Sanctuary Field', description: 'Sacred protective zone giving +3 DEF and regeneration.' },
     5: { level: 5, abilityId: 'sunburst_slam', title: 'Sunburst Slam', description: 'Radiant holy leap dealing 3d10 damage and blinding foes.' },
+    6: { level: 6, abilityId: 'shield_of_faith', title: 'Shield of Faith', description: '+2 Defense on an ally for 10 turns.' },
+    8: { level: 8, abilityId: 'mass_cure_wounds', title: 'Mass Cure Wounds', description: 'Heal allies in radius 2.' },
+    10: { level: 10, abilityId: 'banishing_smite', title: 'Banishing Smite', description: 'A radiant blow that stuns.' },
   },
   ranger: {
     2: { level: 2, abilityId: 'umbral_strike', title: 'Umbral Strike', description: 'Fire a gloom-imbued arrow with advantage from shadow.' },
     3: { level: 3, abilityId: 'shadow_walk', title: 'Shadow Walk', description: 'Vanish into stealth as a bonus action, gaining Hidden for 2 turns.' },
     4: { level: 4, abilityId: 'volley_of_arrows', title: 'Volley of Arrows', description: 'Rain a storm of arrows down upon an area in radius 2.' },
     5: { level: 5, abilityId: 'call_of_the_wild', title: 'Call of the Wild', description: 'Primal roar: all party members gain +3 Speed and Blessed.' },
+    6: { level: 6, abilityId: 'lightning_arrow', title: 'Lightning Arrow', description: 'An arrow that bursts into lightning.' },
+    8: { level: 8, abilityId: 'conjure_barrage', title: 'Conjure Barrage', description: 'A hundred arrows in radius 2.' },
+    10: { level: 10, abilityId: 'swift_quiver', title: 'Swift Quiver', description: 'Hasted for 3 turns.' },
   },
   bard: {
     2: { level: 2, abilityId: 'extra_strike', title: 'Battle Flourish', description: 'A flamboyant dueling strike delivered with lethal elegance.' },
     3: { level: 3, abilityId: 'hypnotic_pattern', title: 'Hypnotic Pattern', description: 'Kaleidoscopic light display that Stuns enemies in radius 2.' },
     4: { level: 4, abilityId: 'battle_roar', title: 'Battle Roar', description: 'Thundering war cry knocking surrounding hostiles prone.' },
     5: { level: 5, abilityId: 'words_of_creation', title: 'Words of Creation', description: 'Chant syllables of creation, healing party members and cleansing conditions.' },
+    6: { level: 6, abilityId: 'shatter', title: 'Shatter', description: 'A ringing note of thunder in radius 1.' },
+    8: { level: 8, abilityId: 'mass_healing_word', title: 'Mass Healing Word', description: 'Heal allies in radius 3 as a bonus action.' },
+    10: { level: 10, abilityId: 'power_word_stun', title: 'Power Word Stun', description: 'Stun a foe for 2 turns.' },
   },
   warlock: {
     2: { level: 2, abilityId: 'scorching_ray', title: 'Scorching Ray', description: 'Hurl three concentrated rays of fiery doom for 3d6 damage.' },
     3: { level: 3, abilityId: 'shadow_blade', title: 'Shadow Blade', description: 'Manifest a blade of pure shadow that bypasses physical armor.' },
     4: { level: 4, abilityId: 'soul_rend', title: 'Soul Rend', description: 'Siphon health from your victim while dealing heavy necrotic damage.' },
     5: { level: 5, abilityId: 'hurl_through_hell', title: 'Hurl Through Hell', description: 'Banish a foe through the horrifying depths of the Lower Planes.' },
+    6: { level: 6, abilityId: 'hunger_of_hadar', title: 'Hunger of Hadar', description: 'A rift of void that blinds.' },
+    8: { level: 8, abilityId: 'finger_of_death', title: 'Finger of Death', description: '7d8+15 necrotic.' },
+    10: { level: 10, abilityId: 'dark_star', title: 'Dark Star', description: 'A collapsing sphere of dark in radius 2.' },
   },
   monk: {
     2: { level: 2, abilityId: 'wholeness_of_body', title: 'Wholeness of Body', description: 'Channel internal ki to heal hit points and purge conditions.' },
     3: { level: 3, abilityId: 'open_hand_slam', title: 'Open Hand Slam', description: 'Devastating palm strike dealing 2d8 damage and knocking foes prone.' },
     4: { level: 4, abilityId: 'stunning_strike', title: 'Pressure Point Mastery', description: 'Target nerve clusters to incapacitate and stun your foe.' },
     5: { level: 5, abilityId: 'quivering_palm', title: 'Quivering Palm', description: 'Set lethal vibrations through the foe body for 4d10 force damage.' },
+    6: { level: 6, abilityId: 'diamond_soul', title: 'Diamond Soul', description: 'Blessed for 3 turns as a bonus action.' },
+    8: { level: 8, abilityId: 'ki_blast', title: 'Ki Blast', description: 'A 4d10 force sphere at range.' },
+    10: { level: 10, abilityId: 'empty_body', title: 'Empty Body', description: '+3 Defense for 3 turns.' },
   },
 }
 
@@ -3715,6 +3764,18 @@ export function ensureCommonTactics(e: Entity): void {
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
   // Class features that work on their own are listed with the hero's passives, so the sheet can show them.
   if (e.faction === 'party') {
+    // Backfill class powers up to the hero's level (older saves, and heroes whose subclass power used to
+    // replace the class power of the same level).
+    const unlocks = e.archetype ? CLASS_LEVEL_UNLOCKS[e.archetype as ArchetypeId] : undefined
+    if (unlocks) {
+      for (let l = 2; l <= (e.level || 1); l++) {
+        const id = unlocks[l]?.abilityId
+        if (id && ABILITIES[id] && !e.abilities.includes(id)) {
+          e.abilities.push(id)
+          if (e.abilityUses && ABILITIES[id].uses && e.abilityUses[id] === undefined) e.abilityUses[id] = ABILITIES[id].uses!
+        }
+      }
+    }
     e.rangeBonus = computeRangeBonus(e)
     // Wind Step and Nimble Escape: Disengage as a Bonus Action.
     if ((hasTrait(e, 'wind_step') || hasTrait(e, 'nimble_escape')) && !e.abilities.includes('cunning_disengage')) e.abilities.push('cunning_disengage')
