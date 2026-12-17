@@ -4832,8 +4832,11 @@ export function computeTacticalHitPreview(
     !isMelee && isThreatened(attacker, others) ? 'disadvantage' : 'none'
   )
 
+  const sharpshooter = !isMelee && Boolean(attacker.feats?.includes('sharpshooter'))
+  if (sharpshooter) lowGround = false
+  const coverApplied = sharpshooter ? 0 : terrain.coverBonus
   const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : lowGround ? -2 : 0) + weaponAttackEnchant(attacker, ability.attribute, ability.damageType)
-  const targetDef = effectiveDefense(target, others) + terrain.coverBonus
+  const targetDef = effectiveDefense(target, others) + coverApplied
   const need = targetDef - atkModVal
   const baseP = Math.min(0.95, Math.max(0.05, (21 - need) / 20))
   const effectiveP =
@@ -4845,7 +4848,9 @@ export function computeTacticalHitPreview(
 
   if (highGround) tags.push('⬆️ High Ground +2')
   else if (lowGround) tags.push('⬇️ Low Ground -2')
-  if (terrain.coverBonus > 0) tags.push(`🛡️ Cover +${terrain.coverBonus}`)
+  if (coverApplied > 0) tags.push(`🛡️ Cover +${coverApplied}`)
+  if (sharpshooter && terrain.coverBonus > 0) tags.push('🏹 Sharpshooter: cover ignored')
+  if (isMelee && (hasCondition(target, 'stunned') || hasCondition(target, 'frozen'))) tags.push('💥 Helpless: hits are critical')
   if (terrain.obscured) tags.push(`💨 ${terrain.obscuredReason || 'Obscured'}`)
   if (advantage === 'advantage') tags.push('✨ Advantage')
   if (advantage === 'disadvantage') tags.push('⚠️ Disadvantage')
