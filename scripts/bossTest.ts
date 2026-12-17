@@ -255,3 +255,25 @@ test('Undead Fortitude: a ghoul may get back up, but never from radiant', async 
     Math.random = realRandom
   }
 })
+
+test('Nimble Escape: a gnarlkin archer in melee slips away without opportunity attacks', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    const h = s.entities[s.partyIds[0]]
+    const a = createEnemy('gnarlkin_archer' as any, 'arch', undefined, h.x + 1, h.z, 1)
+    s.entities.arch = a
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'arch'], combatantResources: {} }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/Nimble Escape/.test(text), text.slice(-600))
+    assert.ok(!/OPPORTUNITY ATTACK/.test(text))
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -3542,6 +3542,9 @@ export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity
     && !hasCondition(o, 'stunned') && !hasCondition(o, 'frozen') && Math.max(Math.abs(o.x - target.x), Math.abs(o.z - target.z)) <= 1)
 }
 
+/** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */
+export const NIMBLE_ESCAPE: ReadonlySet<string> = new Set(['gnarlkin_raider', 'gnarlkin_archer'])
+
 /** Shambling dead that may shrug off a killing blow (5e Undead Fortitude). */
 export const UNDEAD_FORTITUDE: ReadonlySet<string> = new Set(['ash_ghoul', 'bog_wretch'])
 

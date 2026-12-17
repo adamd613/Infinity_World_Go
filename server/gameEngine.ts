@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  NIMBLE_ESCAPE,
   ensureCommonTactics,
   damageAffinity,
   rollDeathSave,
@@ -755,6 +756,13 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
+
+  // Nimble Escape: gnarlkin slip away as a bonus action. An archer caught in melee disengages before repositioning.
+  if (NIMBLE_ESCAPE.has(enemy.template || '') && tacticalPlan?.role === 'ranged' && livingParty.some((p) => chebyshev(p, enemy) <= 1)
+    && !hasCondition(enemy, 'disengaged')) {
+    enemy.conditions.push({ id: 'disengaged', name: 'Disengaged', turns: 1 })
+    pushCombatLog(state, events, `💨 ${enemy.name} nimbly slips out of reach (Nimble Escape).`)
+  }
 
   if (tacticalPlan && tacticalPlan.kind === 'shoot_barrel') {
     events.actionAnims.push({
@@ -1572,6 +1580,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && PACK_TACTICS.has(target.template)) parts.push('Pack Tactics: advantage when an ally is beside you')
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
   if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
+  if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)
   return parts.join('\n')
 }
