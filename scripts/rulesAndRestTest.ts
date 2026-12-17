@@ -226,6 +226,7 @@ console.log(`✓ Dense fog correctly imposes disadvantage on distant ranged atta
 console.log('\n--- Testing Downed State & D&D 5e Death Saves ---')
 // Apply lethal damage to companion
 companion.hp = 10
+companion.relentlessUsed = true // a half-orc's Relentless Endurance would keep them up
 applyEffect(state, { type: 'damage', targetId: companion.id, amount: 20 })
 
 if (companion.hp !== 0) {

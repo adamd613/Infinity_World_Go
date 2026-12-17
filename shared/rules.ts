@@ -2145,7 +2145,7 @@ function snapCr(cr: number): number {
 
 export const DIFFICULTY_TUNING: Record<'explorer' | 'balanced' | 'tactician', { hp: number; hit: number; dmg: number; extraPotion: boolean }> = {
   explorer: { hp: 0.85, hit: -1, dmg: 0, extraPotion: false },
-  balanced: { hp: 1.2, hit: 1, dmg: 1, extraPotion: false },
+  balanced: { hp: 1.3, hit: 1, dmg: 1, extraPotion: false },
   tactician: { hp: 1.45, hit: 2, dmg: 2, extraPotion: true },
 }
 

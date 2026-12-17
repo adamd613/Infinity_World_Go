@@ -464,6 +464,9 @@ test('Rampage: a gnoll that drops a hero lunges at another beside it', async () 
     const [a, b] = s.partyIds.map((id: string) => s.entities[id])
     a.hp = 1; b.hp = b.maxHp = 300
     a.defense = 10; b.defense = 18 // the gnoll goes for the wounded, lightly armored hero first
+    a.race = 'human'; b.race = 'human' // no Relentless Endurance or Halfling Luck to muddy the roll
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
     b.x = a.x; b.z = a.z + 1
     const g = createEnemy('gnoll_hunter' as any, 'g', undefined, a.x + 1, a.z, 1)
     g.disposition = 'hostile'
