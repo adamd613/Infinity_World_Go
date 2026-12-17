@@ -175,6 +175,7 @@ export type ConditionId =
   | 'prone'
   | 'surrendered'
   | 'fleeing'
+  | 'turned'
   | 'burning'
   | 'poisoned'
   | 'hidden'

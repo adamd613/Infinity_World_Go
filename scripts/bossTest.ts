@@ -121,3 +121,20 @@ test('a level 3 monk deflects arrows; a level 5 shadowblade evades blasts', asyn
   const saved = resolveSaveAbility(archer, rogue, blast, () => 0.99)
   assert.equal(saved.effects.filter((e: any) => e.type === 'damage').length, 0, saved.lines.join(' | '))
 })
+
+test('a warden turns nearby undead; turned undead flee and recover when hurt', async () => {
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  const w = s.entities[s.partyIds[0]]
+  w.archetype = 'warden'; w.level = 3; w.abilities = ['dash', 'turn_undead']; w.abilityUses = { turn_undead: 1 }; w.attributes.awareness = 30
+  s.entities.sk = { id: 'sk', name: 'Skeleton', template: 'skeleton_warrior', faction: 'enemy', disposition: 'hostile', level: 1, hp: 13, maxHp: 13, defense: 13, speed: 6, x: w.x + 2, z: w.z, conditions: [], abilities: ['basic_attack'], attributes: { awareness: 1 } }
+  s.entities.gob = { id: 'gob', name: 'Raider', template: 'gnarlkin_raider', faction: 'enemy', disposition: 'hostile', level: 1, hp: 10, maxHp: 10, defense: 12, speed: 6, x: w.x - 2, z: w.z, conditions: [], abilities: ['basic_attack'], attributes: {} }
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'sk', 'gob'], combatantResources: {} }
+  const out = executeGameAction({ action: 'ability', state: s, actorId: w.id, abilityId: 'turn_undead', targetId: w.id } as any)
+  const sk = out.state.entities.sk
+  assert.ok(sk.conditions.some((c: any) => c.id === 'turned'), out.combatLines.join(' | '))
+  assert.ok(!out.state.entities.gob.conditions.some((c: any) => c.id === 'turned'))
+  applyEffect(out.state, { type: 'damage', targetId: 'sk', amount: 2, damageType: 'bludgeoning' } as any)
+  assert.ok(!out.state.entities.sk.conditions.some((c: any) => c.id === 'turned'))
+})

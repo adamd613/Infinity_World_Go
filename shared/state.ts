@@ -1221,6 +1221,10 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         break
       }
       let remainingDmg = Math.max(0, Math.round(fx.amount))
+      if (fx.amount > 0 && t.conditions?.some((c) => c.id === 'turned')) {
+        t.conditions = t.conditions.filter((c) => c.id !== 'turned')
+        lines.push(`${t.name} is hurt and shakes off the Turning.`)
+      }
       const regen = monsterRegeneration(t)
       if (regen && fx.damageType && regen.stoppedBy.includes(fx.damageType)) t.regenBlocked = true
       if (!fx.affinityDone && fx.damageType) {

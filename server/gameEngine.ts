@@ -622,6 +622,33 @@ function gatherAoETargets(state: GameState, actor: Entity, ab: Ability, centerTa
 const MINDLESS_FOE = /skeleton|zombie|golem|ooze|cube|construct|sentinel|wight|ghoul|spawn|mimic|devourer|treant|behemoth|elemental|undead|wraith|specter|revenant/i
 const BEAST_FOE = /wolf|bear|drake|owlbear|harpy|beast|gryphon|spider|basilisk|stalker|hound|boar|rat|bat|serpent|crocodile|cat/i
 
+/** Bolt as far from the party as this turn allows. */
+function fleeFromParty(state: GameState, enemy: Entity, events: EventSink): void {
+  if (!state.scene) return
+  const heroes = party(state).filter((p) => p.hp > 0)
+  if (!heroes.length) return
+  const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemy.id] })
+  const speed = effectiveSpeed(enemy, state.combat.round || 1, true)
+  const field = flood(grid, { x: enemy.x, z: enemy.z }, Math.max(1, speed))
+  let best: GridPoint | null = null
+  let bestD = -1
+  for (let z = 0; z < grid.d; z++) {
+    for (let x = 0; x < grid.w; x++) {
+      if (!Number.isFinite(field.dist[idx(grid, x, z)])) continue
+      const d = Math.min(...heroes.map((h) => chebyshev(h, { x, z })))
+      if (d > bestD) { bestD = d; best = { x, z } }
+    }
+  }
+  if (best) {
+    const path = pathTo(grid, field, best)
+    if (path && path.length) {
+      events.walkedPaths[enemy.id] = [{ x: enemy.x, z: enemy.z }, ...path]
+      enemy.x = best.x
+      enemy.z = best.z
+    }
+  }
+}
+
 /**
  * Badly hurt and losing, a living foe may break: beasts flee, people throw down their weapons and
  * beg for mercy, so a fight can end in talk. Bosses and the mindless fight on. Returns true when the
@@ -652,27 +679,7 @@ export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventS
   enemy.conditions = [...(enemy.conditions || []).filter((c) => c.id !== 'surrendered' && c.id !== 'fleeing'),
     { id: beast ? 'fleeing' : 'surrendered', name: beast ? 'Fleeing' : 'Surrendered', turns: -1 }]
   if (beast && state.scene) {
-    // Bolt as far from the party as this turn allows.
-    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemy.id] })
-    const speed = effectiveSpeed(enemy, state.combat.round || 1, true)
-    const field = flood(grid, { x: enemy.x, z: enemy.z }, Math.max(1, speed))
-    let best: GridPoint | null = null
-    let bestD = -1
-    for (let z = 0; z < grid.d; z++) {
-      for (let x = 0; x < grid.w; x++) {
-        if (!Number.isFinite(field.dist[idx(grid, x, z)])) continue
-        const d = Math.min(...heroes.map((h) => chebyshev(h, { x, z })))
-        if (d > bestD) { bestD = d; best = { x, z } }
-      }
-    }
-    if (best) {
-      const path = pathTo(grid, field, best)
-      if (path && path.length) {
-        events.walkedPaths[enemy.id] = [{ x: enemy.x, z: enemy.z }, ...path]
-        enemy.x = best.x
-        enemy.z = best.z
-      }
-    }
+    fleeFromParty(state, enemy, events)
     events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'FLEES', color: '#facc15' })
     pushCombatLog(state, events, `${enemy.name} breaks and flees the fight!`)
   } else {
@@ -689,6 +696,13 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   const livingParty = party(state).filter((p) => p.hp > 0)
   if (livingParty.length === 0) return
+  // Turned undead can only flee from the holy power until it wears off or they are hurt.
+  if (hasCondition(enemy, 'turned')) {
+    fleeFromParty(state, enemy, events)
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'TURNED', color: '#fde68a' })
+    pushCombatLog(state, events, `✨ ${enemy.name} is Turned and flees from the holy light.`)
+    return
+  }
   // A badly hurt foe with a Healing Draught drinks it (a bonus action) before acting.
   if ((enemy.potions || 0) > 0 && enemy.hp <= Math.ceil(enemy.maxHp * 0.35)) {
     enemy.potions = (enemy.potions || 0) - 1

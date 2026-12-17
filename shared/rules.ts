@@ -99,6 +99,7 @@ export type { Race, RaceId, Trait, CompanionProfile }
 export const CONDITIONS: Record<ConditionId, { name: string; icon: string; description: string }> = {
   surrendered: { name: 'Surrendered', icon: '🏳️', description: 'Has thrown down their weapon and begs for mercy. Out of the fight.' },
   fleeing: { name: 'Fleeing', icon: '💨', description: 'Broke and ran from the fight.' },
+  turned: { name: 'Turned', icon: '✨', description: 'Undead driven back by holy power: it can only flee. Ends if it takes damage.' },
   prone: { name: 'Prone', icon: '🛌', description: 'Knocked down. Melee attacks against it have advantage; ranged attacks have disadvantage.' },
   burning: { name: 'Burning', icon: '🔥', description: 'Takes 1d4 fire damage at the start of each turn.' },
   poisoned: { name: 'Poisoned', icon: '☠️', description: 'Attack rolls have disadvantage.' },
@@ -236,6 +237,7 @@ export const ABILITIES: Record<string, Ability> = {
   // Subclass: Chronoturge
   offhand_strike: A({ id: 'offhand_strike', name: 'Off-Hand Strike', icon: '🗡️', cost: 'bonus', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d4', damageType: 'piercing', description: 'Two-weapon fighting: a quick jab with your off-hand blade for 1d4 + Agility piercing (Bonus Action).' }),
   cutting_words: A({ id: 'cutting_words', name: 'Cutting Words', icon: '🗯️', cost: 'reaction', kind: 'utility', target: 'enemy', range: 12, attribute: 'presence', uses: 2, recharge: 'short_rest', description: 'Reaction: when a foe within 60 ft is about to hit an ally, a cutting jibe subtracts 1d8 from its attack roll. Used automatically (2/Short Rest).' }),
+  turn_undead: A({ id: 'turn_undead', name: 'Turn Undead', icon: '✨', cost: 'action', kind: 'utility', target: 'self', range: 0, radius: 6, attribute: 'awareness', uses: 1, recharge: 'short_rest', description: 'Channel Divinity: undead within 30 ft make an Awareness save or are Turned for 3 turns, fleeing from you until they take damage (1/Short Rest).' }),
   action_surge: A({ id: 'action_surge', name: 'Action Surge', icon: '💢', cost: 'bonus', kind: 'utility', target: 'self', range: 0, attribute: 'might', uses: 1, recharge: 'short_rest', description: 'Push past your limits: gain one extra Action this turn. Costs no Action or Bonus Action (1/Short Rest).' }),
   temporal_haste: A({ id: 'temporal_haste', name: 'Temporal Haste', icon: '⌛', cost: 'bonus', kind: 'buff', target: 'ally', range: 6, attribute: 'intellect', applies: makeCondition('hasted', 2), uses: 2, recharge: 'long_rest', description: 'Accelerate an ally for 2 turns: +1 Action, +3 Speed, and +2 to attacks and saving throws (2/Long Rest).' }),
   time_dilation: A({ id: 'time_dilation', name: 'Time Dilation', icon: '⏳', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('slowed', 2), uses: 2, recharge: 'long_rest', description: 'Warp time around a hostile (Resilience save): halves movement speed and prevents Bonus Actions & Reactions for 2 turns (2/Long Rest).' }),
@@ -3430,6 +3432,11 @@ export function ensureCommonTactics(e: Entity): void {
     e.abilities.push('cutting_words')
     if (e.abilityUses && e.abilityUses.cutting_words === undefined) e.abilityUses.cutting_words = 2
   }
+  // Wardens channel divinity to Turn Undead from level 2.
+  if (e.archetype === 'warden' && (e.level || 1) >= 2 && !e.abilities.includes('turn_undead')) {
+    e.abilities.push('turn_undead')
+    if (e.abilityUses && e.abilityUses.turn_undead === undefined) e.abilityUses.turn_undead = 1
+  }
   // Vanguards (fighters) learn Action Surge at level 2, as in 5e.
   if (e.archetype === 'vanguard' && (e.level || 1) >= 2 && !e.abilities.includes('action_surge')) {
     e.abilities.push('action_surge')
@@ -3505,6 +3512,12 @@ export const REGENERATION: Partial<Record<EnemyTemplateId, { amount: number; sto
 
 export function monsterRegeneration(e: Entity): { amount: number; stoppedBy: string[] } | undefined {
   return e.template ? REGENERATION[e.template as EnemyTemplateId] : undefined
+}
+
+const UNDEAD_RE = /skelet|zombie|ghoul|ghast|wight|wraith|lich|vampire|undead|ghost|specter|spectre|revenant|wretch|mummy|banshee/i
+
+export function isUndead(e: Entity): boolean {
+  return UNDEAD_RE.test(`${e.template || ''} ${e.name || ''}`)
 }
 
 export interface DamageAffinity {
@@ -3628,6 +3641,25 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
     out.rolls.push(...o.rolls)
     out.effects.push(...o.effects)
     out.lines.push(...o.lines)
+  }
+
+  if (ability.id === 'turn_undead') {
+    const dc = saveDC(actor, 'awareness')
+    const undead = (ctx.others || []).filter((e) => e.hp > 0 && e.faction !== 'party' && isUndead(e)
+      && Math.max(Math.abs(e.x - actor.x), Math.abs(e.z - actor.z)) <= (ability.radius || 6))
+    out.lines.push(`✨ ${actor.name} raises a holy symbol and commands the dead to flee!`)
+    if (!undead.length) out.lines.push('No undead are close enough to feel it.')
+    for (const u of undead) {
+      const save = rollSavingThrow(u, 'awareness', dc, `${u.name} resists Turn Undead`, 'none', rng)
+      out.rolls.push(save)
+      if (save.success) {
+        out.lines.push(`${u.name} shrugs off the holy command.`)
+      } else {
+        out.effects.push({ type: 'condition', targetId: u.id, condition: { id: 'turned', name: 'Turned', turns: 3 } })
+        out.lines.push(`💫 **${u.name}** is Turned and recoils from ${actor.name}!`)
+      }
+    }
+    return out
   }
 
   switch (ability.kind) {
