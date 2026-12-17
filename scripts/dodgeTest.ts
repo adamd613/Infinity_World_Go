@@ -48,3 +48,12 @@ test('shooting with an enemy beside you is at disadvantage', async () => {
   const stab = resolveAttack(archer, near, { attribute: 'agility', dice: '1d4', label: 'Dagger', melee: true, others: [archer, near, far] })
   assert.doesNotMatch(stab.rolls[0].label, /Threatened/)
 })
+
+test('attacking up at higher ground costs 2', () => {
+  const a: any = { id: 'a', name: 'A', faction: 'party', level: 1, hp: 10, maxHp: 10, x: 0, z: 0, conditions: [], attributes: { agility: 10 } }
+  const t: any = { id: 't', name: 'T', faction: 'enemy', hp: 10, maxHp: 10, x: 5, z: 0, conditions: [], attributes: {} }
+  const up = resolveAttack(a, t, { attribute: 'agility', dice: '1d6', label: 'Bow', melee: false, lowGround: true, rng: () => 0.5 })
+  const flat = resolveAttack(a, t, { attribute: 'agility', dice: '1d6', label: 'Bow', melee: false, rng: () => 0.5 })
+  assert.match(up.rolls[0].label, /Low Ground -2/)
+  assert.equal(up.rolls[0].total, flat.rolls[0].total - 2)
+})

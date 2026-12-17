@@ -2575,6 +2575,8 @@ export interface AttackOptions {
   applies?: Condition
   melee?: boolean
   highGround?: boolean
+  /** Attacking up at a target on higher ground: -2 (BG3). */
+  lowGround?: boolean
   scene?: SceneBlueprint
   rng?: Rng
   others?: Entity[]
@@ -2655,7 +2657,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   )
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
   const d20 = rollD20(adv, rng)
-  const highGroundBonus = o.highGround ? 2 : 0
+  const highGroundBonus = o.highGround ? 2 : o.lowGround ? -2 : 0
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
   const bonus = attackBonus(attacker, o.attribute) + highGroundBonus + enchant
   const total = d20.kept + bonus
@@ -2669,7 +2671,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const rawHit = d20.kept >= critThreshold || (d20.kept !== 1 && total >= def)
   const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised'))
   const hit = crit || rawHit
-  const highGroundTag = o.highGround ? ' [High Ground +2]' : ''
+  const highGroundTag = o.highGround ? ' [High Ground +2]' : o.lowGround ? ' [Low Ground -2]' : ''
   out.rolls.push({
     kind: 'attack',
     label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}`,
@@ -3485,10 +3487,12 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
 
         // Calculate High Ground Advantage (+2 attack roll when elevated above target)
         let highGround = false
+        let lowGround = false
         if (ctx.scene?.heights) {
           const aElev = ctx.scene.heights[actor.z * ctx.scene.width + actor.x] || 0
           const tElev = ctx.scene.heights[t.z * ctx.scene.width + t.x] || 0
           if (aElev > tElev) highGround = true
+          else if (aElev < tElev) lowGround = true
         }
 
         const atkOutcome = resolveAttack(actor, t, {
@@ -3502,6 +3506,7 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
           applies: ability.applies,
           melee: ability.range <= 1,
           highGround,
+          lowGround,
           scene: ctx.scene,
           others: ctx.others,
           rng,
@@ -4692,10 +4697,12 @@ export function computeTacticalHitPreview(
   }
 
   let highGround = false
+  let lowGround = false
   if (scene?.heights) {
     const aElev = scene.heights[attacker.z * scene.width + attacker.x] || 0
     const tElev = scene.heights[target.z * scene.width + target.x] || 0
     if (aElev > tElev) highGround = true
+    else if (aElev < tElev) lowGround = true
   }
 
   if (ability.kind === 'save') {
@@ -4745,7 +4752,7 @@ export function computeTacticalHitPreview(
     !isMelee && isThreatened(attacker, others) ? 'disadvantage' : 'none'
   )
 
-  const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : 0) + weaponAttackEnchant(attacker, ability.attribute, ability.damageType)
+  const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : lowGround ? -2 : 0) + weaponAttackEnchant(attacker, ability.attribute, ability.damageType)
   const targetDef = effectiveDefense(target, others) + terrain.coverBonus
   const need = targetDef - atkModVal
   const baseP = Math.min(0.95, Math.max(0.05, (21 - need) / 20))
@@ -4757,6 +4764,7 @@ export function computeTacticalHitPreview(
         : baseP
 
   if (highGround) tags.push('⬆️ High Ground +2')
+  else if (lowGround) tags.push('⬇️ Low Ground -2')
   if (terrain.coverBonus > 0) tags.push(`🛡️ Cover +${terrain.coverBonus}`)
   if (terrain.obscured) tags.push(`💨 ${terrain.obscuredReason || 'Obscured'}`)
   if (advantage === 'advantage') tags.push('✨ Advantage')
