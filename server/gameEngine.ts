@@ -838,6 +838,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     } else {
       pushCombatLog(state, events, `${enemy.name} struggles against ${g?.name ?? 'the grapple'} and stays held.`)
     }
+    return
   }
 
   // Nimble Escape: gnarlkin slip away as a bonus action. An archer caught in melee disengages before repositioning.
