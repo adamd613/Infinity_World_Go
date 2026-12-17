@@ -104,3 +104,17 @@ test('Indomitable: a level 9 vanguard rerolls one failed save per long rest', as
   const again = resolveSaveAbility(foe, v, ABILITIES.shove, () => rolls[Math.min(n++, 1)])
   assert.ok(!/Indomitable/.test(again.rolls[0].label))
 })
+
+test('Shield is cast at most twice per short rest', async () => {
+  const { createPartyMember, ensureCommonTactics } = await import('../shared/rules.js')
+  const w: any = createPartyMember('warlock' as any, 'Wy', 'wy')
+  ensureCommonTactics(w)
+  assert.ok(w.abilities.includes('shield_reaction'))
+  w.defense = 12
+  const foe: any = { id: 'f', name: 'Foe', faction: 'enemy', level: 1, hp: 20, maxHp: 20, x: 1, z: 0, conditions: [], attributes: { might: 10 } }
+  const shields = [0, 1, 2].map(() => {
+    const res: any = { actionAvailable: true, bonusAvailable: true, reactionAvailable: true, movementLeft: 6 }
+    return resolveAttack(foe, w, { label: 'Swing', attribute: 'might', dice: '1d6', melee: true, rng: () => 0.6, defenderResource: res } as any)
+  }).map((o: any) => /Shield/.test(o.rolls[0].label))
+  assert.deepEqual(shields, [true, true, false])
+})

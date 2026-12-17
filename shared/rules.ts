@@ -184,7 +184,7 @@ export const ABILITIES: Record<string, Ability> = {
   throw_item: A({ id: 'throw_item', name: 'Throw', icon: '☄️', cost: 'action', kind: 'utility', target: 'tile', range: 6, radius: 1, attribute: 'might', description: 'Hurl a flask, healing potion, or improvised stone up to 30 ft (6 cells). Splash Healing Draughts to revive downed allies or shatter Oil/Alchemist\'s Fire to trigger elemental chains!' }),
 
   // Iconic Reactions (D&D 5e / BG3 Reaction System)
-  shield_reaction: A({ id: 'shield_reaction', name: 'Shield', icon: '🛡️✨', cost: 'reaction', kind: 'buff', target: 'self', range: 0, attribute: 'intellect', applies: makeCondition('warded', 1), description: 'An invisible barrier of magical force erupts to protect you (Reaction). When hit by an attack, gain +5 Defense to turn hits into misses.' }),
+  shield_reaction: A({ id: 'shield_reaction', name: 'Shield', icon: '🛡️✨', cost: 'reaction', kind: 'buff', target: 'self', range: 0, attribute: 'intellect', applies: makeCondition('warded', 1), uses: 2, recharge: 'short_rest', description: 'An invisible barrier of magical force erupts to protect you (Reaction). When an attack would hit, gain +5 Defense to turn it into a miss. Cast automatically (2/Short Rest).' }),
   riposte: A({ id: 'riposte', name: 'Riposte', icon: '⚔️↩️', cost: 'reaction', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8', damageType: 'slashing', description: 'When a hostile misses you with a melee attack, spend your reaction to retaliate with an immediate counter-strike.' }),
   uncanny_dodge: A({ id: 'uncanny_dodge', name: 'Uncanny Dodge', icon: '💨🤸', cost: 'reaction', kind: 'buff', target: 'self', range: 0, attribute: 'agility', description: 'When an attacker hits you with an attack, use your reaction to halve the attack incoming damage.' }),
 
@@ -2895,9 +2895,13 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     !hasCondition(target, 'slowed') &&
     !hasCondition(target, 'surprised') &&
     (target.abilities?.includes('shield_reaction') || target.archetype === 'arcanist' || target.archetype === 'warlock') &&
+    (target.abilityUses?.shield_reaction ?? 2) > 0 &&
     o.allowReactions !== false
 
   if (canShield && !crit && total < def + 5) {
+    // Shield costs a spell: twice per short rest.
+    if (!target.abilityUses) target.abilityUses = {}
+    target.abilityUses.shield_reaction = (target.abilityUses.shield_reaction ?? 2) - 1
     if (o.defenderResource) o.defenderResource.reactionAvailable = false
     out.effects.push({ type: 'reaction_spent', targetId: target.id })
     out.effects.push({ type: 'condition', targetId: target.id, condition: makeCondition('warded', 1) })
@@ -3538,6 +3542,8 @@ export function ensureCommonTactics(e: Entity): void {
     e.abilities.push('patient_defense')
     if (e.abilityUses && e.abilityUses.patient_defense === undefined) e.abilityUses.patient_defense = 2
   }
+  // Warlocks and arcanists know Shield; it is tracked on the bar so rests restore it.
+  if ((e.archetype === 'warlock' || e.archetype === 'arcanist') && !e.abilities.includes('shield_reaction')) e.abilities.push('shield_reaction')
   // Wardens carry a pool of healing in their hands (Lay on Hands), from level 1.
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
   // Wardens channel divinity to Turn Undead from level 2.
