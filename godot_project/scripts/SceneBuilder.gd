@@ -136,6 +136,51 @@ const PROP_KIT_PATHS := [
 	"res://assets/props/interactables_kit.glb",
 ]
 
+## Obstacle types whose kit model has another name.
+const OBSTACLE_ALIASES := {
+	"ship_anchor": "anchor",
+	"winged_reliquary": "wing_reliquary",
+	"sci_fi_console": "console",
+	"statue_gargoyle_perch": "statue_gargoyle",
+	"collapsed_column": "rubble",
+	"chandelier_fallen": "rubble",
+	"runic_monolith": "ancient_menhir",
+	"stasis_obelisk": "obelisk",
+	"obsidian_spire": "obelisk",
+	"hellfire_pillar": "pillar_temple",
+	"magma_vent": "rock_lava",
+	"lava_geyser": "rock_lava",
+	"ice_throne": "royal_throne",
+	"med_pod": "warp_core",
+	"cryo_pod": "warp_core",
+	"conduit_pipe": "steampunk_pipe",
+	"steam_boiler": "steampunk_gear",
+	"crane_gantry": "timber_post",
+	"cargo_net": "haystack",
+	"harpoon_ballista": "ballista_turret",
+	"security_turret": "ballista_turret",
+	"airlock_door": "iron_portcullis",
+	"holo_command_table": "holo_command_table",
+}
+
+## How tall kit props stand (metres), when the obstacle doesn't say.
+const PROP_HEIGHTS := {
+	"wooden_watchtower": 4.2, "ship_mast": 4.0, "windmill": 4.2, "totem_pole": 3.0, "ancient_menhir": 2.8,
+	"runic_monolith": 2.8, "obsidian_spire": 3.0, "banner_war_standard": 2.6, "wardrobe": 2.0, "bookshelf": 2.1,
+	"prison_bars": 2.3, "iron_maiden": 2.2, "gibbet_cage": 2.4, "soul_cage": 2.2, "suit_of_armor": 2.0,
+	"server_mainframe": 2.2, "camp_tent_pavilion": 2.4, "merchant_wagon": 1.9, "market_stall": 2.2,
+	"siege_catapult": 2.0, "crane_gantry": 3.0, "royal_throne": 1.9, "ice_throne": 1.9, "holy_font": 1.2,
+	"bed": 0.8, "pew_bench": 0.9, "study_desk": 1.0, "bar_counter": 1.15, "alchemist_workbench": 1.1,
+	"planning_map_table": 1.0, "blacksmith_anvil": 0.9, "training_dummy": 1.8, "treasure_hoard": 0.9,
+	"bone_pile": 0.6, "arcane_circle": 0.15, "spike_grate": 0.25, "hollow_log": 0.8, "mushroom": 1.6,
+	"hearth_oven": 1.8, "weapon_rack": 1.7, "potion_rack": 1.8, "wine_rack": 1.9, "statue_gargoyle_perch": 2.2,
+	"celestial_orrery": 2.0, "warp_core": 2.6, "cryo_pod": 2.1, "med_pod": 1.6, "gothic_candelabra": 2.0,
+	"lightning_conduit": 2.6, "frozen_pillar": 2.6, "cannon": 1.1, "ballista_turret": 1.5, "harpoon_ballista": 1.5,
+	"ship_wheel": 1.6, "ship_anchor": 1.8, "ship_railing": 1.1, "steam_boiler": 2.0, "conduit_pipe": 1.4,
+	"winged_reliquary": 1.8, "incense_burner": 1.2, "cyber_kiosk": 2.1, "scarecrow": 2.0, "saguaro_cactus": 2.6,
+	"tree_oak": 4.0, "tree_pine": 4.4, "tree_palm": 4.2, "altar_lectern": 1.3, "airlock_door": 2.6,
+}
+
 const OBSTACLE_MESH_MAP := {
 	"pillar": "prop_pillar_gothic",
 	"pillar_temple": "prop_pillar_temple",
@@ -618,9 +663,16 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bo
 
 	var pos := Vector3((ox + ow * 0.5) * tile_size, ground_y(int(ox), int(oz)), (oz + od * 0.5) * tile_size)
 	var mesh_key: String = OBSTACLE_MESH_MAP.get(kind, "")
+	# Most props have a model named after them in the prop kits (prop_<type>); use it before a plain box.
+	if mesh_key.is_empty():
+		var alias: String = OBSTACLE_ALIASES.get(kind, kind)
+		if prop_mesh_cache.has("prop_" + alias):
+			mesh_key = "prop_" + alias
 	if not passable and not mesh_key.is_empty() and ow <= 2.0 and od <= 2.0:
-		var tgt_h := oh if oh > 0.2 else (2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35)
+		var tgt_h := oh if oh > 0.2 else float(PROP_HEIGHTS.get(kind, 2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35))
 		var mat: Material = weathered_wood_mat if kind in ["table", "crate", "barrel", "bookshelf", "tent", "barricade"] else weathered_stone_mat
+		if not OBSTACLE_MESH_MAP.has(kind):
+			mat = null  # kit props keep their own painted materials
 		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, mat):
 			return
 
