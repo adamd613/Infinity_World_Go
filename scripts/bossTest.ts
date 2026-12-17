@@ -35,3 +35,14 @@ test('a boss at half HP roars into Bloodied Fury once', async () => {
   assert.ok((st.entities.b.tempHp || 0) > 0)
   assert.ok(st.log.some((l: any) => /Bloodied|bloodied/.test(l.text)))
 })
+
+test('melee hits on a stunned foe are criticals; ranged ones are not', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const hero: any = { id: 'h', name: 'Hero', faction: 'party', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 16, agility: 16 } }
+  const foe: any = { id: 'f', name: 'Ogre', faction: 'enemy', hp: 50, maxHp: 50, defense: 5, x: 1, z: 0, conditions: [{ id: 'stunned', name: 'Stunned', turns: 1 }], attributes: {} }
+  const rng = () => 0.5 // d20 = 11, hits defense 5
+  const melee = resolveAttack(hero, foe, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng } as any)
+  assert.equal(melee.rolls[0].critical, true)
+  const ranged = resolveAttack(hero, foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, rng } as any)
+  assert.equal(ranged.rolls[0].critical, false)
+})

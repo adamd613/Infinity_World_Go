@@ -2669,12 +2669,14 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       ? 19
       : 20
   const rawHit = d20.kept >= critThreshold || (d20.kept !== 1 && total >= def)
-  const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised'))
+  // 5e: a melee hit on a paralysed (frozen or stunned) or unconscious foe is always a critical.
+  const helpless = o.melee !== false && (hasCondition(target, 'frozen') || hasCondition(target, 'stunned') || (target.hp <= 0 && target.faction === 'party'))
+  const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised')) || (rawHit && helpless)
   const hit = crit || rawHit
   const highGroundTag = o.highGround ? ' [High Ground +2]' : o.lowGround ? ' [Low Ground -2]' : ''
   out.rolls.push({
     kind: 'attack',
-    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}`,
+    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}${rawHit && helpless && d20.kept < critThreshold ? ' [Helpless - Auto Crit]' : ''}`,
     actorName: attacker.name,
     dice: d20.dice,
     sides: 20,
