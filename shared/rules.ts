@@ -3542,6 +3542,13 @@ export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity
     && !hasCondition(o, 'stunned') && !hasCondition(o, 'frozen') && Math.max(Math.abs(o.x - target.x), Math.abs(o.z - target.z)) <= 1)
 }
 
+/** Shambling dead that may shrug off a killing blow (5e Undead Fortitude). */
+export const UNDEAD_FORTITUDE: ReadonlySet<string> = new Set(['ash_ghoul', 'bog_wretch'])
+
+export function hasUndeadFortitude(e: Entity): boolean {
+  return Boolean(e.template && UNDEAD_FORTITUDE.has(e.template)) || /zombie/i.test(e.name || '')
+}
+
 /** Foes steeped in magic roll saves against spells with advantage (5e Magic Resistance). */
 export const MAGIC_RESISTANCE: ReadonlySet<string> = new Set(['githyanki_warrior', 'rune_knight', 'intellect_devourer', 'sunstone_sentinel', 'astral_reaver'])
 

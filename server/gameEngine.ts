@@ -48,6 +48,7 @@ import {
   monsterRegeneration,
   PACK_TACTICS,
   hasMagicResistance,
+  hasUndeadFortitude,
   ensureCommonTactics,
   damageAffinity,
   rollDeathSave,
@@ -1570,6 +1571,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (regen) parts.push(`Regenerates ${regen.amount} HP a turn; ${regen.stoppedBy.join(' or ')} stops it`)
   if (target.template && PACK_TACTICS.has(target.template)) parts.push('Pack Tactics: advantage when an ally is beside you')
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
+  if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)
   return parts.join('\n')
 }

@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { adjustForAffinity, applyDifficulty, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { adjustForAffinity, applyDifficulty, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -1239,7 +1239,17 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         t.tempHp = (t.tempHp || 0) - absorbed
         remainingDmg -= absorbed
       }
+      const wasUp = t.hp > 0
       t.hp = Math.max(0, t.hp - remainingDmg)
+      // Undead Fortitude: shambling dead may refuse to fall (Resilience save, DC 5 + the damage) unless it was radiant.
+      if (wasUp && t.hp === 0 && t.faction !== 'party' && fx.damageType !== 'radiant' && hasUndeadFortitude(t)) {
+        const dc = 5 + remainingDmg
+        const roll = Math.floor(Math.random() * 20) + 1 + attrMod(t.attributes?.resilience ?? 10)
+        if (roll >= dc) {
+          t.hp = 1
+          lines.push(`🧟 **Undead Fortitude!** ${t.name} lurches back up (${roll} vs DC ${dc}). Radiant damage would stop it.`)
+        }
+      }
       lines.push(...concentrationCheck(state, t, remainingDmg))
       if (t.hp === 0) {
         if (t.faction === 'party') {

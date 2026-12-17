@@ -239,3 +239,19 @@ test('Magic Resistance: githyanki save against spells with advantage, not agains
   const shove = resolveSaveAbility(mage, gith, ABILITIES.shove, () => 0.3)
   assert.ok(!/Magic Resistance/.test(shove.rolls[0].label))
 })
+
+test('Undead Fortitude: a ghoul may get back up, but never from radiant', async () => {
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const realRandom = Math.random
+  Math.random = () => 0.99 // a natural 20 on the Fortitude save
+  try {
+    const s: any = createStarterGameState()
+    s.entities.gh = { id: 'gh', name: 'Ash Ghoul', template: 'ash_ghoul', faction: 'enemy', hp: 4, maxHp: 20, x: 20, z: 20, conditions: [], attributes: { resilience: 12 } }
+    applyEffect(s, { type: 'damage', targetId: 'gh', amount: 6, damageType: 'slashing' } as any)
+    assert.equal(s.entities.gh.hp, 1)
+    applyEffect(s, { type: 'damage', targetId: 'gh', amount: 3, damageType: 'radiant' } as any)
+    assert.equal(s.entities.gh.hp, 0)
+  } finally {
+    Math.random = realRandom
+  }
+})
