@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  LEADERSHIP,
   PARRY,
   hasFrightfulPresence,
   isRechargeAbility,
@@ -870,6 +871,18 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
+
+  // Leadership: a commander's first act is a rallying cry. Its allies within 6 attack with +2 for 3 turns.
+  if (enemy.template && LEADERSHIP.has(enemy.template) && !enemy.leadershipUsed) {
+    const troops = Object.values(state.entities).filter((a) => a.id !== enemy.id && a.hp > 0 && a.faction === enemy.faction && chebyshev(a, enemy) <= 6)
+    if (troops.length >= 1) {
+      enemy.leadershipUsed = true
+      for (const t of troops) applyEffect(state, { type: 'condition', targetId: t.id, condition: { id: 'blessed', name: 'Rallied', turns: 3 } })
+      events.actionAnims.push({ entityId: enemy.id, actionType: 'cast', targetX: enemy.x, targetZ: enemy.z })
+      events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'RALLY!', color: '#f59e0b' })
+      pushCombatLog(state, events, `📯 ${enemy.name} bellows a rallying cry: ${troops.map((t) => t.name).join(', ')} fight with +2 for 3 turns (Leadership). It uses its bonus action; its attack follows.`)
+    }
+  }
 
   // Support casters keep their side standing: heal the most badly hurt ally in reach before fighting.
   const mend = (enemy.abilities || []).map((id) => ABILITIES[id]).find((a): a is Ability => Boolean(a && a.kind === 'heal' && a.target === 'ally'
@@ -1742,6 +1755,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
   if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
+  if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')
   if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')
   if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')

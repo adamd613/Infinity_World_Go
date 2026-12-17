@@ -367,6 +367,8 @@ export interface Entity {
   layOnHandsSpent?: number
   /** Indomitable (vanguard L9) used since the last Long Rest. */
   indomitableUsed?: boolean
+  /** A commander's rallying cry (Leadership) already sounded this fight. */
+  leadershipUsed?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

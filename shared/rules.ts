@@ -3647,6 +3647,9 @@ export function layOnHandsLeft(e: Entity): number {
   return Math.max(0, 5 * (e.level || 1) - (e.layOnHandsSpent || 0))
 }
 
+/** Commanders who rally their troops once a fight (5e hobgoblin captain's Leadership). */
+export const LEADERSHIP: ReadonlySet<string> = new Set(['hobgoblin_warlord', 'high_inquisitor'])
+
 /** Foes trained to turn a blade: +2 Defense against one melee hit a round (5e Parry). */
 export const PARRY: ReadonlySet<string> = new Set(['rune_knight', 'crypt_wight', 'hobgoblin_warlord', 'githyanki_warrior', 'astral_reaver'])
 

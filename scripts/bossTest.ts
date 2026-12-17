@@ -411,3 +411,31 @@ test('Hollow Star Priest heals a badly hurt ally instead of attacking', async ()
     Math.random = realRandom
   }
 })
+
+test('Leadership: a hobgoblin warlord rallies nearby allies once a fight', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    const ids = s.partyIds
+    for (const id of ids) { s.entities[id].hp = s.entities[id].maxHp = 300 }
+    const h = s.entities[ids[0]]
+    const w = createEnemy('hobgoblin_warlord' as any, 'w', undefined, h.x + 2, h.z, 4)
+    const r = createEnemy('gnarlkin_raider' as any, 'r', undefined, h.x + 1, h.z, 4)
+    w.disposition = 'hostile'; r.disposition = 'hostile'
+    s.entities.w = w; s.entities.r = r
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...ids, 'w', 'r'], combatantResources: {} }
+    let st = s
+    for (const id of ids) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.ok(st.log.some((l: any) => /Leadership/.test(l.text)), st.log.slice(-8).map((l: any) => l.text).join(' | '))
+    assert.equal(st.entities.w.leadershipUsed, true)
+    const rallies = () => st.log.filter((l: any) => /rallying cry/.test(l.text)).length
+    for (const id of ids) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.equal(rallies(), 1)
+  } finally {
+    Math.random = realRandom
+  }
+})
