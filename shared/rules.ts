@@ -2813,6 +2813,20 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     }
   }
 
+  // Spellcasting foes cast Shield (+5 Defense) against a hit that would land, twice a fight, once between their turns.
+  if (hit && !crit && o.allowReactions !== false && canCastFoeShield(target) && total < def + 5) {
+    target.parryUsed = true
+    target.shieldsLeft = (target.shieldsLeft ?? 2) - 1
+    out.effects.push({ type: 'reaction_spent', targetId: target.id })
+    const lastRoll = out.rolls[out.rolls.length - 1]
+    if (lastRoll) {
+      lastRoll.success = false
+      lastRoll.label += ' [Deflected by Shield]'
+    }
+    out.lines.push(`🛡️ REACTION: ${target.name} casts Shield (${total} vs Defense ${def + 5}), deflecting ${attacker.name}'s ${o.label}! (${target.shieldsLeft} left)`)
+    return out
+  }
+
   // Parry: trained duelists among the foes add +2 Defense against one melee hit a round that would only just land.
   if (hit && !crit && o.melee !== false && o.allowReactions !== false && canParry(target) && total < def + 2) {
     target.parryUsed = true
@@ -3655,6 +3669,14 @@ export function layOnHandsLeft(e: Entity): number {
 
 /** Commanders who rally their troops once a fight (5e hobgoblin captain's Leadership). */
 export const LEADERSHIP: ReadonlySet<string> = new Set(['hobgoblin_warlord', 'high_inquisitor'])
+
+/** Spellcasting foes who know Shield (twice a fight). */
+export const FOE_SHIELD: ReadonlySet<string> = new Set(['sepulcher_lich', 'mind_flayer', 'ulitharid', 'mire_hag'])
+
+export function canCastFoeShield(e: Entity): boolean {
+  return Boolean(e.template && FOE_SHIELD.has(e.template)) && e.faction !== 'party' && e.hp > 0 && !e.parryUsed && (e.shieldsLeft ?? 2) > 0
+    && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surprised')
+}
 
 /** Foes trained to turn a blade: +2 Defense against one melee hit a round (5e Parry). */
 export const PARRY: ReadonlySet<string> = new Set(['rune_knight', 'crypt_wight', 'hobgoblin_warlord', 'githyanki_warrior', 'astral_reaver'])

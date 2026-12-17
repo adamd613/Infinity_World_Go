@@ -369,6 +369,8 @@ export interface Entity {
   indomitableUsed?: boolean
   /** A commander's rallying cry (Leadership) already sounded this fight. */
   leadershipUsed?: boolean
+  /** Shield spells a spellcasting foe has left this fight. */
+  shieldsLeft?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

@@ -439,3 +439,16 @@ test('Leadership: a hobgoblin warlord rallies nearby allies once a fight', async
     Math.random = realRandom
   }
 })
+
+test('Spellcasting foes: a mind flayer casts Shield twice a fight, once a round', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const hero: any = { id: 'h', name: 'Hero', faction: 'party', level: 1, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 10 } }
+  const mf: any = { id: 'm', name: 'Mind Flayer', template: 'mind_flayer', faction: 'enemy', hp: 60, maxHp: 60, defense: 12, x: 1, z: 0, conditions: [], attributes: {} }
+  const swing = () => resolveAttack(hero, mf, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.6 } as any)
+  assert.ok(/Shield/.test(swing().rolls[0].label))
+  assert.ok(!/Shield/.test(swing().rolls[0].label)) // reaction spent this round
+  mf.parryUsed = false
+  assert.ok(/Shield/.test(swing().rolls[0].label))
+  mf.parryUsed = false
+  assert.ok(!/Shield/.test(swing().rolls[0].label)) // out of Shields
+})
