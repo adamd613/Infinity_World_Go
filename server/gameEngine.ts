@@ -58,6 +58,7 @@ import {
   scrollSpellId,
   CHAMPION_AFFIXES,
   makeChampion,
+  ENEMY_TEMPLATES,
   createEnemy,
   SUMMONS,
   weatherNote,
@@ -748,6 +749,26 @@ function deathBurst(state: GameState, dead: Entity, events: EventSink): void {
   }
 }
 
+/** Adds a defeated foe to the party's Bestiary (BG3-style monster notes in the journal). */
+function recordBestiary(state: GameState, foe: Entity) {
+  if (foe.faction === 'party' || foe.summonerId || (foe as any).bestiaryCounted) return
+  ;(foe as any).bestiaryCounted = true
+  const key = foe.template || foe.name.toLowerCase()
+  const tpl = foe.template ? ENEMY_TEMPLATES[foe.template as EnemyTemplateId] : undefined
+  if (!state.bestiary) state.bestiary = {}
+  const prev = state.bestiary[key]
+  // Notes describe the kind, not this one fight: leave out champion affixes and spent-this-fight markers.
+  const notes = affinityNote({ ...foe, champion: undefined, counterspellUsed: false, calledForHelp: false, leadershipUsed: false, parryUsed: false, displacementBroken: false, recharging: [] } as Entity)
+    .split('\n').filter((l) => !/ left$|Legendary Resistance/.test(l)).join('\n')
+  state.bestiary[key] = {
+    name: tpl?.name || foe.name,
+    description: tpl?.description || prev?.description,
+    defeated: (prev?.defeated || 0) + 1,
+    notes: notes || prev?.notes || 'Nothing unusual about it.',
+    firstScene: prev?.firstScene || state.scene?.name,
+  }
+}
+
 function processSlainEnemies(state: GameState, killer: Entity | undefined, candidates: Entity[], events: EventSink) {
   const partyLvl = Math.max(1, ...party(state).map((p) => p.level || 1))
   const isFiendWarlock = Boolean(
@@ -783,6 +804,7 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
           applyEffect(state, { type: 'temp_hp', targetId: h.id, amount: 3 })
           events.floatingTexts.push({ x: h.x, z: h.z, text: '+3 Temp HP', color: '#c084fc' })
         }
+        recordBestiary(state, targetAfter)
         const earnedXp = targetAfter.xpValue || (targetAfter as any).xp || 60
         grantPartyXp(state, earnedXp, `Defeated ${targetAfter.name}`, events)
 
@@ -800,7 +822,8 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
           pushCombatLog(state, events, `${targetAfter.name} never got to drink their Healing Draught: the party takes it.`)
           targetAfter.potions = 0
         }
-        const isBossFoe = Boolean(targetAfter.isBoss || (targetAfter.maxHp || 0) >= 40)
+        // Champions drop loot from the better table, like a boss.
+        const isBossFoe = Boolean(targetAfter.isBoss || targetAfter.champion || (targetAfter.maxHp || 0) >= 40)
         const isEliteFoe = Boolean((targetAfter.maxHp || 0) >= 24)
         if (isBossFoe || isEliteFoe || Math.random() < 0.35) {
           const lootItem = rollProceduralLoot(partyLvl, isBossFoe)

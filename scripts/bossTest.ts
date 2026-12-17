@@ -887,3 +887,28 @@ test('Champions: affixes toughen a foe; Vampiric heals off its hits, Blazing set
     Math.random = realRandom
   }
 })
+
+test('Bestiary: defeating a foe records its kind once per kill, with notes', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.95
+    const s: any = createStarterGameState()
+    s.scene.obstacles = []; s.scene.interactables = []; s.scene.surfaces = []
+    const a = s.entities[s.leaderId]
+    const foe = createEnemy('gnoll_hunter' as any, 'foe', undefined, a.x + 1, a.z, 1)
+    foe.hp = 1
+    s.entities.foe = foe
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'foe'], combatantResources: {} }
+    const r = executeGameAction({ action: 'attack', state: s, actorId: a.id, targetId: 'foe' } as any)
+    assert.ok(r.state.entities.foe.hp <= 0)
+    const entry = r.state.bestiary?.gnoll_hunter
+    assert.ok(entry, JSON.stringify(r.state.bestiary))
+    assert.equal(entry.defeated, 1)
+    assert.ok(entry.notes.length > 0)
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -761,7 +761,7 @@ func _render_inventory_rows() -> void:
 func _render_journal() -> void:
 	title_lbl.text = "ADVENTURE JOURNAL"
 	tab_bar.visible = true
-	for t in [["quests", "Quests"], ["npcs", "NPCs"], ["lore", "Lore"], ["zones", "Zones"]]:
+	for t in [["quests", "Quests"], ["npcs", "NPCs"], ["lore", "Lore"], ["bestiary", "Bestiary"], ["zones", "Zones"]]:
 		var tk: String = t[0]
 		_add_tab_button(tk, t[1], current_journal_tab == tk, func() -> void:
 			current_journal_tab = tk
@@ -816,6 +816,35 @@ func _render_journal() -> void:
 				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				lcard.add_child(l)
 				content_box.add_child(lcard)
+	elif current_journal_tab == "bestiary":
+		var beasts: Dictionary = GameBridge.game_state.get("bestiary", {}) if typeof(GameBridge.game_state.get("bestiary")) == TYPE_DICTIONARY else {}
+		if beasts.is_empty():
+			_add_section_label("Foes you defeat are recorded here, with what you learned about them.")
+		else:
+			var keys := beasts.keys()
+			keys.sort_custom(func(a, b) -> bool: return str(beasts[a].get("name", "")) < str(beasts[b].get("name", "")))
+			for k in keys:
+				var b: Dictionary = beasts[k]
+				var bcard := _make_card_box(Color(0.85, 0.36, 0.30, 0.65))
+				var bv := VBoxContainer.new()
+				bv.add_theme_constant_override("separation", 4)
+				bcard.add_child(bv)
+				var head := Label.new()
+				head.text = "%s   ×%d defeated" % [str(b.get("name", "?")), int(b.get("defeated", 0))]
+				head.add_theme_color_override("font_color", UIStyle.GOLD_PRIMARY)
+				bv.add_child(head)
+				var body := Label.new()
+				var lines: Array = []
+				if str(b.get("description", "")) != "":
+					lines.append(str(b.get("description")))
+				lines.append(str(b.get("notes", "")))
+				if str(b.get("firstScene", "")) != "":
+					lines.append("First met: %s" % str(b.get("firstScene")))
+				body.text = "\n".join(lines)
+				body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				body.add_theme_color_override("font_color", Color(0.82, 0.80, 0.76))
+				bv.add_child(body)
+				content_box.add_child(bcard)
 	elif current_journal_tab == "zones":
 		_render_map_rows()
 

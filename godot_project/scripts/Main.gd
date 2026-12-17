@@ -2601,6 +2601,12 @@ func _run_autotest_sequence() -> void:
 	await _capture_shot("autotest_02_playing.png")
 	await _shoot_exits()
 	if OS.has_environment("IW_EXIT_ONLY"):
+		# Visual check of the Bestiary page with a fixture entry (not part of the real game state).
+		GameBridge.game_state["bestiary"] = {"gnoll_hunter": {"name": "Gnoll Hunter", "description": "A hyena-headed raider with a longbow.", "defeated": 3, "notes": "Pack Tactics: advantage when an ally is beside you\nCalls for help when badly hurt (reinforcements arrive a round later)", "firstScene": "Ashen Hollow"}}
+		modals_overlay.current_journal_tab = "bestiary"
+		modals_overlay.open_mode("journal")
+		await get_tree().create_timer(0.6).timeout
+		await _capture_shot("autotest_02w_bestiary.png")
 		get_tree().quit()
 		return
 	# First use of each effect in this run (nothing has been cast yet), then a second use.

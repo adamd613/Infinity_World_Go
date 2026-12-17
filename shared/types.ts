@@ -1777,6 +1777,8 @@ export interface GameState {
   facts?: string[]
   /** Companion approval scores & tiers keyed by companion entityId. */
   companionApproval?: Record<string, CompanionApproval>
+  /** Bestiary: every kind of foe the party has defeated, with what they learned about it. Keyed by template. */
+  bestiary?: Record<string, { name: string; description?: string; defeated: number; notes: string; firstScene?: string }>
   /** Campfire talks already had, by companion id: the approval tiers each one has opened up at. */
   campfireTalks?: Record<string, ApprovalTier[]>
   /** Player/DM map layout & architectural preferences applied to generated scenes and re-rolls. */
