@@ -50,6 +50,8 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  resolveThrowItem,
+  listPartyThrowables,
   createEnemy,
   SUMMONS,
   weatherNote,
@@ -2315,6 +2317,47 @@ function moveFollowersBehind(
   })
 }
 
+function throwItem(state: GameState, actor: Entity, ab: Ability, targetId: string | undefined, targetX: number | undefined, targetZ: number | undefined, itemName: string | undefined, events: EventSink) {
+  const aimed = targetId ? state.entities[targetId] : undefined
+  const dest = aimed ? { x: aimed.x, z: aimed.z } : targetX !== undefined && targetZ !== undefined ? { x: targetX, z: targetZ } : null
+  if (!dest) {
+    pushSystemLog(state, events, 'Pick a spot to throw at.')
+    return
+  }
+  const reach = (ab.range || 6) + Math.max(0, attrMod(actor.attributes.might))
+  if (chebyshev(actor, dest) > reach) {
+    pushSystemLog(state, events, `That's too far to throw: ${actor.name} can reach ${reach} squares.`)
+    return
+  }
+  const throwables = listPartyThrowables(state.inventory)
+  const chosen = itemName
+    ? throwables.find((t) => t.name.toLowerCase() === itemName.toLowerCase())
+    : throwables.find((t) => t.spec.key !== 'improvised_stone' && t.spec.key !== 'healing_draught') || throwables[throwables.length - 1]
+  if (!chosen) {
+    pushSystemLog(state, events, `The party has no ${itemName} to throw.`)
+    return
+  }
+  const wasInCombat = state.combat.active
+  const result = resolveThrowItem(actor, chosen.name, dest, state.scene, state.entities)
+  if (result.consumedItem) applyEffect(state, { type: 'remove_item', itemName: chosen.name, quantity: 1 })
+  if (wasInCombat) {
+    const res = ensureCombatantResource(state, actor)
+    consumeCombatResource(res, 'action')
+    syncTopLevelCombatResources(state, actor.id)
+  }
+  events.actionAnims.push({ entityId: actor.id, actionType: 'attack', targetX: dest.x, targetZ: dest.z })
+  for (const r of result.rolls) events.rolls.push(r)
+  applyOutcomeWithFeedback(state, actor, { ...ab, radius: result.spec.radius }, dest, [], { effects: result.effects, rolls: [], lines: result.lines } as any, events)
+  const hit = [...new Set(result.effects.filter((fx) => fx.type === 'damage').map((fx) => (fx as any).targetId as string))]
+    .map((id) => state.entities[id]).filter(Boolean)
+  processSlainEnemies(state, actor, hit, events)
+  const hostileHit = hit.find((e) => e.faction === 'enemy' || e.disposition === 'hostile')
+  if (!wasInCombat && hostileHit && Object.values(state.entities).some((e) => (e.faction === 'enemy' || e.disposition === 'hostile') && e.hp > 0)) {
+    pushCombatLog(state, events, `${hostileHit.name} and their allies are alerted by the attack!`)
+    startCombat(state, events, actor.id, 'action')
+  }
+}
+
 function executeAbilityAction(
   state: GameState,
   actorId: string | undefined,
@@ -2322,7 +2365,8 @@ function executeAbilityAction(
   targetId: string | undefined,
   targetX: number | undefined,
   targetZ: number | undefined,
-  events: EventSink
+  events: EventSink,
+  itemName?: string,
 ) {
   const actor = currentActor(state, actorId)
   if (!actor || actor.faction !== 'party') {
@@ -2382,6 +2426,12 @@ function executeAbilityAction(
     events.floatingTexts.push({ x: actor.x, z: actor.z, text: 'DASH!', color: '#38bdf8' })
     pushCombatLog(state, events, `${actor.name} uses Dash, doubling movement this turn!`)
     addSfx(events, 'SFX_SpellCast')
+    return
+  }
+
+  // Throw: hurl a flask, a potion or a stone at a spot (BG3). The flask breaks there, hitting everyone around it.
+  if (ab.id === 'throw_item') {
+    throwItem(state, actor, ab, targetId, targetX, targetZ, itemName, events)
     return
   }
 
@@ -2980,7 +3030,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       }
     }
   } else if (action === 'ability' || action === 'attack') {
-    executeAbilityAction(state, payload.actorId, payload.abilityId || 'basic_attack', payload.targetId, payload.targetX, payload.targetZ, events)
+    executeAbilityAction(state, payload.actorId, payload.abilityId || 'basic_attack', payload.targetId, payload.targetX, payload.targetZ, events, payload.itemName)
   } else if (action === 'end_turn') {
     if (state.combat.active) {
       const actor = currentActor(state, payload.actorId)

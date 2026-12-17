@@ -1551,9 +1551,53 @@ func _run_action_hotkey(action: String) -> void:
 				_show_xp_banner("%s isn't one of your abilities" % action.capitalize())
 
 
+## What the hero is about to throw (BG3: pick the flask first, then aim it).
+var throw_item_name: String = ""
+var throw_menu: PopupMenu
+
+
+## Items in the pack that can be thrown, plus a stone that is always at hand. Matches the server's list.
+func _throwables() -> Array:
+	var out: Array = []
+	var rx := RegEx.create_from_string("(?i)alchemist|fire flask|oil flask|grease|water jug|acid|healing draught|healing potion")
+	for it in GameBridge.game_state.get("inventory", []):
+		if typeof(it) == TYPE_DICTIONARY and int(it.get("quantity", 0)) > 0 and rx.search(str(it.get("name", ""))) != null:
+			out.append({"name": str(it.get("name")), "qty": int(it.get("quantity", 0))})
+	out.append({"name": "Improvised Stone", "qty": -1})
+	return out
+
+
+func _open_throw_menu() -> void:
+	if throw_menu == null:
+		throw_menu = PopupMenu.new()
+		game_hud.add_child(throw_menu)
+		throw_menu.id_pressed.connect(func(i: int) -> void:
+			var items := _throwables()
+			if i < 0 or i >= items.size():
+				return
+			throw_item_name = str(items[i].get("name"))
+			GameBridge.pending_action = "ability"
+			GameBridge.pending_ability_id = "throw_item"
+			_sync_targeting_ui()
+			_rebuild_hero_dock(GameBridge.game_state)
+			_show_xp_banner("Throw %s: pick a spot" % throw_item_name)
+		)
+	throw_menu.clear()
+	var items := _throwables()
+	for i in range(items.size()):
+		var q := int(items[i].get("qty", 0))
+		throw_menu.add_item("%s%s" % [items[i].get("name"), "" if q < 0 else "  ×%d" % q], i)
+	throw_menu.reset_size()
+	throw_menu.position = Vector2i(get_viewport().get_mouse_position()) - Vector2i(0, throw_menu.size.y + 8)
+	throw_menu.popup()
+
+
 func _trigger_ability(ab_id: String) -> void:
 	var spec: Dictionary = GameBridge.abilities.get(ab_id, {})
 	AudioManager.play_sfx("SFX_UiClick")
+	if ab_id == "throw_item":
+		_open_throw_menu()
+		return
 	if spec.get("target") == "self" or ab_id in ["second_wind", "dash", "dodge"]:
 		GameBridge.send_action("ability", {"abilityId": ab_id, "targetId": GameBridge.active_entity_id}, true)
 	else:
@@ -1985,7 +2029,10 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 		var spec: Dictionary = GameBridge.abilities.get(ability, {})
 		if spec.get("target") == "tile" or int(spec.get("radius", 0)) > 0:
 			_cancel_targeting()
-			GameBridge.send_action("ability", {"abilityId": ability, "targetX": cx, "targetZ": cz})
+			var tp := {"abilityId": ability, "targetX": cx, "targetZ": cz}
+			if ability == "throw_item" and not throw_item_name.is_empty():
+				tp["itemName"] = throw_item_name
+			GameBridge.send_action("ability", tp)
 		elif scene_builder.aiming_single_target() and not _prop_under_cursor(cx, cz).is_empty():
 			var prop := _prop_under_cursor(cx, cz)
 			_cancel_targeting()
@@ -2063,7 +2110,10 @@ func _on_entity_clicked(eid: String) -> void:
 	elif mode == "ability" and not GameBridge.pending_ability_id.is_empty():
 		var ab := GameBridge.pending_ability_id
 		_cancel_targeting()
-		GameBridge.send_action("ability", {"abilityId": ab, "targetId": eid}, true)
+		var ep := {"abilityId": ab, "targetId": eid}
+		if ab == "throw_item" and not throw_item_name.is_empty():
+			ep["itemName"] = throw_item_name
+		GameBridge.send_action("ability", ep, true)
 	elif mode == "cast":
 		_cancel_targeting()
 		GameBridge.send_action("ability", {"abilityId": "arcane_bolt", "targetId": eid}, true)

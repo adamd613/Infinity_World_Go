@@ -751,3 +751,34 @@ test('Campfire talks: after a full Long Rest a companion opens up, once per appr
   r = executeGameAction({ action: 'long_rest', state: r.state, actorId: r.state.leaderId } as any)
   assert.match(r.dmFollowUpPrompt || '', new RegExp(`${comp.name}.*manage_quest`))
 })
+
+test('Throw: a hero hurls the chosen flask at a spot, it breaks there and is used up', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.5
+    const s: any = createStarterGameState()
+    s.scene.obstacles = []; s.scene.interactables = []; s.scene.surfaces = []
+    const a = s.entities[s.leaderId]
+    for (const id of s.partyIds) if (id !== a.id) { s.entities[id].x = a.x - 2; s.entities[id].z = a.z }
+    const foe = createEnemy('gnarlkin_archer' as any, 'foe', undefined, a.x + 3, a.z, 1)
+    foe.hp = foe.maxHp = 40
+    s.entities.foe = foe
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'foe'], combatantResources: {} }
+    const before = s.inventory.find((i: any) => i.name === "Alchemist's Fire")?.quantity || 0
+    assert.ok(before > 0)
+    const r = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'throw_item', targetId: 'foe', itemName: "Alchemist's Fire" } as any)
+    assert.ok(r.state.entities.foe.hp < 40)
+    assert.ok(r.state.entities.foe.conditions.some((c: any) => c.id === 'burning'))
+    assert.equal(r.state.inventory.find((i: any) => i.name === "Alchemist's Fire")?.quantity || 0, before - 1)
+    assert.equal(r.state.combat.combatantResources[a.id].actionAvailable, false)
+    // Out of reach is refused.
+    r.state.combat.combatantResources[a.id].actionAvailable = true
+    const far = executeGameAction({ action: 'ability', state: r.state, actorId: a.id, abilityId: 'throw_item', targetX: a.x + 20, targetZ: a.z, itemName: 'Improvised Stone' } as any)
+    assert.ok(far.state.log.some((l: any) => /too far to throw/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})
