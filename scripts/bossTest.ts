@@ -1,0 +1,37 @@
+// Bosses: Legendary Resistance turns three failed saves against control effects into successes.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ABILITIES, resolveSaveAbility } from '../shared/rules.js'
+
+const caster: any = { id: 'c', name: 'Mage', faction: 'party', level: 5, hp: 10, maxHp: 10, x: 0, z: 0, conditions: [], attributes: { might: 20, intellect: 20, presence: 20, awareness: 20 } }
+const fail = () => 0.0 // natural 1
+
+test('a boss passes three failed control saves, then fails', () => {
+  const boss: any = { id: 'b', name: 'Warlord', faction: 'enemy', isBoss: true, hp: 80, maxHp: 80, x: 1, z: 0, conditions: [], attributes: {} }
+  const ab = ABILITIES.shove
+  for (let i = 0; i < 3; i++) {
+    const out = resolveSaveAbility(caster, boss, ab, fail)
+    assert.equal(out.rolls[0].success, true)
+    assert.ok(out.lines.some((l) => /Legendary Resistance/.test(l)))
+  }
+  assert.equal(boss.legendaryResistances, 0)
+  assert.equal(resolveSaveAbility(caster, boss, ab, fail).rolls[0].success, false)
+})
+
+test('ordinary foes have none', () => {
+  const grunt: any = { id: 'g', name: 'Raider', faction: 'enemy', hp: 10, maxHp: 10, x: 1, z: 0, conditions: [], attributes: {} }
+  assert.equal(resolveSaveAbility(caster, grunt, ABILITIES.shove, fail).rolls[0].success, false)
+})
+
+test('a boss at half HP roars into Bloodied Fury once', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  s.entities.b = { id: 'b', name: 'Warlord', faction: 'enemy', disposition: 'hostile', isBoss: true, level: 4, hp: 40, maxHp: 100, defense: 15, speed: 0, x: 25, z: 25, conditions: [], abilities: ['basic_attack'], attributes: {} }
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'b'], combatantResources: {} }
+  let st = s
+  for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+  assert.equal(st.entities.b.bloodied, true)
+  assert.ok((st.entities.b.tempHp || 0) > 0)
+  assert.ok(st.log.some((l: any) => /Bloodied|bloodied/.test(l.text)))
+})

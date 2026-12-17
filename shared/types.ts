@@ -336,6 +336,10 @@ export interface Entity {
   pickpocketed?: boolean
   /** Healing Draughts an enemy carries: drunk when badly hurt, dropped if unused. */
   potions?: number
+  /** Bosses: failed saves they can still choose to pass (3 per fight, as in 5e). */
+  legendaryResistances?: number
+  /** A boss has already roared into its second wind. */
+  bloodied?: boolean
   /** Caught a hero stealing: merchants won't trade any more. */
   caughtThief?: boolean
 }

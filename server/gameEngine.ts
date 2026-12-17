@@ -44,6 +44,7 @@ import {
   resolveAbility,
   adjustForAffinity,
   syncWeaponAction,
+  rollSavingThrow,
   ensureCommonTactics,
   damageAffinity,
   rollDeathSave,
@@ -681,6 +682,22 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   const livingParty = party(state).filter((p) => p.hp > 0)
   if (livingParty.length === 0) return
   if (checkEnemyMorale(state, enemy, events)) return
+
+  // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
+  if ((enemy.isBoss || enemy.tier === 'boss') && !enemy.bloodied && enemy.hp <= Math.ceil(enemy.maxHp / 2)) {
+    enemy.bloodied = true
+    const temp = Math.max(4, Math.round(enemy.maxHp * 0.15))
+    applyEffect(state, { type: 'temp_hp', targetId: enemy.id, amount: temp })
+    applyEffect(state, { type: 'condition', targetId: enemy.id, condition: { id: 'blessed', name: 'Bloodied Fury', turns: 3 } })
+    for (const p of livingParty.filter((h) => chebyshev(h, enemy) <= 3)) {
+      const save = rollSavingThrow(p, 'presence', 10 + Math.floor((enemy.level || 1) / 2), 'Resist the roar')
+      events.rolls.push(save)
+      if (!save.success) applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'viciously_mocked', name: 'Shaken', turns: 1 } })
+    }
+    addSfx(events, 'SFX_SpellImpact')
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'BLOODIED FURY!', color: '#dc2626' })
+    pushCombatLog(state, events, `🩸 ${enemy.name} is bloodied and roars in fury: +${temp} temporary HP and +2 to attacks and saves for 3 turns. Heroes close by may be shaken.`)
+  }
 
   // A badly hurt foe with a Healing Draught drinks it (a bonus action) before acting.
   if ((enemy.potions || 0) > 0 && enemy.hp <= Math.ceil(enemy.maxHp * 0.35)) {

@@ -3257,10 +3257,19 @@ export function resolveSaveAbility(
   }
   const modifier = getSavingThrowModifier(target, saveAttr, ctx.others)
   const total = d20.kept + modifier
-  const saved = d20.kept === 20 || (d20.kept !== 1 && total >= dc)
+  let saved = d20.kept === 20 || (d20.kept !== 1 && total >= dc)
+  // Legendary Resistance: a boss can turn a failed save into a success, three times.
+  const isBoss = target.faction !== 'party' && (target.isBoss || target.tier === 'boss')
+  let legendary = false
+  if (!saved && isBoss && (target.legendaryResistances ?? 3) > 0 && (ability.applies || ability.id === 'shove')) {
+    target.legendaryResistances = (target.legendaryResistances ?? 3) - 1
+    saved = true
+    legendary = true
+    out.lines.push(`👑 **Legendary Resistance!** ${target.name} refuses to yield and shrugs off ${ability.name} (${target.legendaryResistances} left).`)
+  }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,
