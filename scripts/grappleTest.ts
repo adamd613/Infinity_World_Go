@@ -167,3 +167,15 @@ test('Feats: War Caster adds +2 to spell attacks; Heavy Armor Master soaks 2 phy
   applyEffect(s, { type: 'damage', targetId: h.id, amount: 5, damageType: 'fire' } as any)
   assert.equal(h.hp, hp - 8)
 })
+
+test('Monster signatures: owlbear hug and cube engulf grapple; luring song pulls on a failed save', async () => {
+  const { ABILITIES, resolveSaveAbility } = await import('../shared/rules.js')
+  assert.equal(ABILITIES.owlbear_hug.applies?.id, 'grappled')
+  assert.equal(ABILITIES.acidic_engulf.applies?.id, 'grappled')
+  assert.equal(ABILITIES.acidic_engulf.damageType, 'acid')
+  const harpy: any = { id: 'h', name: 'Harpy', faction: 'enemy', level: 2, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { presence: 14 } }
+  const hero: any = { id: 'p', name: 'Hero', faction: 'party', level: 1, hp: 20, maxHp: 20, x: 6, z: 0, conditions: [], attributes: { awareness: 8 } }
+  const out = resolveSaveAbility(harpy, hero, ABILITIES.luring_song, () => 0.01, { others: [harpy, hero] })
+  const mv: any = out.effects.find((e: any) => e.type === 'move')
+  assert.ok(mv && mv.x === 3 && mv.z === 0)
+})

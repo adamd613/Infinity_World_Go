@@ -395,7 +395,7 @@ export const ABILITIES: Record<string, Ability> = {
 
   // D&D 5e & BG3 Iconic Monster Abilities
   beak_rend: A({ id: 'beak_rend', name: 'Raptor Beak Rend', icon: '🦉', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+3', damageType: 'piercing', description: 'Drive a hooked, bone-splitting raptor beak deep into the target.' }),
-  owlbear_hug: A({ id: 'owlbear_hug', name: 'Crushing Hug', icon: '🐻', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d10+3', damageType: 'bludgeoning', applies: makeCondition('prone', 1), description: 'Wrap massive ursine forearms around a victim in a rib-cracking bear hug.' }),
+  owlbear_hug: A({ id: 'owlbear_hug', name: 'Crushing Hug', icon: '🐻', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d10+3', damageType: 'bludgeoning', applies: { id: 'grappled', name: 'Crushed in a Hug', turns: -1 }, description: 'Wrap massive ursine forearms around a victim in a rib-cracking bear hug (grappled).' }),
   tentacle_whip: A({ id: 'tentacle_whip', name: 'Tentacle Lash', icon: '🐙', cost: 'action', kind: 'attack', target: 'enemy', range: 2, attribute: 'agility', dice: '2d6+2', damageType: 'bludgeoning', description: 'Lash out with spined shoulder tentacles that strike from unpredictable angles.' }),
   displacement_blur: A({ id: 'displacement_blur', name: 'Displacement Blur', icon: '🌀', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('warded', 2), description: 'Project an optical illusion several feet away, making attacks miss cleanly.' }),
   bone_strike: A({ id: 'bone_strike', name: 'Rusted Broadsword', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8+1', damageType: 'slashing', description: 'A chipped iron sword swung by cold skeletal fingers.' }),
@@ -406,8 +406,8 @@ export const ABILITIES: Record<string, Ability> = {
   crushing_hammer: A({ id: 'crushing_hammer', name: 'Warlord Warhammer', icon: '🔨', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+2', damageType: 'bludgeoning', applies: makeCondition('prone', 1), description: 'Bring a brutal spiked iron warhammer smashing into the enemy line.' }),
   frenzied_bite: A({ id: 'frenzied_bite', name: 'Hyena Frenzy', icon: '🩸', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8+2', damageType: 'piercing', description: 'A savage cackling bite that rips through sinew and leather.' }),
   petrifying_gaze: A({ id: 'petrifying_gaze', name: 'Petrifying Gaze', icon: '👁️', cost: 'action', kind: 'attack', target: 'enemy', range: 6, attribute: 'resilience', dice: '2d6+2', damageType: 'force', applies: makeCondition('frozen', 1), description: 'Lock stony amber eyes onto the prey, turning their flesh and limbs to solid stone.' }),
-  acidic_engulf: A({ id: 'acidic_engulf', name: 'Acidic Engulf', icon: '🟩', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'resilience', dice: '2d8+2', damageType: 'poison', applies: makeCondition('burning', 2), description: 'Lunge forward to engulf the victim entirely within a quivering cube of acidic slime.' }),
-  luring_song: A({ id: 'luring_song', name: 'Luring Song', icon: '🎵', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'presence', dice: '1d8+2', damageType: 'psychic', applies: makeCondition('stunned', 1), description: 'Sing a haunting, captivating melody that draws victims toward razor cliffs.' }),
+  acidic_engulf: A({ id: 'acidic_engulf', name: 'Acidic Engulf', icon: '🟩', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'resilience', dice: '2d8+2', damageType: 'acid', applies: { id: 'grappled', name: 'Engulfed', turns: -1 }, description: 'Lunge forward to engulf the victim in a quivering cube of acid (grappled: it must break free to move).' }),
+  luring_song: A({ id: 'luring_song', name: 'Luring Song', icon: '🎵', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'awareness', dice: '1d6', damageType: 'psychic', description: 'A haunting, captivating melody (Awareness save). A hero who fails is drawn up to 3 cells toward the harpy, half-dreaming.' }),
   vampiric_bite: A({ id: 'vampiric_bite', name: 'Vampiric Drain', icon: '🧛', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '2d6+2', damageType: 'necrotic', description: 'Sink razor fangs into an exposed throat, draining lifeblood to restore vitality.' }),
   // Aquatic & Coastal Abilities
   coral_trident: A({ id: 'coral_trident', name: 'Coral Trident Thrust', icon: '🔱', cost: 'action', kind: 'attack', target: 'enemy', range: 2, attribute: 'might', dice: '1d8+2', damageType: 'piercing', description: 'Thrust a serrated coral-barbed trident with oceanic force.' }),
@@ -3516,6 +3516,13 @@ export function resolveSaveAbility(
     out.lines.push(...kb.lines)
     if (!kb.chasmFall) {
       out.lines.push(`💥 **${target.name}** is shoved backward${kb.moved ? ` to (${kb.dest.x}, ${kb.dest.z})` : ''} and knocked prone!`)
+    }
+  }
+  if (!saved && ability.id === 'luring_song') {
+    const dest = computeSlideDestination(target, caster, 3, true, ctx)
+    if (dest && (dest.x !== target.x || dest.z !== target.z)) {
+      out.effects.push({ type: 'move', targetId: target.id, x: dest.x, z: dest.z })
+      out.lines.push(`🎵 **${target.name}** drifts toward ${caster.name}, lured by its song.`)
     }
   }
   if (!saved && ability.id === 'chronos_collapse' && ctx.center) {
