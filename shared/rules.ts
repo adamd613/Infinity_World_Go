@@ -280,6 +280,7 @@ export const ABILITIES: Record<string, Ability> = {
   // ─────────────────────────────────────────── Bard Abilities
   vicious_mockery: A({ id: 'vicious_mockery', name: 'Vicious Mockery', icon: '🎭', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'awareness', dice: '1d4+2', damageType: 'psychic', applies: makeCondition('viciously_mocked', 1), description: 'Psychic mockery (Awareness save): 1d4+2 psychic damage (half on save) and Rattled (Disadvantage on attacks for 1 turn).' }),
   guidance: A({ id: 'guidance', name: 'Guidance', icon: '🙏', cost: 'action', kind: 'buff', target: 'ally', range: 2, attribute: 'awareness', applies: makeCondition('guided', 10), description: 'Cantrip: touch an ally (or yourself). Their next ability check gets +1d4, BG3-style. Cast it before a dialogue roll or a lock.' }),
+  command: A({ id: 'command', name: 'Command: Halt', icon: '✋', cost: 'action', kind: 'save', target: 'enemy', range: 6, attribute: 'awareness', saveAttribute: 'awareness', applies: makeCondition('stunned', 1), uses: 1, recharge: 'short_rest', description: 'Speak one word of divine authority (Awareness save): on a failure the foe halts and loses its next turn (1/Short Rest).' }),
   bardic_inspiration: A({ id: 'bardic_inspiration', name: 'Bardic Inspiration', icon: '🎵', cost: 'bonus', kind: 'buff', target: 'ally', range: 8, attribute: 'presence', applies: makeCondition('blessed', 3), uses: 3, recharge: 'short_rest', description: 'Inspire a companion with an uplifting melody: +2 to attacks and saving throws for 3 turns (3/Short Rest).' }),
   dissonant_whispers: A({ id: 'dissonant_whispers', name: 'Dissonant Whispers', icon: '🎶', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'presence', dice: '2d6', damageType: 'psychic', description: 'Whisper a discordant melody, dealing 2d6 + Presence psychic damage.' }),
   extra_strike: A({ id: 'extra_strike', name: 'Battle Flourish', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d8+2', damageType: 'slashing', description: 'A flamboyant dueling strike dealing 1d8+2 + Agility slashing damage.' }),
@@ -544,7 +545,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hpPerLevel: 6,
     defense: 15,
     speed: 5,
-    abilities: ['sanctified_mace', 'searing_light', 'radiant_mend', 'benediction', 'guidance', 'dash', 'healing_draught'],
+    abilities: ['sanctified_mace', 'searing_light', 'radiant_mend', 'benediction', 'guidance', 'command', 'dash', 'healing_draught'],
     color: '#f1c40f',
     companionName: 'Oswin Thale',
   },
@@ -3868,6 +3869,7 @@ export function ensureCommonTactics(e: Entity): void {
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
   // Wardens and Bards know the Guidance cantrip (older heroes learn it here).
   if ((e.archetype === 'warden' || e.archetype === 'bard') && !e.abilities.includes('guidance')) e.abilities.push('guidance')
+  if (e.archetype === 'warden' && e.faction === 'party' && !e.abilities.includes('command')) e.abilities.push('command')
   // Anyone with a bow can loose special arrows.
   if (heroBowAbility(e) && !e.abilities.includes('special_arrow')) e.abilities.push('special_arrow')
   // Summons: Beast Wardens call their spirit wolf; warlocks from level 3 bind a pact imp.
