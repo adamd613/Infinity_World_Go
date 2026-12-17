@@ -28,7 +28,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['shadowblade'],
     description: 'Expertise in ambushes, blindsides, and quiet footfalls.',
-    effectSummary: 'Entering Hidden stance costs 0 movement; sneak attack strikes deal +1d6 extra piercing damage.',
+    effectSummary: 'Sneak Attack deals +1d6 extra damage.',
   },
   viper_reflexes: {
     id: 'viper_reflexes',
@@ -73,7 +73,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['warden'],
     description: 'Channel divine justice against the corrupt and supernatural.',
-    effectSummary: 'Melee weapon strikes deal +1d6 radiant damage against undead, fiends, and cultists.',
+    effectSummary: 'Melee weapon strikes deal +1d6 damage against undead, fiends, and cultists.',
   },
   deadeye_sniper: {
     id: 'deadeye_sniper',
@@ -82,7 +82,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['ranger'],
     description: 'Surgical accuracy from supreme vantage points.',
-    effectSummary: 'Ranged bow and javelin attacks gain +2 maximum range tiles and ignore partial cover.',
+    effectSummary: 'Ranged weapon attacks gain +2 range and ignore half cover.',
   },
   beast_stalker: {
     id: 'beast_stalker',
@@ -91,7 +91,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['ranger'],
     description: 'Instincts of an apex predator in wild frontier territories.',
-    effectSummary: 'Attacks deal +2 damage against marked enemies; tracking checks always succeed.',
+    effectSummary: "Attacks deal +2 damage against foes under your Hunter's Mark.",
   },
   cutting_satire: {
     id: 'cutting_satire',
@@ -100,7 +100,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['bard'],
     description: 'Lacerating wordplay that shatters hostile composure.',
-    effectSummary: 'Vicious Mockery inflicts Disadvantage on the target next 2 attacks and deals +1d4 psychic damage.',
+    effectSummary: 'Vicious Mockery deals +1d4 psychic damage.',
   },
   inspiring_aria: {
     id: 'inspiring_aria',
@@ -109,7 +109,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['bard'],
     description: 'Harmonious verses that mend physical and spiritual exhaustion.',
-    effectSummary: 'Allies who receive Bardic Inspiration immediately recover 3 Hit Points and +1 Speed.',
+    effectSummary: 'Allies who receive Bardic Inspiration immediately recover 3 Hit Points.',
   },
   eldritch_spear: {
     id: 'eldritch_spear',
@@ -136,7 +136,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['monk'],
     description: 'Calloused knuckles that splinter armor and crush bone.',
-    effectSummary: 'Unarmed melee attacks deal 1d6 bludgeoning damage and ignore 1 point of enemy Defense.',
+    effectSummary: 'Melee attacks ignore 1 point of enemy Defense.',
   },
   wind_step: {
     id: 'wind_step',
@@ -145,7 +145,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'class',
     allowedClasses: ['monk'],
     description: 'Fluid footwork that glides past hostile blades unharmed.',
-    effectSummary: 'Disengaging from melee costs 0 action points; gain +1 Movement Speed.',
+    effectSummary: 'Disengage as a Bonus Action (Cunning Disengage); gain +1 Movement Speed.',
     mechanicalBonus: { speed: 1 },
   },
 
@@ -157,7 +157,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'race',
     allowedRaces: ['human'],
     description: 'The sheer stubborn refusal of humanity to admit defeat.',
-    effectSummary: 'When failing an attack roll or saving throw, add a +2 circumstance bonus (once per combat).',
+    effectSummary: 'Once per long rest, a saving throw missed by 2 or less succeeds after all.',
   },
   fey_stride: {
     id: 'fey_stride',
@@ -166,7 +166,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'race',
     allowedRaces: ['elf'],
     description: 'Glide effortlessly across rough terrain and foliage.',
-    effectSummary: 'Gain +1 Movement Speed tile; difficult terrain (rubble, water, mud) costs no extra movement.',
+    effectSummary: 'Gain +1 Movement Speed tile (+5 ft).',
     mechanicalBonus: { speed: 1 },
   },
   stone_sentinel: {
@@ -176,7 +176,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'race',
     allowedRaces: ['dwarf'],
     description: 'Deep affinity with subterranean stone and subterranean corridors.',
-    effectSummary: 'Gain +1 Defense and +3 Max Hit Points while fighting in dungeons, crypts, or stone ruins.',
+    effectSummary: 'Stone-hardened: +1 Defense and +3 Max Hit Points.',
     mechanicalBonus: { defense: 1, maxHp: 3 },
   },
   nimble_escape: {
@@ -186,7 +186,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'race',
     allowedRaces: ['halfling'],
     description: 'Squeeze through tight gaps and weave between enemy legs.',
-    effectSummary: 'Can move freely through tiles occupied by hostile creatures larger than you without penalty.',
+    effectSummary: 'Slip out of any melee: Disengage as a Bonus Action (Cunning Disengage).',
   },
   infernal_retribution: {
     id: 'infernal_retribution',
@@ -223,7 +223,7 @@ export const TRAITS: Record<string, Trait> = {
     category: 'race',
     allowedRaces: ['gnome'],
     description: 'Sharp analytical mind that spots structural and magical anomalies.',
-    effectSummary: 'Gain +1 Intellect; advantage on checks to spot traps, secrets, and decipher ancient runes.',
+    effectSummary: 'Gain +1 Intellect; advantage on Intellect checks (traps, mechanisms, runes and lore).',
     mechanicalBonus: { statBoost: { intellect: 1 } },
   },
 

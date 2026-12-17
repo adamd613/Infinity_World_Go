@@ -404,3 +404,30 @@ test('Race gifts: dwarf poison resistance, tiefling fire resistance, halfling lu
   const r = resolveSaveAbility(mage, mk('gnome'), ABILITIES.hypnotic_pattern, () => 0.5, { others: [] })
   assert.ok(/Gnomish Cunning/.test(r.rolls[0].label))
 })
+
+test('Hero traits: Shield Bastion, Elemental Affinity, Infernal Retribution, Eldritch Spear range, Tenacious Spirit', async () => {
+  const { effectiveDefense, ensureCommonTactics, isWithinAbilityRange, ABILITIES, resolveSaveAbility, TRAITS } = await import('../shared/rules.js')
+  const mk = (traits: string[], extra: any = {}): any => ({ id: Math.random().toString(36).slice(2), name: 'Hero', faction: 'party', archetype: 'vanguard', level: 3, hp: 30, maxHp: 30, defense: 14, x: 0, z: 0, conditions: [], attributes: { might: 14, intellect: 16, presence: 16 }, abilities: [], abilityUses: {}, passives: traits.map((t) => TRAITS[t].name), ...extra })
+  const bastion = mk(['shield_bastion'])
+  const ally = mk([], { x: 1 })
+  assert.equal(effectiveDefense(ally, [bastion, ally]), 15)
+  ally.x = 3
+  assert.equal(effectiveDefense(ally, [bastion, ally]), 14)
+  const foe: any = { id: 'f', name: 'Foe', faction: 'enemy', level: 1, hp: 50, maxHp: 50, defense: 5, x: 1, z: 0, conditions: [], attributes: {} }
+  const mage = mk(['elemental_affinity'])
+  const bolt = resolveAttack(mage, foe, { label: 'Fire Bolt', attribute: 'intellect', dice: '1d10', damageType: 'fire', melee: false, rng: () => 0.5 } as any)
+  assert.ok(/Elemental Affinity/.test(bolt.rolls[1].label))
+  const tiefling = mk(['infernal_retribution'])
+  const hit = resolveAttack(foe, tiefling, { label: 'Claw', attribute: 'might', dice: '1d6', melee: true, rng: () => 0.9 } as any)
+  assert.ok(hit.effects.some((fx: any) => fx.type === 'damage' && fx.targetId === 'f' && fx.damageType === 'fire'))
+  const lock = mk(['eldritch_spear'], { archetype: 'warlock', abilities: ['eldritch_blast'] })
+  ensureCommonTactics(lock)
+  assert.equal(lock.rangeBonus?.eldritch_blast, 3)
+  assert.ok(isWithinAbilityRange(lock, { x: 13, z: 0 }, ABILITIES.eldritch_blast))
+  assert.ok(!isWithinAbilityRange({ x: 0, z: 0 }, { x: 13, z: 0 }, ABILITIES.eldritch_blast))
+  const tough = mk(['tenacious_spirit'], { attributes: { agility: 10 } })
+  const caster: any = { id: 'c', name: 'Caster', faction: 'enemy', level: 3, hp: 20, maxHp: 20, x: 2, z: 0, conditions: [], attributes: { intellect: 10 } }
+  // DC 8 + 2 + 0 = 10 vs d20 9 + 0 (no Agility proficiency for a vanguard) = 9: missed by 1.
+  const save = resolveSaveAbility(caster, tough, ABILITIES.fireball, () => 0.42, { others: [] })
+  assert.ok(/Tenacious Spirit/.test(save.rolls[0].label), save.rolls[0].label + ' ' + save.rolls[0].total + ' vs ' + save.rolls[0].dc)
+})

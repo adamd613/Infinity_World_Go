@@ -3225,6 +3225,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
     m.layOnHandsSpent = undefined
     m.indomitableUsed = undefined
     m.relentlessUsed = undefined
+    m.tenaciousUsed = undefined
     endElixir(m)
     if (m.exhaustion) setExhaustion(m, m.exhaustion - 1)
     rechargedAbilities[m.id] = (m.abilities || [])

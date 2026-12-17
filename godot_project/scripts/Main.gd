@@ -1432,7 +1432,7 @@ func _sync_targeting_ui() -> void:
 		range_m = 3.0
 	elif mode == "cast" or mode == "ability":
 		hcol = Color(0.32, 0.72, 1.0, 0.34)
-		range_m = float(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)) * scene_builder.tile_size
+		range_m = float(int(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)) + _range_bonus(GameBridge.pending_ability_id)) * scene_builder.tile_size
 	elif mode in ["interact", "inspect", "parley"]:
 		hcol = Color(0.32, 0.88, 0.62, 0.32)
 		range_m = 4.0
@@ -3317,6 +3317,13 @@ func _retry_dm() -> void:
 
 
 ## Radius of the armed ability when it hits an area, else -1.
+## Extra cells of reach the active hero's feats and traits give this ability (Spell Sniper, Deadeye Sniper, Eldritch Spear).
+func _range_bonus(ab_id: String) -> int:
+	var me: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	var rb: Variant = me.get("rangeBonus", {})
+	return int((rb as Dictionary).get(ab_id, 0)) if typeof(rb) == TYPE_DICTIONARY else 0
+
+
 func _armed_aoe_radius() -> int:
 	if GameBridge.pending_action != "ability" or GameBridge.pending_ability_id.is_empty():
 		return -1
@@ -3331,7 +3338,7 @@ func _update_aoe_template() -> void:
 		return
 	var ents: Dictionary = GameBridge.game_state.get("entities", {})
 	var me: Dictionary = ents.get(GameBridge.active_entity_id, {})
-	var rng := maxi(1, int(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)))
+	var rng := maxi(1, int(GameBridge.abilities.get(GameBridge.pending_ability_id, {}).get("range", 6)) + _range_bonus(GameBridge.pending_ability_id))
 	var in_range := maxi(absi(hovered_cell.x - int(me.get("x", 0))), absi(hovered_cell.y - int(me.get("z", 0)))) <= rng
 	scene_builder.show_aoe_template(hovered_cell.x, hovered_cell.y, r, in_range)
 
@@ -3427,7 +3434,7 @@ func _ability_tooltip(ab_id: String, spec: Dictionary) -> String:
 	var mod := floori((int(attrs.get(attr, 10)) - 10) / 2.0)
 	var lines: Array[String] = [str(spec.get("name", ab_id.replace("_", " ").capitalize())).to_upper()]
 	var cost := str(spec.get("cost", "action")).replace("_", " ").capitalize()
-	var rng := int(spec.get("range", 1))
+	var rng := int(spec.get("range", 1)) + _range_bonus(ab_id)
 	var where := "Melee" if rng <= 1 else "Range %d ft" % (rng * 5)
 	if str(spec.get("target", "")) == "self":
 		where = "Self"

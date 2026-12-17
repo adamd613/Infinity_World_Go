@@ -351,6 +351,10 @@ export interface Entity {
   stenchImmune?: string[]
   /** Relentless Endurance (Half-Orc) spent since the last Long Rest. */
   relentlessUsed?: boolean
+  /** Tenacious Spirit spent since the last Long Rest. */
+  tenaciousUsed?: boolean
+  /** Extra range on some of a hero's abilities from feats and traits, by ability id. */
+  rangeBonus?: Record<string, number>
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
   regenSpent?: number
   /** Displacer beast: hit since its last turn, so its illusion no longer misleads. */

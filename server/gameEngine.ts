@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  hasTrait,
   STENCH,
   POUNCE,
   resolveSaveAbility,
@@ -531,6 +532,11 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
           pushCombatLog(state, events, `Dark One's Blessing: ${killer.name} gains 4 Temp HP on slaying ${targetAfter.name}!`)
         }
         deathBurst(state, targetAfter, events)
+        // Pact Vitality: heroes with the trait drink in a foe's death nearby (3 temp HP).
+        for (const h of party(state).filter((p) => p.hp > 0 && chebyshev(p, targetAfter) <= 3 && hasTrait(p, 'pact_vitality'))) {
+          applyEffect(state, { type: 'temp_hp', targetId: h.id, amount: 3 })
+          events.floatingTexts.push({ x: h.x, z: h.z, text: '+3 Temp HP', color: '#c084fc' })
+        }
         const earnedXp = targetAfter.xpValue || (targetAfter as any).xp || 60
         grantPartyXp(state, earnedXp, `Defeated ${targetAfter.name}`, events)
 

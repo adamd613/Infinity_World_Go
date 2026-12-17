@@ -2320,6 +2320,8 @@ export function effectiveDefense(e: Entity, allies?: Entity[]): number {
   if (allies && allies.some((a) => a.id !== e.id && a.faction === e.faction && a.hp > 0 && (a.subclass?.toLowerCase() === 'college_of_valor' || a.passives?.some((p) => p.toLowerCase().includes('combat inspiration'))) && chebyshev(a, e) <= 3)) {
     bonus += 1
   }
+  // Shield Bastion: an ally standing shoulder to shoulder with this Vanguard gains +1 Defense.
+  if (allies && e.faction === 'party' && allies.some((a) => a.id !== e.id && a.faction === 'party' && a.hp > 0 && chebyshev(a, e) <= 1 && hasTrait(a, 'shield_bastion'))) bonus += 1
   return e.defense + bonus
 }
 
@@ -2339,6 +2341,7 @@ export function effectiveSpeed(e: Entity, round = 1, hasVisibleHostiles = false)
 export function initiativeBonus(e: Entity): number {
   let bonus = 0
   if (e.feats?.includes('alert')) bonus += 5
+  if (hasTrait(e, 'alert_scout')) bonus += 3
   if (e.elixir?.id === 'vigilance') bonus += 5
   if (
     e.subclass?.toLowerCase() === 'chronoturge' ||
@@ -2362,9 +2365,25 @@ export function chebyshev(a: { x: number; z: number }, b: { x: number; z: number
 }
 
 /** Canonical ability range check matching the 5 ft/cell grid display & tactical overlay. */
-export function isWithinAbilityRange(caster: { x: number; z: number }, target: { x: number; z: number }, ability: Pick<Ability, 'range' | 'target'>): boolean {
+export function isWithinAbilityRange(caster: { x: number; z: number; rangeBonus?: Record<string, number> }, target: { x: number; z: number }, ability: Pick<Ability, 'range' | 'target'> & { id?: string }): boolean {
   if ((ability.range || 0) <= 0 || ability.target === 'self') return true
-  return chebyshev(caster, target) <= ability.range
+  return chebyshev(caster, target) <= ability.range + ((ability.id && caster.rangeBonus?.[ability.id]) || 0)
+}
+
+/** Extra reach a hero's feats and traits give their ranged abilities: Spell Sniper (+2 to spells), Deadeye Sniper (+2 to bows and thrown weapons), Eldritch Spear (+3 to Eldritch Blast). */
+export function computeRangeBonus(e: Entity): Record<string, number> | undefined {
+  const out: Record<string, number> = {}
+  for (const id of e.abilities || []) {
+    const ab = ABILITIES[id]
+    if (!ab || (ab.range || 0) <= 1 || ab.target === 'self' || ab.target === 'tile') continue
+    let b = 0
+    const spell = ab.attribute === 'intellect' || ab.attribute === 'awareness' || ab.attribute === 'presence'
+    if (spell && e.feats?.includes('spell_sniper')) b += 2
+    if (!spell && ab.attribute === 'agility' && ab.kind === 'attack' && hasTrait(e, 'deadeye_sniper')) b += 2
+    if (id === 'eldritch_blast' && hasTrait(e, 'eldritch_spear')) b += 3
+    if (b) out[id] = b
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export function isTileMovementAbility(ab?: Pick<Ability, 'id' | 'target'> | null): boolean {
@@ -2709,7 +2728,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       out.lines.push(`🧱 ${attacker.name}'s ${o.label} strikes solid terrain and cannot reach ${target.name}!`)
       return out
     }
-    if (terrain.coverBonus > 0 && o.melee === false && attacker.feats?.includes('sharpshooter')) {
+    if (terrain.coverBonus > 0 && o.melee === false && (attacker.feats?.includes('sharpshooter') || (hasTrait(attacker, 'deadeye_sniper') && terrain.coverBonus <= 2))) {
       coverTag += ' [Sharpshooter: cover ignored]'
     } else if (terrain.coverBonus > 0) {
       defBonus += terrain.coverBonus
@@ -2727,7 +2746,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   }
   // Creatures give half cover (5e): a ranged shot past someone standing in the way meets +2 Defense,
   // unless terrain cover already applies or the shooter is a Sharpshooter.
-  if (o.melee === false && defBonus === 0 && !attacker.feats?.includes('sharpshooter')) {
+  if (o.melee === false && defBonus === 0 && !attacker.feats?.includes('sharpshooter') && !hasTrait(attacker, 'deadeye_sniper')) {
     const shield = creatureInTheWay(attacker, target, o.others)
     if (shield) {
       defBonus += 2
@@ -2776,7 +2795,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
   const bonus = attackBonus(attacker, o.attribute) + highGroundBonus + enchant
   const total = d20.kept + bonus
-  const def = effectiveDefense(target, o.others) + defBonus
+  const def = effectiveDefense(target, o.others) + defBonus - (o.melee !== false && hasTrait(attacker, 'iron_palm') ? 1 : 0)
   const critThreshold =
     attacker.subclass?.toLowerCase() === 'hexblade' ||
     // Hexblade's Curse (Void Blade warlocks): weapon attacks crit on 19-20.
@@ -3043,6 +3062,36 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     out.lines.push(`🏹 **Colossus Slayer!** ${attacker.name} drives into ${target.name}'s wounds (+${cs.total}).`)
   }
 
+  // Hero traits that add damage.
+  const traitBits: string[] = []
+  const addTraitDamage = (amt: number, extraDice: number[], tag: string) => {
+    amount += amt
+    dice = dice.concat(extraDice)
+    traitBits.push(tag)
+  }
+  const isWeaponAttr = o.attribute === 'might' || o.attribute === 'agility'
+  const isSpellAttr = o.attribute === 'intellect' || o.attribute === 'awareness' || o.attribute === 'presence'
+  if (sneakDice && hasTrait(attacker, 'shadow_prowler')) {
+    const r = rollDice('1d6', rng, crit)
+    addTraitDamage(r.total, r.dice, 'Shadow Prowler')
+  }
+  if (o.melee !== false && isWeaponAttr && hasTrait(attacker, 'righteous_smiter') && /skelet|zombie|ghoul|wight|lich|vampire|wraith|undead|fiend|demon|devil|cult|hollow|wretch|imp\b/i.test(`${target.template || ''} ${target.name}`)) {
+    const r = rollDice('1d6', rng, crit)
+    addTraitDamage(r.total, r.dice, 'Righteous Smiter')
+  }
+  if (hasHuntersMark && hasTrait(attacker, 'beast_stalker')) addTraitDamage(2, [], 'Beast Stalker')
+  if (isSpellAttr && (o.damageType === 'fire' || o.damageType === 'cold') && hasTrait(attacker, 'elemental_affinity')) addTraitDamage(2, [], 'Elemental Affinity')
+  if (o.melee !== false && isWeaponAttr && hasTrait(attacker, 'reckless_momentum') && o.attackerResource && (attacker.speed || 6) - (o.attackerResource.movementLeft ?? attacker.speed ?? 6) >= 3) addTraitDamage(2, [], 'Reckless Momentum')
+  if (crit && isWeaponAttr && hasTrait(attacker, 'savage_fury')) {
+    const die = String(o.dice).match(/d(\d+)/)
+    const r = rollDice(`1d${die ? die[1] : 6}`, rng)
+    addTraitDamage(r.total + 2, r.dice, 'Savage Fury')
+  }
+  if (o.abilityId === 'vicious_mockery' && hasTrait(attacker, 'cutting_satire')) {
+    const r = rollDice('1d4', rng, crit)
+    addTraitDamage(r.total, r.dice, 'Cutting Satire')
+  }
+
   // Death Mark (+50% damage from all attacks)
   const deathMarkBonus = hasDeathMark ? Math.max(1, Math.floor(amount * 0.5)) : 0
   amount += deathMarkBonus
@@ -3085,7 +3134,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   out.rolls.push({
     kind: 'damage',
-    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${colossus ? ' + Colossus Slayer' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}${usedDeflect ? ' [Deflect Missiles]' : ''}`,
+    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${colossus ? ' + Colossus Slayer' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}${usedDeflect ? ' [Deflect Missiles]' : ''}${traitBits.map((t) => ` + ${t}`).join('')}`,
     actorName: attacker.name,
     dice,
     sides: dmg.sides,
@@ -3095,6 +3144,33 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   })
   out.effects.push({ type: 'damage', targetId: target.id, amount, damageType: o.damageType })
   if (o.applies) out.effects.push({ type: 'condition', targetId: target.id, condition: { ...o.applies, ...(o.applies.id === 'grappled' ? { sourceId: attacker.id } : {}) } })
+  // Viper Reflexes: critical strikes and sneak attacks poison the target for 2 turns.
+  if ((crit || sneakDice) && hasTrait(attacker, 'viper_reflexes') && target.hp > 0) {
+    out.effects.push({ type: 'condition', targetId: target.id, condition: makeCondition('poisoned', 2) })
+    out.lines.push(`🐍 Viper Reflexes: ${target.name} is poisoned.`)
+  }
+  // Arcane Weaver: a spell critical restores one use of a spent spell.
+  if (crit && isSpellAttr && hasTrait(attacker, 'arcane_weaver') && attacker.abilityUses) {
+    const spent = (attacker.abilities || []).find((id) => ABILITIES[id]?.uses && (attacker.abilityUses![id] ?? ABILITIES[id].uses!) < ABILITIES[id].uses!)
+    if (spent) {
+      attacker.abilityUses[spent] = (attacker.abilityUses[spent] ?? 0) + 1
+      out.lines.push(`🔮 Arcane Weaver: the surge restores a use of ${ABILITIES[spent].name}.`)
+    }
+  }
+  // Infernal Retribution: a melee hit on this hero sears the attacker for 1d6 fire.
+  if (o.melee !== false && hasTrait(target, 'infernal_retribution') && attacker.hp > 0) {
+    const r = rollDice('1d6', rng)
+    out.effects.push({ type: 'damage', targetId: attacker.id, amount: r.total, damageType: 'fire' })
+    out.lines.push(`🔥 Infernal Retribution: ${attacker.name} is seared for ${r.total} fire.`)
+  }
+  // Eldritch Spear: Eldritch Blast shoves its target a cell back.
+  if (o.abilityId === 'eldritch_blast' && hasTrait(attacker, 'eldritch_spear') && target.hp > amount) {
+    const dest = computeSlideDestination(target, attacker, 1, false, { scene: o.scene, others: o.others })
+    if (dest && (dest.x !== target.x || dest.z !== target.z)) {
+      out.effects.push({ type: 'move', targetId: target.id, x: dest.x, z: dest.z })
+      out.lines.push(`👁️ Eldritch Spear: ${target.name} is driven back.`)
+    }
+  }
   out.lines.push(`${crit ? 'CRITICAL! ' : ''}${isExecuteTrigger ? '💀 MERCILESS EXECUTE! ' : ''}${attacker.name}'s ${o.label} hits ${target.name} for ${amount}${o.damageType ? ` ${o.damageType}` : ''} damage.`)
 
   // Templar Holy Brand: Allies recover 4 HP when striking a branded foe
@@ -3151,6 +3227,11 @@ export function rollCheck(actor: Entity, attribute: Attribute, dc: number, label
   // lockpicks, tumbling), Bards on Presence checks (persuasion, deception, performance).
   const expertise = actor.faction === 'party' && ((actor.archetype === 'shadowblade' && attribute === 'agility') || (actor.archetype === 'bard' && attribute === 'presence'))
   // Reliable Talent (Shadowblade, level 7): a d20 below 10 on a check counts as 10.
+  // Silver Tongue (Presence) and Tinker Cunning (Intellect): a second roll on those checks, keeping the better one.
+  if (((attribute === 'presence' && hasTrait(actor, 'silver_tongue')) || (attribute === 'intellect' && hasTrait(actor, 'tinker_cunning'))) && advantage !== 'advantage') {
+    const second = rollD20('none', rng)
+    if (second.kept > d20.kept) d20 = { dice: [...d20.dice, ...second.dice], kept: second.kept }
+  }
   const reliable = actor.faction === 'party' && actor.archetype === 'shadowblade' && (actor.level || 1) >= 7 && d20.kept < 10
   if (reliable) d20 = { ...d20, kept: 10 }
   const modifier =
@@ -3212,7 +3293,8 @@ export function getSavingThrowModifier(entity: Entity, attr: Attribute, allies?:
     )
       ? 1
       : 0
-  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus + auraOfProtection(entity, allies) - 2 * (entity.exhaustion || 0)
+  const hardened = attr === 'resilience' && hasTrait(entity, 'battle_hardened') ? 1 : 0
+  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus + hardened + auraOfProtection(entity, allies) - 2 * (entity.exhaustion || 0)
 }
 
 /** Aura of Protection (Warden, level 6): the Warden and allies within 2 cells add the Warden's Presence modifier (min 1) to saves. */
@@ -3508,6 +3590,14 @@ export function resolveSaveAbility(
     saved = d20.kept === 20 || (d20.kept !== 1 && total >= dc)
     out.lines.push(`💪 **Indomitable!** ${target.name} grits their teeth and rerolls the save: ${total} vs DC ${dc}${saved ? ', and shrugs it off' : ', but it still takes hold'}.`)
   }
+  // Tenacious Spirit: once per long rest, a save missed by 2 or less is made after all.
+  let tenacious = false
+  if (!saved && d20.kept !== 1 && total + 2 >= dc && hasTrait(target, 'tenacious_spirit') && !target.tenaciousUsed) {
+    target.tenaciousUsed = true
+    tenacious = true
+    saved = true
+    out.lines.push(`🪨 Tenacious Spirit: ${target.name} digs deep and holds on (${total}+2 vs DC ${dc}).`)
+  }
   // Legendary Resistance: a boss can turn a failed save into a success, three times.
   const isBoss = target.faction !== 'party' && (target.isBoss || target.tier === 'boss')
   let legendary = false
@@ -3519,7 +3609,7 @@ export function resolveSaveAbility(
   }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${dangerSense ? ' [Danger Sense]' : ''}${gnomish ? ' [Gnomish Cunning]' : ''}${dwarven ? ' [Dwarven Resilience]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${dangerSense ? ' [Danger Sense]' : ''}${gnomish ? ' [Gnomish Cunning]' : ''}${dwarven ? ' [Dwarven Resilience]' : ''}${indomitable ? ' [Indomitable]' : ''}${tenacious ? ' [Tenacious Spirit]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,
@@ -3625,6 +3715,9 @@ export function ensureCommonTactics(e: Entity): void {
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
   // Class features that work on their own are listed with the hero's passives, so the sheet can show them.
   if (e.faction === 'party') {
+    e.rangeBonus = computeRangeBonus(e)
+    // Wind Step and Nimble Escape: Disengage as a Bonus Action.
+    if ((hasTrait(e, 'wind_step') || hasTrait(e, 'nimble_escape')) && !e.abilities.includes('cunning_disengage')) e.abilities.push('cunning_disengage')
     const lvl = e.level || 1
     const features: string[] = []
     if (e.archetype === 'warden' && lvl >= 6) features.push('Aura of Protection')
@@ -3807,6 +3900,12 @@ export function isHalfling(e: Entity): boolean {
   return e.faction === 'party' && e.race === 'halfling'
 }
 
+/** Whether a hero carries a trait (traits are stored on the hero by name, with its passives). */
+export function hasTrait(e: Entity, traitId: string): boolean {
+  const name = TRAITS[traitId]?.name
+  return Boolean(name && e.passives?.includes(name))
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 
@@ -3964,6 +4063,16 @@ export function resolveAbility(actor: Entity, abilityIn: Ability, targets: Entit
   const ability = scaleCantrip(actor, abilityIn)
   const out = resolveAbilityCore(actor, ability, targets, ctx)
   applyAffinities(out, [...targets, ...(ctx.others || [])])
+  // Divine Conduit: healing someone else mends the healer for 2.
+  if (ability.kind === 'heal' && hasTrait(actor, 'divine_conduit') && out.effects.some((fx) => fx.type === 'heal' && fx.targetId !== actor.id)) {
+    out.effects.push({ type: 'heal', targetId: actor.id, amount: 2 })
+    out.lines.push(`✨ Divine Conduit: ${actor.name} recovers 2 HP.`)
+  }
+  // Inspiring Aria: Bardic Inspiration also heals its target for 3.
+  if (ability.id === 'bardic_inspiration' && hasTrait(actor, 'inspiring_aria')) {
+    for (const t of targets.filter((t) => t.hp > 0)) out.effects.push({ type: 'heal', targetId: t.id, amount: 3 })
+    if (targets.length) out.lines.push(`🎶 Inspiring Aria: the song mends ${targets.map((t) => t.name).join(', ')} for 3 HP.`)
+  }
   // Concentration: tag what this casting put on its targets, and mark the caster as holding it.
   if (ability.concentration && ability.applies) {
     const tagged = out.effects.filter((fx) => fx.type === 'condition' && fx.condition.id === ability.applies!.id)
