@@ -48,3 +48,16 @@ test('A grappled hero gets Escape Grapple, and a good roll frees them', () => {
   const out = resolveAbility(hero, ABILITIES.escape_grapple, [hero], { others: Object.values(st.entities) as any, rng: () => 0.99 } as any)
   assert.ok(out.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'grappled'))
 })
+
+test('Help gives a conscious ally advantage on their next attack, used up by that attack', () => {
+  const { s, h } = setup()
+  const ally = s.entities[s.partyIds[1]]
+  ally.x = h.x; ally.z = h.z + 1
+  const help = resolveAbility(h, ABILITIES.help_ally, [ally], { others: Object.values(s.entities) as any, rng: () => 0.5 } as any)
+  assert.ok(help.effects.some((fx: any) => fx.type === 'condition' && fx.condition.id === 'helped'))
+  ally.conditions.push({ id: 'helped', name: 'Helped', turns: 2 })
+  const atk = resolveAbility(ally, ABILITIES[ally.abilities.find((a: string) => ABILITIES[a]?.kind === 'attack')], [s.entities.foe], { others: Object.values(s.entities) as any, rng: () => 0.5 } as any)
+  assert.ok(atk.rolls.some((r: any) => /Helped/.test(r.label)), atk.rolls.map((r: any) => r.label).join(' / '))
+  assert.equal(atk.rolls[0].dice.length, 2)
+  assert.ok(atk.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'helped'))
+})

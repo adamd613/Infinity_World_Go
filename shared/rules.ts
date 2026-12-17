@@ -120,6 +120,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   hasted: { name: 'Temporal Haste', icon: '⌛', description: '+1 Action, +3 Speed, and +2 to attacks and saving throws.' },
   slowed: { name: 'Time Dilation', icon: '⏳', description: 'Movement speed is halved and Bonus Actions / Reactions are unavailable.' },
   rooted: { name: 'Pinned', icon: '🎯', description: 'Cannot move on its next turn (0 movement).' },
+  helped: { name: 'Helped', icon: '🤝', description: 'An ally is lending a hand: advantage on the next attack.' },
   grappled: { name: 'Grappled', icon: '🤼', description: 'Held fast: 0 movement until it breaks free (Escape Grapple) or the grappler lets go, falls or is stunned.' },
   raged: { name: 'Blood Rage', icon: '🩸', description: '+3 melee damage, Advantage on melee attacks, and 50% physical damage resistance.' },
   dipped: { name: 'Coated Weapon', icon: '🗡️🔥', description: 'Melee weapon attacks deal +1d4 bonus elemental damage.' },
@@ -172,7 +173,7 @@ export const ABILITIES: Record<string, Ability> = {
   shove: A({ id: 'shove', name: 'Shove', icon: '✋', cost: 'bonus', kind: 'save', target: 'enemy', range: 1, attribute: 'might', saveAttribute: 'might', applies: makeCondition('prone', 1), description: 'Knock an adjacent foe prone and shove them back (Bonus Action, Might save).' }),
   jump: A({ id: 'jump', name: 'Jump', icon: '🦘', cost: 'bonus', kind: 'utility', target: 'tile', range: 5, attribute: 'might', description: 'Leap across the battlefield (up to 25 ft / 5 cells), clearing difficult terrain, ground hazards, and reaching elevated platforms (Bonus Action).' }),
   dodge: A({ id: 'dodge', name: 'Dodge', icon: '🌀', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dodging', 1), description: 'Focus entirely on defense: attacks against you have disadvantage until your next turn (Action).' }),
-  help_ally: A({ id: 'help_ally', name: 'Help', icon: '🤝', cost: 'action', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', description: 'Aid an adjacent downed ally (0 HP), reviving them to 1 HP, halting death saves, and standing them up (Action). Also cleanses prone or burning from conscious allies.' }),
+  help_ally: A({ id: 'help_ally', name: 'Help', icon: '🤝', cost: 'action', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', description: 'Aid an adjacent downed ally (0 HP), reviving them to 1 HP, halting death saves, and standing them up (Action). A conscious ally shakes off prone, burning and similar ailments and has advantage on their next attack.' }),
   hide: A({ id: 'hide', name: 'Hide', icon: '👤', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('hidden', 2), description: 'Conceal yourself as a bonus action. If an enemy can see you, it takes a Stealth check against their Perception (easier in darkness, harder in heavy armor). Grants advantage on your next attack and prevents enemies from directly targeting you until revealed.' }),
   dip: A({ id: 'dip', name: 'Dip Weapon', icon: '🗡️🔥', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dipped', 3), description: 'Coat your melee weapon in nearby embers, fire, or toxins: melee weapon attacks deal +1d4 bonus elemental damage for 3 turns (Bonus Action).' }),
   healing_draught: A({ id: 'healing_draught', name: 'Healing Draught', icon: '🧪', cost: 'bonus', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', dice: '2d4+2', description: 'Drink or administer a Healing Draught from the party pack.' }),
@@ -2734,7 +2735,12 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     o.melee === false && isThreatened(attacker, o.others) ? 'disadvantage' : 'none',
     hasPackTactics(attacker, target, o.others) ? 'advantage' : 'none',
     hasDisplacement(target) ? 'disadvantage' : 'none',
+    hasCondition(attacker, 'helped') ? 'advantage' : 'none',
   )
+  if (hasCondition(attacker, 'helped')) {
+    coverTag += ' [Helped]'
+    out.effects.push({ type: 'remove_condition', targetId: attacker.id, conditionId: 'helped' })
+  }
   if (hasDisplacement(target)) coverTag += ' [Displacement - Disadv]'
   if (hasPackTactics(attacker, target, o.others)) coverTag += ' [Pack Tactics]'
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
@@ -3909,7 +3915,8 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
           out.effects.push({ type: 'remove_condition', targetId: t.id, conditionId: 'poisoned' })
           out.effects.push({ type: 'remove_condition', targetId: t.id, conditionId: 'blinded' })
           out.effects.push({ type: 'remove_condition', targetId: t.id, conditionId: 'rooted' })
-          out.lines.push(`🤝 **${actor.name}** assists **${t.name}**, helping them shake off debilitations!`)
+          out.effects.push({ type: 'condition', targetId: t.id, condition: { id: 'helped', name: 'Helped', turns: 2 } })
+          out.lines.push(`🤝 **${actor.name}** assists **${t.name}**, helping them shake off debilitations and setting up their next attack (advantage)!`)
         }
         break
       }
