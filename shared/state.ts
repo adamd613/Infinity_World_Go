@@ -1241,6 +1241,7 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
       if (wasDown && t.hp > 0) {
         t.deathSaves = undefined
         t.conditions = t.conditions.filter((c) => c.id !== 'prone')
+        standClear(state, t)
         lines.push(`✨ **${t.name} is healed and rises back to their feet!**`)
       }
       break
@@ -2667,6 +2668,16 @@ export interface UseItemResult {
 }
 
 /** Consume an item from party inventory (e.g. Healing Draught, Rations). */
+/** A hero getting back up never shares a square: if someone stands there, they rise on the nearest free one. */
+export function standClear(state: GameState, t: Entity): void {
+  if (!state.scene) return
+  const crowded = Object.values(state.entities).some((e) => e && e.id !== t.id && e.hp > 0 && e.x === t.x && e.z === t.z)
+  if (!crowded) return
+  const g = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [t.id] })
+  const p = nearestFree(g, t.x, t.z)
+  if (p) { t.x = p.x; t.z = p.z }
+}
+
 export type ItemUse =
   | { kind: 'heal'; dice: number; plus: number; cost: 'bonus' }
   | { kind: 'food'; cost: 'none' }
@@ -2761,6 +2772,7 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
     if (oldHp <= 0 && target.hp > 0) {
       target.deathSaves = undefined
       target.conditions = target.conditions.filter((c) => c.id !== 'prone')
+      standClear(state, target)
       return rescuerName
         ? `${icon} **${rescuerName}** gives **${item.name}** to downed ally **${target.name}**, restoring **${actualHeal} HP** and bringing them back to their feet!`
         : `${icon} **${target.name}** is given **${item.name}**, recovering **${actualHeal} HP** and rising back to their feet!`

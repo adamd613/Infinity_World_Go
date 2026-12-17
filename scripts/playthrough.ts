@@ -156,6 +156,7 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
     }
   }
   if (s.combat?.active && (guard >= 400 || s.combat.round >= 60)) {
+    if (process.env.DUMP_STUCK) writeFileSync(process.env.DUMP_STUCK, JSON.stringify(s))
     const g0 = buildGrid(s.scene)
     const hero0 = party(s).find((p: any) => p.hp > 0)
     const f0 = hero0 ? flood(g0, { x: hero0.x, z: hero0.z }) : null

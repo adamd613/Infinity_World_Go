@@ -1745,6 +1745,9 @@ func _fire_debounced_tactical_query() -> void:
 			lines.append("%s · [color=%s]%d%% HIT[/color] (%s DMG)" % [str(prev.get("abilityName", "Attack")), hit_col, hpct, dmg])
 			if bool(prev.get("blocked", false)):
 				lines.append("[color=#f87171]%s[/color]" % str(prev.get("blockedReason", "Out of range")))
+			var aff := str(prev.get("affinity", ""))
+			if not aff.is_empty():
+				lines.append("[color=#fbbf24]%s[/color]" % aff)
 		elif in_combat:
 			var dist_ft := int(data.get("distFt", 0))
 			lines.append("[color=#94a3b8]Move: %d ft[/color]" % dist_ft)

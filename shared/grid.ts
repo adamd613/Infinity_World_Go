@@ -184,7 +184,16 @@ export function buildGrid(scene: SceneBlueprint, opts: GridOptions = {}): Grid {
   const pass = new Set(opts.passThrough ?? [])
   const noStop = new Set<number>()
   for (const e of opts.entities ?? []) {
-    if (e.hp <= 0 || !inBounds({ w, d }, e.x, e.z)) continue
+    if (!inBounds({ w, d }, e.x, e.z)) continue
+    if (e.hp <= 0) {
+      // A downed hero can be stepped over, but nobody may stop on them: they will get back up there.
+      const i = e.z * w + e.x
+      if (e.faction === 'party' && !e.deathSaves?.dead && !ignore.has(e.id) && Number.isFinite(cost[i])) {
+        cost[i] += 0.5
+        noStop.add(i)
+      }
+      continue
+    }
     const i = e.z * w + e.x
     occupant[i] = e.id
     if (ignore.has(e.id)) continue

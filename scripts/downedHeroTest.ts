@@ -1,0 +1,27 @@
+// Nobody stops on a downed hero's square, and a hero who gets back up never shares one.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { buildGrid, idx } from '../shared/grid.js'
+import { applyEffect, createStarterGameState } from '../shared/state.js'
+
+test('a downed hero is a square you can cross but not stop on', () => {
+  const s: any = createStarterGameState()
+  const hero = s.entities[s.partyIds[0]]
+  hero.hp = 0
+  hero.deathSaves = { successes: 0, failures: 0 }
+  const g = buildGrid(s.scene, { entities: Object.values(s.entities) })
+  assert.ok(g.noStop?.has(idx(g, hero.x, hero.z)))
+  hero.deathSaves.dead = true
+  const g2 = buildGrid(s.scene, { entities: Object.values(s.entities) })
+  assert.ok(!g2.noStop?.has(idx(g2, hero.x, hero.z)), 'the dead are no obstacle')
+})
+
+test('healed back up onto an occupied square, the hero rises beside it', () => {
+  const s: any = createStarterGameState()
+  const hero = s.entities[s.partyIds[0]]
+  hero.hp = 0
+  s.entities.w = { id: 'w', name: 'Bog Wretch', faction: 'enemy', disposition: 'hostile', hp: 10, maxHp: 10, x: hero.x, z: hero.z, conditions: [], abilities: [], attributes: {} }
+  applyEffect(s, { type: 'heal', targetId: hero.id, amount: 5 })
+  assert.ok(hero.hp > 0)
+  assert.ok(hero.x !== s.entities.w.x || hero.z !== s.entities.w.z)
+})

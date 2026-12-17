@@ -3288,8 +3288,85 @@ export interface AbilityContext {
 }
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
+export interface DamageAffinity {
+  resist?: string[]
+  vulnerable?: string[]
+  immune?: string[]
+}
+
+/** What each kind of foe shrugs off or dreads, in the spirit of 5e monster stat blocks. */
+export const DAMAGE_AFFINITIES: Partial<Record<EnemyTemplateId, DamageAffinity>> = {
+  skeleton_warrior: { resist: ['piercing'], vulnerable: ['bludgeoning'], immune: ['poison'] },
+  skeleton_archer: { resist: ['piercing'], vulnerable: ['bludgeoning'], immune: ['poison'] },
+  ash_ghoul: { resist: ['necrotic', 'fire'], vulnerable: ['radiant'], immune: ['poison'] },
+  crypt_wight: { resist: ['necrotic', 'slashing'], vulnerable: ['radiant'], immune: ['poison'] },
+  frost_wight: { resist: ['necrotic'], vulnerable: ['fire', 'radiant'], immune: ['cold', 'poison'] },
+  vampire_spawn: { resist: ['necrotic'], vulnerable: ['radiant'] },
+  void_stalker: { resist: ['force', 'psychic'], vulnerable: ['radiant'] },
+  hollow_cultist: { resist: ['necrotic'] },
+  bog_wretch: { resist: ['poison', 'bludgeoning'], vulnerable: ['fire'] },
+  mire_hag: { resist: ['poison', 'cold'], vulnerable: ['radiant'] },
+  gelatinous_cube: { resist: ['piercing', 'slashing'], immune: ['poison', 'psychic'], vulnerable: ['cold'] },
+  fire_drake: { immune: ['fire'], vulnerable: ['cold'] },
+  volcanic_behemoth: { immune: ['fire'], resist: ['bludgeoning'], vulnerable: ['cold'] },
+  rime_drake: { immune: ['cold'], vulnerable: ['fire'] },
+  cavern_troll: { vulnerable: ['fire', 'radiant'] },
+  ancient_treant: { resist: ['bludgeoning', 'piercing'], vulnerable: ['fire'] },
+  chrono_golem: { resist: ['slashing', 'piercing'], immune: ['poison', 'psychic'], vulnerable: ['lightning'] },
+  rune_knight: { resist: ['force'], vulnerable: ['lightning'] },
+  sunstone_sentinel: { immune: ['radiant', 'poison'], resist: ['fire'], vulnerable: ['necrotic'] },
+  intellect_devourer: { resist: ['psychic'] },
+  shadow_direwolf: { resist: ['necrotic'], vulnerable: ['radiant'] },
+  displacer_beast: { resist: ['psychic'] },
+  basilisk: { resist: ['poison'] },
+  astral_reaver: { resist: ['psychic', 'force'] },
+  githyanki_warrior: { resist: ['psychic'] },
+}
+
+export function damageAffinity(target: Entity): DamageAffinity {
+  return (target.template && DAMAGE_AFFINITIES[target.template]) || {}
+}
+
+/** Damage after the target's resistance (half), vulnerability (double) or immunity (none). */
+export function adjustForAffinity(target: Entity, amount: number, damageType?: string): { amount: number; tag: '' | 'resisted' | 'vulnerable' | 'immune' } {
+  if (!damageType || amount <= 0) return { amount, tag: '' }
+  const a = damageAffinity(target)
+  if (a.immune?.includes(damageType)) return { amount: 0, tag: 'immune' }
+  if (a.vulnerable?.includes(damageType)) return { amount: amount * 2, tag: 'vulnerable' }
+  if (a.resist?.includes(damageType)) return { amount: Math.max(1, Math.floor(amount / 2)), tag: 'resisted' }
+  return { amount, tag: '' }
+}
+
+/** Rewrites the damage effects (and the lines and rolls that report them) of an outcome for the targets' affinities. */
+export function applyAffinities(out: AbilityOutcome, entities: Entity[]): void {
+  const byId = new Map(entities.map((e) => [e.id, e]))
+  for (const fx of out.effects) {
+    if (fx.type !== 'damage') continue
+    const t = byId.get(fx.targetId)
+    if (!t) continue
+    const adj = adjustForAffinity(t, fx.amount, fx.damageType)
+    if (!adj.tag) continue
+    const old = fx.amount
+    fx.amount = adj.amount
+    const note = adj.tag === 'immune' ? `${t.name} is immune to ${fx.damageType}` : adj.tag === 'vulnerable' ? `${t.name} is vulnerable to ${fx.damageType}: double damage` : `${t.name} resists ${fx.damageType}: half damage`
+    let patched = false
+    out.lines = out.lines.map((l) => {
+      const needle = `${t.name} for ${old}`
+      if (!patched && l.includes(needle)) {
+        patched = true
+        return l.replace(needle, `${t.name} for ${adj.amount}`) + ` (${note}.)`
+      }
+      return l
+    })
+    if (!patched) out.lines.push(`${adj.tag === 'vulnerable' ? '💥' : '🛡️'} ${note} (${old} ➔ ${adj.amount}).`)
+    const roll = [...out.rolls].reverse().find((r) => r.kind === 'damage' && r.total === old && (r.label || '').length > 0)
+    if (roll) { roll.total = adj.amount; roll.label = `${roll.label} [${adj.tag === 'resisted' ? 'Resisted' : adj.tag === 'vulnerable' ? 'Vulnerable x2' : 'Immune'}]` }
+  }
+}
+
 export function resolveAbility(actor: Entity, ability: Ability, targets: Entity[], ctx: AbilityContext = {}): AbilityOutcome {
   const out = resolveAbilityCore(actor, ability, targets, ctx)
+  applyAffinities(out, [...targets, ...(ctx.others || [])])
   // Concentration: tag what this casting put on its targets, and mark the caster as holding it.
   if (ability.concentration && ability.applies) {
     const tagged = out.effects.filter((fx) => fx.type === 'condition' && fx.condition.id === ability.applies!.id)
@@ -3699,6 +3776,7 @@ export function resolveOpportunityAttack(
     rng,
     allowReactions: false, // Don't trigger infinite reaction cascades
   })
+  applyAffinities(outcome, [mover])
 
   // Prepend opportunity attack banner to log lines
   outcome.lines = outcome.lines.map((l) => `⚡ OPPORTUNITY ATTACK! ${l}`)
@@ -4708,7 +4786,7 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
 
   let preferredMoveCell: GridPoint | undefined
   if (scene && bestAbility.target !== 'self') {
-    const grid = buildGrid(scene, { entities: allLiving, ignore: [enemy.id] })
+    const grid = buildGrid(scene, { entities: Object.values(state.entities).filter(Boolean), ignore: [enemy.id] })
     const moveBudget = state.combat?.combatantResources?.[enemy.id]?.movementLeft ?? effectiveSpeed(enemy, state.combat?.round ?? 1, true)
     const field = flood(grid, { x: enemy.x, z: enemy.z }, Math.max(1, moveBudget))
     const dangerSurfaces = new Set(
@@ -4722,7 +4800,7 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
     for (let z = 0; z < grid.d; z++) {
       for (let x = 0; x < grid.w; x++) {
         const walkCost = field.dist[idx(grid, x, z)]
-        if (!Number.isFinite(walkCost)) continue
+        if (!Number.isFinite(walkCost) || grid.noStop?.has(idx(grid, x, z))) continue
 
         const dTarget = chebyshev({ x, z }, primary)
         const inRange = dTarget <= maxRange

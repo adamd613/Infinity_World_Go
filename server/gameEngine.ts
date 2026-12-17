@@ -42,6 +42,8 @@ import {
   isWithinAbilityRange,
   maxHpFor,
   resolveAbility,
+  adjustForAffinity,
+  damageAffinity,
   rollDeathSave,
   resolveOpportunityAttack,
   resolveSurfaceEffect,
@@ -1415,6 +1417,23 @@ function moveActorWithPath(
   }
 
   return { moved: true, interrupted }
+}
+
+/** "Vulnerable to fire: double damage", plus what the foe resists, for the hover card. */
+function affinityNote(target: Entity, damageType?: string): string {
+  const a = damageAffinity(target)
+  const parts: string[] = []
+  const adj = adjustForAffinity(target, 10, damageType)
+  if (adj.tag === 'immune') parts.push(`Immune to ${damageType}!`)
+  else if (adj.tag === 'vulnerable') parts.push(`Vulnerable to ${damageType}: double damage`)
+  else if (adj.tag === 'resisted') parts.push(`Resists ${damageType}: half damage`)
+  const known = [
+    a.vulnerable?.length ? `Weak: ${a.vulnerable.join(', ')}` : '',
+    a.resist?.length ? `Resists: ${a.resist.join(', ')}` : '',
+    a.immune?.length ? `Immune: ${a.immune.join(', ')}` : '',
+  ].filter(Boolean)
+  if (known.length) parts.push(known.join(' · '))
+  return parts.join('\n')
 }
 
 function hasLockpicks(state: GameState): boolean {
@@ -2864,6 +2883,7 @@ export function runTacticalQuery(payload: {
       blocked: p.blocked,
       blockedReason: p.blockedReason || '',
       tags: p.tags || [],
+      affinity: affinityNote(hoveredEnt, ab.damageType),
     }
   }
 
