@@ -18,7 +18,7 @@ import { StreamSanitizer } from './streamText.js'
 import { recordNpcInteraction } from '../shared/storyEngine.js'
 import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
-import { ABILITIES, createPartyMember } from '../shared/rules.js'
+import { ABILITIES, createPartyMember, passiveNotes } from '../shared/rules.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
 import { spendNarrativeAction, applyDMResponseToState, executeGameAction, runTacticalQuery } from './gameEngine.js'
@@ -47,6 +47,7 @@ app.get(['/api/health', '/health'], (_req, res) => {
     ok: true,
     client: 'infinity-godot',
     abilities: ABILITIES,
+    passiveNotes: passiveNotes(),
     difficultTerrain: DIFFICULT_TERRAIN,
     sightBlockers: SIGHT_BLOCKERS,
     breakableProps: BREAKABLE_PROPS,

@@ -2798,6 +2798,11 @@ func _run_autotest_sequence() -> void:
 	modals_overlay.open_mode("sheet")
 	await get_tree().create_timer(0.4).timeout
 	await _capture_shot("autotest_06_sheet_modal.png")
+	modals_overlay.current_sheet_tab = "abilities"
+	modals_overlay.refresh()
+	await get_tree().create_timer(0.3).timeout
+	await _capture_shot("autotest_06a_sheet_features.png")
+	modals_overlay.current_sheet_tab = "stats"
 
 	# Pack: equip the first wearable item by "dropping" it on its slot, then take it off again.
 	modals_overlay.open_mode("bag")

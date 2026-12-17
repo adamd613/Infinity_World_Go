@@ -62,6 +62,8 @@ var sight_blockers: Array = []
 var breakable_props: Array = []
 var difficult_terrain: Array = []
 var abilities: Dictionary = {}
+## What each hero passive, feat or trait does (by name), for the character sheet.
+var passive_notes: Dictionary = {}
 var server_online: bool = false
 var is_busy: bool = false
 var campaign_revision := 0
@@ -200,6 +202,7 @@ func check_health() -> void:
 		sight_blockers = info.get("sightBlockers", ["wall", "pillar", "tree", "statue", "rock"])
 		breakable_props = info.get("breakableProps", ["explosive_barrel", "oil_barrel", "water_barrel", "crate", "barrel"])
 		abilities = info.get("abilities", {})
+		passive_notes = info.get("passiveNotes", {})
 		server_online = ok
 		if not ok and _start_bundled_server():
 			# Give the bundled server a few seconds to come up, then look again.

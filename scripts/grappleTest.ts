@@ -362,3 +362,16 @@ test('Vanguard: Danger Sense gives advantage on Agility saves; Brutal Critical a
   const plain = resolveAttack(v, mage, { label: 'Greatsword', attribute: 'might', dice: '2d6', melee: true, rng: () => 0.99 } as any)
   assert.ok(!plain.lines.some((l: string) => /Brutal Critical/.test(l)))
 })
+
+test('Character sheet: every class feature a hero carries has a description', async () => {
+  const { ensureCommonTactics, passiveNotes, SUBCLASSES } = await import('../shared/rules.js')
+  const notes = passiveNotes()
+  for (const archetype of ['vanguard', 'shadowblade', 'arcanist', 'warden', 'ranger', 'bard', 'warlock', 'monk']) {
+    const e: any = { id: archetype, name: archetype, faction: 'party', archetype, level: 10, hp: 50, maxHp: 50, x: 0, z: 0, conditions: [], attributes: {}, abilities: [], abilityUses: {}, passives: [] }
+    ensureCommonTactics(e)
+    for (const p of e.passives) assert.ok(notes[p], `${archetype}: no description for ${p}`)
+  }
+  for (const sc of Object.values(SUBCLASSES) as any[]) if (sc.passiveName) assert.ok(notes[sc.passiveName])
+  const { RACES } = await import('../shared/races.js')
+  for (const r of Object.values(RACES) as any[]) assert.ok(notes[r.passiveTrait], r.passiveTrait)
+})

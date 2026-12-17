@@ -3616,10 +3616,23 @@ export function ensureCommonTactics(e: Entity): void {
   if ((e.archetype === 'warlock' || e.archetype === 'arcanist') && !e.abilities.includes('shield_reaction')) e.abilities.push('shield_reaction')
   // Wardens carry a pool of healing in their hands (Lay on Hands), from level 1.
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
-  // Aura of Protection (Warden, level 6) is listed with the hero's passives.
-  if (e.archetype === 'warden' && (e.level || 1) >= 6) {
-    if (!e.passives) e.passives = []
-    if (!e.passives.includes('Aura of Protection')) e.passives.push('Aura of Protection')
+  // Class features that work on their own are listed with the hero's passives, so the sheet can show them.
+  if (e.faction === 'party') {
+    const lvl = e.level || 1
+    const features: string[] = []
+    if (e.archetype === 'warden' && lvl >= 6) features.push('Aura of Protection')
+    if (e.archetype === 'vanguard' && lvl >= 2) features.push('Danger Sense')
+    if (e.archetype === 'vanguard' && lvl >= 9) features.push('Brutal Critical')
+    if (e.archetype === 'shadowblade' || e.archetype === 'bard') features.push('Expertise')
+    if (e.archetype === 'shadowblade' && lvl >= 7) features.push('Reliable Talent')
+    if ((e.archetype === 'shadowblade' || e.archetype === 'monk') && lvl >= 5) features.push('Evasion')
+    if (e.archetype === 'bard' && lvl >= 2) features.push('Song of Rest')
+    if (e.archetype === 'arcanist' && lvl >= 2) features.push('Arcane Recovery')
+    if (e.archetype === 'warlock' && lvl >= 2) features.push("Devil's Sight")
+    if (features.length) {
+      if (!e.passives) e.passives = []
+      for (const f of features) if (!e.passives.includes(f)) e.passives.push(f)
+    }
   }
   // Wardens channel divinity to Turn Undead from level 2.
   if (e.archetype === 'warden' && (e.level || 1) >= 2 && !e.abilities.includes('turn_undead')) {
@@ -5539,3 +5552,26 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
 
 export * from './equipment.js'
 
+
+/** What each hero passive does, by the name stored in Entity.passives (and feat ids), for the character sheet. */
+export function passiveNotes(): Record<string, string> {
+  const notes: Record<string, string> = {
+    'Aura of Protection': "You and allies within 2 cells add your Presence modifier (at least +1) to saving throws.",
+    'Danger Sense': 'Advantage on Agility saves against blasts, breath and traps, unless blinded.',
+    'Brutal Critical': 'A melee critical hit rolls one extra weapon die.',
+    Expertise: 'Double proficiency on your specialty: Agility checks for Shadowblades, Presence checks for Bards.',
+    'Reliable Talent': 'A d20 below 10 on any check counts as 10.',
+    Evasion: 'On an Agility save, success takes no damage and failure takes half.',
+    'Song of Rest': 'Each short rest, every hero heals an extra 1d6 (1d8 from level 9).',
+    'Arcane Recovery': 'Once per long rest, a short rest restores one spent spell.',
+    "Devil's Sight": 'You see in the dark.',
+  }
+  for (const sc of Object.values(SUBCLASSES)) if (sc.passiveName && sc.passiveDesc) notes[sc.passiveName] = sc.passiveDesc
+  for (const f of Object.values(FEATS)) {
+    notes[f.id] = `${f.name}: ${f.effectSummary}`
+    notes[f.name] = f.effectSummary
+  }
+  for (const t of Object.values(TRAITS)) notes[t.name] = t.effectSummary
+  for (const r of Object.values(RACES)) notes[r.passiveTrait] = r.passiveDescription
+  return notes
+}

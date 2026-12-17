@@ -392,7 +392,40 @@ func _render_sheet_stats(h: Dictionary) -> void:
 	content_box.add_child(skills_flow)
 
 
+## Passive class features, subclass gifts, feats and traits, each with what it does.
+func _render_sheet_features(h: Dictionary) -> void:
+	var names: Array[String] = []
+	for p_v: Variant in h.get("passives", []):
+		names.append(str(p_v))
+	for f_v: Variant in h.get("feats", []):
+		var fid := str(f_v)
+		var fname := str(GameBridge.passive_notes.get(fid, fid)).get_slice(":", 0)
+		if not names.has(fname):
+			names.append(fname)
+	if names.is_empty():
+		return
+	_add_section_label("Features, Feats & Traits")
+	for n in names:
+		var card_b := _make_card_box(UIStyle.GOLD_DIM)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		card_b.add_child(col)
+		var lbl := Label.new()
+		lbl.text = n
+		UIStyle.apply_cinzel_heading(lbl, 14, UIStyle.GOLD_LIGHT)
+		col.add_child(lbl)
+		var note := str(GameBridge.passive_notes.get(n, ""))
+		if not note.is_empty():
+			var d := Label.new()
+			d.text = note
+			d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			d.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+			col.add_child(d)
+		content_box.add_child(card_b)
+
+
 func _render_sheet_abilities(h: Dictionary) -> void:
+	_render_sheet_features(h)
 	_add_section_label("Known Abilities & Combat Arts")
 	var abils: Variant = h.get("abilities", [])
 	if typeof(abils) != TYPE_ARRAY or abils.is_empty():
