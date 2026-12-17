@@ -109,3 +109,21 @@ test('the dead cannot be healed, only revived with a Scroll of Revivify', () => 
   assert.equal(dead.hp, 1)
   assert.equal(dead.deathSaves, undefined)
 })
+
+test('in a fight, a potion for an ally must be handed over adjacent and costs the action', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+  a.x = 5; a.z = 5; b.x = 9; b.z = 5; b.hp = 3
+  s.entities.foe = { id: 'foe', name: 'Ogre', faction: 'enemy', disposition: 'hostile', hp: 50, maxHp: 50, defense: 10, x: 20, z: 20, conditions: [], abilities: ['basic_attack'], attributes: {} }
+  s.inventory.push({ name: 'Healing Draught', quantity: 2, kind: 'potion' })
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'foe'], combatantResources: {} }
+  const far = executeGameAction({ action: 'use_item', state: s, itemName: 'Healing Draught', actorId: a.id, targetId: b.id } as any)
+  assert.ok(far.systemMessages.some((m: string) => /next to/.test(m)), far.systemMessages.join(' | '))
+  far.state.entities[b.id].x = 6
+  const near = executeGameAction({ action: 'use_item', state: far.state, itemName: 'Healing Draught', actorId: a.id, targetId: b.id } as any)
+  assert.ok(near.state.entities[b.id].hp > 3)
+  assert.equal(near.state.combat.combatantResources[a.id].actionAvailable, false)
+  assert.equal(near.state.combat.combatantResources[a.id].bonusAvailable, true)
+})

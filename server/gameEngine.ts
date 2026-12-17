@@ -2539,6 +2539,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     const use = pick ? itemUse(pick) : undefined
     const user = payload.actorId ? state.entities[payload.actorId] : undefined
     const costly = state.combat.active && use && use.cost !== 'none' && use.kind !== 'throw'
+    // Drinking your own potion is a bonus action; pouring one into an ally's mouth takes your action, as in 5e.
+    if (costly && user && payload.targetId && payload.targetId !== user.id && use!.cost === 'bonus') use!.cost = 'action'
     let blocked = ''
     if (costly && user) {
       const cres = ensureCombatantResource(state, user)

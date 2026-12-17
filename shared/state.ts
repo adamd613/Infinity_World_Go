@@ -2790,6 +2790,11 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
   }
 
   const rescuerName = initiator && initiator.id !== target.id ? initiator.name : undefined
+  // In a fight you feed a potion to someone else by hand: they must be next to you.
+  if (state.combat?.active && initiator && initiator.id !== target.id && !/revivify/i.test(item.name)
+    && Math.max(Math.abs(initiator.x - target.x), Math.abs(initiator.z - target.z)) > 1) {
+    return { success: false, message: `${initiator.name} must be next to ${target.name} to give them ${item.name} in a fight. Move closer, or throw it.` }
+  }
 
   const nameLower = item.name.toLowerCase()
   let healAmount = 0
