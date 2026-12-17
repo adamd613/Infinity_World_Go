@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  STENCH,
   POUNCE,
   resolveSaveAbility,
   DEATH_BURST,
@@ -854,6 +855,19 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   if (enemy.displacementBroken) enemy.displacementBroken = false
   if (enemy.parryUsed) enemy.parryUsed = false
   const turnStart = { x: enemy.x, z: enemy.z } // for Pounce
+  // Stench: heroes beside a reeking creature retch (Resilience save DC 10 or Poisoned); one who saves gets used to it.
+  if (enemy.template && STENCH.has(enemy.template)) {
+    for (const p of party(state).filter((h) => h.hp > 0 && chebyshev(h, enemy) <= 1 && !hasCondition(h, 'poisoned') && !(h.stenchImmune || []).includes(enemy.id))) {
+      const save = rollSavingThrow(p, 'resilience', 10, 'Stench')
+      events.rolls.push(save)
+      if (save.success) {
+        p.stenchImmune = [...(p.stenchImmune || []), enemy.id]
+      } else {
+        applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'poisoned', name: 'Retching', turns: 1 } })
+        pushCombatLog(state, events, `🤢 ${p.name} retches at ${enemy.name}'s stench (Poisoned).`)
+      }
+    }
+  }
   // Recharge 5-6: each spent breath weapon or big blast comes back on a d6 roll of 5 or 6.
   if (enemy.recharging?.length) {
     const back: string[] = []
@@ -1823,6 +1837,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
+  if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
   if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')

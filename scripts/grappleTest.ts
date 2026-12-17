@@ -292,3 +292,33 @@ test('Pounce: an owlbear that charges in and hits knocks a weak hero prone', asy
     Math.random = realRandom
   }
 })
+
+test('Stench: a hero beside a bog wretch may retch (Poisoned); one who saves grows used to it', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  try {
+    for (const [roll, poisoned] of [[0.05, true], [0.99, false]] as const) {
+      Math.random = () => roll
+      const s: any = createStarterGameState()
+      for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+      if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+      const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+      a.x = 2; a.z = 2; b.x = 2; b.z = 9
+      a.hp = a.maxHp = b.hp = b.maxHp = 200
+      a.attributes = { ...a.attributes, resilience: 10 }
+      const w = createEnemy('bog_wretch' as any, 'w', undefined, 3, 2, 1)
+      w.disposition = 'hostile'
+      s.entities.w = w
+      s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'w'], combatantResources: {}, focusTargetId: a.id }
+      let st = s
+      for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+      const text = st.log.map((l: any) => l.text).join(' | ')
+      assert.equal(/retches/.test(text), poisoned, text.slice(-500))
+      if (!poisoned) assert.deepEqual(st.entities[a.id].stenchImmune, ['w'])
+    }
+  } finally {
+    Math.random = realRandom
+  }
+})

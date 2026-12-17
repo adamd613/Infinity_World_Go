@@ -347,6 +347,8 @@ export interface Entity {
   legendaryResistances?: number
   /** Regeneration was stopped this round by the damage type that counters it (fire on a troll...). */
   regenBlocked?: boolean
+  /** Stench sources this hero has saved against and no longer notices. */
+  stenchImmune?: string[]
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
   regenSpent?: number
   /** Displacer beast: hit since its last turn, so its illusion no longer misleads. */
