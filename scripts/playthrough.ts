@@ -30,6 +30,8 @@ function act(state: any, payload: any): any {
 
 const party = (s: any) => (s.partyIds || []).map((id: string) => s.entities[id]).filter(Boolean)
 const hostiles = (s: any) => Object.values(s.entities).filter((e: any) => e && e.hp > 0 && (e.faction === 'enemy' || e.disposition === 'hostile')) as any[]
+// Party members and peaceful NPCs can be squeezed past, as the engine allows.
+const friendsOf = (s: any) => Object.values(s.entities).filter((e: any) => e && e.hp > 0 && (e.faction === 'party' || (e.faction === 'npc' && e.disposition !== 'hostile'))).map((e: any) => e.id)
 const cheb = (a: any, b: any) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z))
 
 function check(s: any, ctx: Omit<Problem, 'what'>) {
@@ -130,7 +132,7 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
         if ((r.systemMessages || []).some((m: string) => /Out of range|cannot reach/.test(m))) {
           const me = s.entities[cur.id]
           const left = s.combat.combatantResources?.[me.id]?.movementLeft ?? 0
-          const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [me.id], passThrough: party(s).map((p: any) => p.id) })
+          const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [me.id], passThrough: friendsOf(s) })
           const f = flood(g, { x: me.x, z: me.z })
           const goal = adjacentReachable(g, f, foe, 1)[0]
           const path = goal ? pathTo(g, f, goal) : null
@@ -284,7 +286,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         problems.push({ ...ctx, what: `no usable exit in ${s.scene.name} (${(s.scene.exits || []).length} locked)` })
       } else {
         const ex = exits[Math.floor(rand() * exits.length)]
-        const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: party(s).map((p: any) => p.id) })
+        const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: friendsOf(s) })
         const f = flood(g, { x: hero.x, z: hero.z })
         const spot = party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1) ? null : adjacentReachable(g, f, ex, 1)[0]
         const why: string[] = []
