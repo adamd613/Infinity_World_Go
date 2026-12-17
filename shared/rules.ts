@@ -2969,6 +2969,15 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     const dmg2 = rollDice(o.dice, rng, crit)
     if (dmg2.total > dmg.total) dmg = dmg2
   }
+  // Brutal Critical (Vanguard, level 9): a melee critical rolls one more weapon die.
+  if (crit && o.melee && attacker.faction === 'party' && attacker.archetype === 'vanguard' && (attacker.level || 1) >= 9) {
+    const die = String(o.dice).match(/d(\d+)/)
+    if (die) {
+      const extra = rollDice(`1d${die[1]}`, rng)
+      dmg = { ...dmg, dice: [...dmg.dice, ...extra.dice], total: dmg.total + extra.total }
+      out.lines.push(`🪓 Brutal Critical: ${attacker.name} drives the blow home (+${extra.total}).`)
+    }
+  }
   const mod = attrMod(attacker.attributes[o.attribute] ?? 10)
   const hasFrenzy =
     o.melee &&
@@ -3472,7 +3481,9 @@ export function resolveSaveAbility(
   const saveAttr = ability.saveAttribute ?? 'agility'
   const isSpell = ['intellect', 'awareness', 'presence'].includes(ability.attribute)
   const magicRes = isSpell && hasMagicResistance(target)
-  let d20 = rollD20(magicRes ? 'advantage' : 'none', rng)
+  // Danger Sense (Vanguard, level 2): advantage on Agility saves against what it can see coming.
+  const dangerSense = saveAttr === 'agility' && target.faction === 'party' && target.archetype === 'vanguard' && (target.level || 1) >= 2 && !hasCondition(target, 'blinded')
+  let d20 = rollD20(magicRes || dangerSense ? 'advantage' : 'none', rng)
   const hasLucky = Boolean(target.feats?.includes('lucky'))
   if (hasLucky && d20.kept === 1) {
     d20 = rollD20('none', rng)
@@ -3501,7 +3512,7 @@ export function resolveSaveAbility(
   }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${dangerSense ? ' [Danger Sense]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,

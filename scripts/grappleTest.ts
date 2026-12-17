@@ -349,3 +349,16 @@ test('Expertise and Reliable Talent: Shadowblades excel at Agility checks, Bards
   assert.ok(/Reliable Talent/.test(veteran.label))
   assert.equal(veteran.total, 10 + veteran.modifier)
 })
+
+test('Vanguard: Danger Sense gives advantage on Agility saves; Brutal Critical adds a die on melee crits', async () => {
+  const { ABILITIES, resolveSaveAbility } = await import('../shared/rules.js')
+  const v: any = { id: 'v', name: 'Vanguard', faction: 'party', archetype: 'vanguard', level: 9, hp: 60, maxHp: 60, defense: 16, x: 1, z: 0, conditions: [], attributes: { might: 16, agility: 10 } }
+  const mage: any = { id: 'm', name: 'Mage', faction: 'enemy', level: 5, hp: 40, maxHp: 40, defense: 10, x: 0, z: 0, conditions: [], attributes: { intellect: 16 } }
+  const save = resolveSaveAbility(mage, v, ABILITIES.fireball, () => 0.5, { others: [mage, v] })
+  assert.ok(/Danger Sense/.test(save.rolls[0].label))
+  const crit = resolveAttack(v, mage, { label: 'Greatsword', attribute: 'might', dice: '2d6', melee: true, rng: () => 0.99 } as any)
+  assert.ok(crit.lines.some((l: string) => /Brutal Critical/.test(l)))
+  v.level = 8
+  const plain = resolveAttack(v, mage, { label: 'Greatsword', attribute: 'might', dice: '2d6', melee: true, rng: () => 0.99 } as any)
+  assert.ok(!plain.lines.some((l: string) => /Brutal Critical/.test(l)))
+})
