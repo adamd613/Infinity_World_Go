@@ -720,8 +720,14 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   if (regen && enemy.hp > 0 && enemy.hp < enemy.maxHp) {
     if (enemy.regenBlocked) {
       pushCombatLog(state, events, `🔥 ${enemy.name}'s wounds smoulder and do not close (${regen.stoppedBy.join(' or ')} stops its regeneration).`)
+    } else if ((enemy.regenSpent || 0) >= Math.ceil(enemy.maxHp / 2)) {
+      if ((enemy.regenSpent || 0) < enemy.maxHp) {
+        enemy.regenSpent = enemy.maxHp // log once
+        pushCombatLog(state, events, `${enemy.name}'s flesh no longer knits: its regeneration is exhausted.`)
+      }
     } else {
-      const healed = Math.min(regen.amount, enemy.maxHp - enemy.hp)
+      const healed = Math.min(regen.amount, enemy.maxHp - enemy.hp, Math.ceil(enemy.maxHp / 2) - (enemy.regenSpent || 0))
+      enemy.regenSpent = (enemy.regenSpent || 0) + healed
       enemy.hp += healed
       events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: `+${healed} REGEN`, color: '#22c55e' })
       pushCombatLog(state, events, `🩹 ${enemy.name} regenerates ${healed} HP. ${regen.stoppedBy.map((d) => d[0].toUpperCase() + d.slice(1)).join(' or ')} damage would stop it.`)

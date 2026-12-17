@@ -210,3 +210,21 @@ test('Devil\'s Sight lets a level 2 warlock see in the dark', async () => {
   assert.equal(hasDarkvision({ faction: 'party', archetype: 'warlock', level: 2, race: 'human' } as any), true)
   assert.equal(hasDarkvision({ faction: 'party', archetype: 'warlock', level: 1, race: 'human' } as any), false)
 })
+
+test('regeneration gives out after half the monster\'s max HP', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    s.entities.t = { id: 't', name: 'Troll', template: 'cavern_troll', faction: 'enemy', disposition: 'hostile', level: 4, hp: 10, maxHp: 40, regenSpent: 15, defense: 15, speed: 0, x: 25, z: 25, conditions: [], abilities: ['basic_attack'], attributes: {} }
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 't'], combatantResources: {} }
+    let st = s
+    for (let r = 0; r < 3; r++) for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.equal(st.entities.t.hp, 15)
+    assert.ok(st.log.some((l: any) => /regeneration is exhausted/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})

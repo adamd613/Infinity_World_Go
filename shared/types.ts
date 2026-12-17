@@ -342,6 +342,8 @@ export interface Entity {
   legendaryResistances?: number
   /** Regeneration was stopped this round by the damage type that counters it (fire on a troll...). */
   regenBlocked?: boolean
+  /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
+  regenSpent?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
