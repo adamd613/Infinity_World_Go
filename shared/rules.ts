@@ -2887,8 +2887,17 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const highGroundBonus = o.highGround ? 2 : o.lowGround && !sharpshooter ? -2 : 0
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
   const bonus = attackBonus(attacker, o.attribute) + highGroundBonus + enchant
-  const total = d20.kept + bonus
   const def = effectiveDefense(target, o.others) + defBonus - (o.melee !== false && hasTrait(attacker, 'iron_palm') ? 1 : 0)
+  // Karmic Dice (BG3): a hero who has missed twice running gets one reroll of a missing attack, keeping the better die.
+  let karmicTag = ''
+  if (attacker.faction === 'party' && !attacker.karmicOff && (attacker.missStreak || 0) >= 2 && d20.kept < 20 && (d20.kept === 1 || d20.kept + bonus < def)) {
+    const again = rollD20('none', rng)
+    if (again.kept > d20.kept) {
+      karmicTag = ` [Karmic Dice: rerolled ${d20.kept}]`
+      d20 = { dice: [again.kept], kept: again.kept }
+    }
+  }
+  const total = d20.kept + bonus
   const critThreshold =
     attacker.subclass?.toLowerCase() === 'hexblade' ||
     // Hexblade's Curse (Void Blade warlocks): weapon attacks crit on 19-20.
@@ -2902,10 +2911,11 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const helpless = o.melee !== false && (hasCondition(target, 'frozen') || hasCondition(target, 'stunned') || (target.hp <= 0 && target.faction === 'party'))
   const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised')) || (rawHit && helpless)
   const hit = crit || rawHit
+  if (attacker.faction === 'party') attacker.missStreak = hit ? 0 : (attacker.missStreak || 0) + 1
   const highGroundTag = o.highGround ? ' [High Ground +2]' : o.lowGround && !sharpshooter ? ' [Low Ground -2]' : ''
   out.rolls.push({
     kind: 'attack',
-    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}${rawHit && helpless && d20.kept < critThreshold ? ' [Helpless - Auto Crit]' : ''}`,
+    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}${rawHit && helpless && d20.kept < critThreshold ? ' [Helpless - Auto Crit]' : ''}${karmicTag}`,
     actorName: attacker.name,
     dice: d20.dice,
     sides: 20,

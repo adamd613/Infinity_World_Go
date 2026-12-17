@@ -591,6 +591,7 @@ test('Weather: storms hide long shots and rain puts out fires', async () => {
   assert.equal(checkAttackTerrain(a, far, s.scene).obscured, false)
   s.scene.ambient.weather = 'rain'
   far.disposition = 'hostile'
+  far.hp = far.maxHp = 500 // a reaction strike mustn't end the fight before round 2
   s.entities.far = far
   a.conditions = [{ id: 'burning', name: 'Burning', turns: 3 }]
   s.scene.surfaces = [{ x: 4, z: 4, type: 'fire', turns: 5 }]
@@ -703,4 +704,26 @@ test('Perception: a hero walking near a hidden cache can spot it, once per hero'
   } finally {
     Math.random = realRandom
   }
+})
+
+test('Karmic Dice: after two misses a hero rerolls a missed attack once; the option can be turned off', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const { createStarterGameState } = await import('../shared/state.js')
+  const s: any = createStarterGameState()
+  const hero = s.entities[s.partyIds[0]]
+  hero.race = 'human'
+  const foe: any = { ...hero, id: 'foe', name: 'Dummy', faction: 'enemy', defense: 15, conditions: [], hp: 50, maxHp: 50 }
+  const seq = (vals: number[]) => { let i = 0; return () => (vals[i++ % vals.length] - 1) / 20 + 0.001 }
+  const atk = (rng: () => number) => resolveAttack(hero, foe, { label: 'Swing', attribute: 'might', damageDice: '1d4', damageType: 'slashing', melee: true, rng } as any)
+  hero.missStreak = 0
+  atk(seq([2])); atk(seq([2]))
+  assert.equal(hero.missStreak, 2)
+  const third = atk(seq([2, 19]))
+  assert.ok(/Karmic Dice/.test(third.rolls[0].label), third.rolls[0].label)
+  assert.equal(third.rolls[0].success, true)
+  assert.equal(hero.missStreak, 0)
+  hero.missStreak = 2; hero.karmicOff = true
+  const off = atk(seq([2, 19]))
+  assert.equal(off.rolls[0].success, false)
+  assert.equal(hero.missStreak, 3)
 })

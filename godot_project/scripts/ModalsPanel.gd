@@ -1461,6 +1461,12 @@ func _render_settings_dm() -> void:
 		GameBridge.send_action("set_difficulty", {"mode": modes[i]}, false)
 	)
 	_settings_row(dv, "Challenge", "Explorer, Balanced or Tactician.", diff_picker)
+	var karmic := CheckButton.new()
+	karmic.button_pressed = GameBridge.game_state.get("karmicDice", true) != false
+	karmic.toggled.connect(func(on: bool) -> void:
+		GameBridge.send_action("set_karmic_dice", {"on": on}, false)
+	)
+	_settings_row(dv, "Karmic Dice", "As in BG3: after two misses in a row, a hero's next missed attack is rerolled once.", karmic)
 
 	var gv := _settings_card("Dungeon Master", "Select your narrator and enter their API key. API usage is billed separately from chat subscriptions. Leave Remember off to keep keys in memory for this session. Turning it off and saving removes stored keys.")
 	var provider_picker := OptionButton.new()

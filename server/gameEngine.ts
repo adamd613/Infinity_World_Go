@@ -3470,6 +3470,11 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         haggle: (() => { const h = haggleRate(state, npc); return h.rate === 0 ? '' : `${h.face}'s ${h.rate > 0 ? 'charm' : 'manner'}: prices ${Math.round(Math.abs(h.rate) * 100)}% ${h.rate > 0 ? 'better' : 'worse'}` })(),
       }
     }
+  } else if (action === 'set_karmic_dice') {
+    state.karmicDice = Boolean((payload as any).on)
+    pushSystemLog(state, events, state.karmicDice
+      ? '🎲 Karmic Dice on: after two misses in a row, a hero gets one reroll on a missed attack.'
+      : '🎲 Karmic Dice off: every roll stands as it falls.')
   } else if (action === 'set_difficulty') {
     const mode = String((payload as any).mode || '').toLowerCase()
     if (mode === 'explorer' || mode === 'balanced' || mode === 'tactician') {
@@ -3634,6 +3639,12 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     }
   }
 
+  // The last foe can fall outside the turn loop (to Burning or a lair blast at the top of a round): end the fight then too.
+  if (state.combat.active && !Object.values(state.entities).some((e) => e.faction === 'enemy' && e.hp > 0) && party(state).some((p) => p.hp > 0)) {
+    state.combat.active = false
+    pushCombatLog(state, events, 'Victory! All hostile creatures have been defeated.')
+    grantPartyXp(state, 120, 'Chamber Cleared Encounter Bonus', events)
+  }
   if (action === 'short_rest' || action === 'long_rest') {
     if (!state.combat.active) addBanter(state, events, 'rest')
   } else if (payload.state?.combat.active && !state.combat.active && action !== 'flee' &&
@@ -3658,7 +3669,10 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   annotateGear(state)
-  for (const m of Object.values(state.entities)) { syncWeaponAction(m); ensureCommonTactics(m) }
+  for (const m of Object.values(state.entities)) {
+    syncWeaponAction(m); ensureCommonTactics(m)
+    if (m.faction === 'party') m.karmicOff = state.karmicDice === false ? true : undefined
+  }
   ensureFacings(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 

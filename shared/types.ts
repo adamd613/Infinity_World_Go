@@ -357,6 +357,9 @@ export interface Entity {
   counterspellUsed?: boolean
   /** Reactions this hero has switched off (ids from TOGGLEABLE_REACTIONS). */
   reactionsOff?: string[]
+  /** Karmic Dice (BG3 option): heroes' misses in a row, and whether the player turned the option off. */
+  missStreak?: number
+  karmicOff?: boolean
   /** This foe has already called for help this fight. */
   calledForHelp?: boolean
   /** A summoned ally: the hero who called it. It fights on its own and leaves when the fight ends. */
@@ -1714,6 +1717,8 @@ export type DifficultyMode = 'explorer' | 'balanced' | 'tactician'
 export interface GameState {
   /** Like BG3: Explorer is gentler, Tactician is brutal. Missing means Balanced. */
   difficulty?: DifficultyMode
+  /** BG3's Karmic Dice: after two misses in a row a hero's next missed attack is rerolled once. On unless false. */
+  karmicDice?: boolean
   version: number
   campaignTitle: string
   premise: string

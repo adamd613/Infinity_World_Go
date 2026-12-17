@@ -117,8 +117,12 @@ test('Exit requires proximity, a valid unlocked gate and no combat', () => {
   state.scene!.exits[0].locked = true
   assert.ok(!travel().needsDmFollowUp)
   state.scene!.exits[0].locked = false
+  // A real fight has a living foe in it (a fight with none left ends on its own).
+  const leader = state.entities[state.leaderId]
+  state.entities.foe = { ...leader, id: 'foe', name: 'Foe', faction: 'enemy', disposition: 'hostile', x: 0, z: 0, conditions: [] } as any
   state.combat.active = true
   assert.ok(!travel().needsDmFollowUp)
   state.combat.active = false
+  delete state.entities.foe
   assert.ok(travel().needsDmFollowUp)
 })
