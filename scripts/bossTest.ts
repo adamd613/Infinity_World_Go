@@ -478,3 +478,31 @@ test('Rampage: a gnoll that drops a hero lunges at another beside it', async () 
     Math.random = realRandom
   }
 })
+
+test('Lair actions: from round 2 a boss lair erupts around a hero', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.x = 2; a.z = 2; b.x = 3; b.z = 2
+    a.hp = a.maxHp = b.hp = b.maxHp = 300
+    const boss = createEnemy('fire_drake' as any, 'boss', undefined, 12, 12, 3)
+    boss.isBoss = true
+    boss.disposition = 'hostile'
+    s.entities.boss = boss
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'boss'], combatantResources: {} }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/Lair action/.test(text), text.slice(-1500).replace(/\n/g, " "))
+    assert.ok(/Fire Eruption/.test(text))
+  } finally {
+    Math.random = realRandom
+  }
+})

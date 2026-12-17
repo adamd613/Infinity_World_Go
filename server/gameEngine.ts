@@ -452,6 +452,36 @@ function grantPartyXp(state: GameState, amount: number, reason: string, events: 
   pushCombatLog(state, events, `+${amount} XP (${reason})`)
 }
 
+/**
+ * Lair actions (5e): at the top of each round from round 2, a boss's lair lashes out. The ground erupts
+ * around one hero in the boss's own element: everyone within 1 cell makes an Agility save for half, and
+ * fire, ice or poison is left behind where it fits.
+ */
+function lairAction(state: GameState, round: number, events: EventSink): void {
+  if (round < 2 || !state.combat?.active) return
+  const boss = Object.values(state.entities).find((e) => e.isBoss && e.hp > 0 && e.faction === 'enemy')
+  if (!boss) return
+  const heroes = party(state).filter((p) => p.hp > 0)
+  if (!heroes.length) return
+  const target = heroes[Math.floor(Math.random() * heroes.length)]
+  const element = (boss.abilities || []).map((id) => ABILITIES[id]?.damageType).find((d) => d && d !== 'slashing' && d !== 'piercing' && d !== 'bludgeoning') || 'bludgeoning'
+  const surface = element === 'fire' ? 'fire' : element === 'cold' ? 'ice' : element === 'poison' || element === 'acid' ? 'poison' : undefined
+  const name = element === 'bludgeoning' ? 'Falling Rubble' : `${element[0].toUpperCase()}${element.slice(1)} Eruption`
+  const ab = { id: 'lair_action', name, icon: '🌋', cost: 'bonus', kind: 'save', target: 'any', range: 0, radius: 1, attribute: 'presence', saveAttribute: 'agility', dice: '2d6', damageType: element, description: '' } as unknown as Ability
+  pushCombatLog(state, events, `🌋 Lair action: ${boss.name}'s lair lashes out! ${name} around ${target.name}.`)
+  events.floatingTexts.push({ x: target.x, z: target.z, text: name.toUpperCase(), color: '#f97316' })
+  if (state.scene && surface) applyEffect(state, { type: 'spawn_surface', x: target.x, z: target.z, surface, radius: 1 })
+  for (const t of heroes.filter((h) => chebyshev(h, target) <= 1)) {
+    const out = resolveSaveAbility(boss, t, ab, Math.random, { others: Object.values(state.entities), scene: state.scene || undefined })
+    for (const line of out.lines) pushCombatLog(state, events, line)
+    events.rolls.push(...out.rolls)
+    for (const fx of out.effects) {
+      logConcentration(state, events, applyEffect(state, fx))
+      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, color: '#f97316' })
+    }
+  }
+}
+
 /** Death Burst: some creatures explode as they fall, and everyone close by makes an Agility save for half. */
 function deathBurst(state: GameState, dead: Entity, events: EventSink): void {
   const burst = dead.template ? DEATH_BURST[dead.template] : undefined
@@ -1315,6 +1345,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
         pushCombatLog(state, events, 'Neither side can reach the other. The fight breaks off.')
         return
       }
+      lairAction(state, targetRound, events)
     }
     let curIdx = targetIdx % state.combat.order.length
     let curRound = targetRound
@@ -1835,6 +1866,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
   if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
+  if (target.isBoss) parts.push('Lair actions: each round its lair erupts around one hero (Agility save)')
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
   if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
