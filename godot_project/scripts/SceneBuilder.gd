@@ -689,6 +689,111 @@ func _spawn_stair_flight(obs: Dictionary) -> bool:
 	return drew
 
 
+const CHANDELIER_Y := 2.7
+
+
+## An iron ring of candles hanging on chains above the floor (shoot it to drop it), or its wreck.
+func _build_chandelier(holder: Node3D, hanging: bool, lit: bool) -> void:
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.16, 0.14, 0.13)
+	iron.metallic = 0.7
+	iron.roughness = 0.45
+	var wax := StandardMaterial3D.new()
+	wax.albedo_color = Color(0.93, 0.88, 0.74)
+	var flame := StandardMaterial3D.new()
+	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.albedo_color = Color(1.0, 0.72, 0.30)
+	flame.emission_enabled = true
+	flame.emission = Color(1.0, 0.62, 0.22)
+	flame.emission_energy_multiplier = 3.0
+	var y := CHANDELIER_Y if hanging else 0.08
+	var tilt := 0.0 if hanging else 0.35
+	var rig := Node3D.new()
+	rig.position.y = y
+	rig.rotation.x = tilt
+	holder.add_child(rig)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.56
+	tm.outer_radius = 0.66
+	ring.mesh = tm
+	ring.material_override = iron
+	rig.add_child(ring)
+	var hub := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.05
+	hm.bottom_radius = 0.12
+	hm.height = 0.35
+	hub.mesh = hm
+	hub.material_override = iron
+	rig.add_child(hub)
+	for i in range(6):
+		var a := TAU * i / 6.0
+		var p := Vector3(cos(a) * 0.61, 0.0, sin(a) * 0.61)
+		var spoke := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.04, 0.04, 0.6)
+		spoke.mesh = sm
+		spoke.material_override = iron
+		spoke.position = p * 0.5
+		spoke.rotation.y = -a + PI * 0.5
+		rig.add_child(spoke)
+		var candle := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.045
+		cm.bottom_radius = 0.05
+		cm.height = 0.2 if hanging else 0.12
+		candle.mesh = cm
+		candle.material_override = wax
+		candle.position = p + Vector3(0, 0.12, 0)
+		rig.add_child(candle)
+		if hanging and lit:
+			var f := MeshInstance3D.new()
+			var fm := SphereMesh.new()
+			fm.radius = 0.035
+			fm.height = 0.1
+			f.mesh = fm
+			f.material_override = flame
+			f.position = p + Vector3(0, 0.26, 0)
+			rig.add_child(f)
+	if hanging:
+		# Chains up into the dark, so it clearly hangs and has something to cut.
+		for i in range(3):
+			var a2 := TAU * i / 3.0
+			var chain := MeshInstance3D.new()
+			var chm := CylinderMesh.new()
+			chm.top_radius = 0.018
+			chm.bottom_radius = 0.018
+			chm.height = 3.0
+			chain.mesh = chm
+			chain.material_override = iron
+			var base := Vector3(cos(a2) * 0.6, CHANDELIER_Y, sin(a2) * 0.6)
+			var top := Vector3(0, CHANDELIER_Y + 2.8, 0)
+			chain.transform = Transform3D(Basis(Quaternion(Vector3.UP, (top - base).normalized())), (base + top) * 0.5)
+			holder.add_child(chain)
+		if lit:
+			var light := OmniLight3D.new()
+			light.light_color = Color(1.0, 0.70, 0.38)
+			light.light_energy = 2.4
+			light.omni_range = 7.0
+			light.position.y = CHANDELIER_Y
+			holder.add_child(light)
+		# A faint ring on the floor marks where it would land.
+		var mark := MeshInstance3D.new()
+		var mm := TorusMesh.new()
+		mm.inner_radius = 0.9
+		mm.outer_radius = 1.0
+		mark.mesh = mm
+		mark.position.y = 0.04
+		mark.scale = Vector3(1.0, 0.05, 1.0)
+		var mmat := StandardMaterial3D.new()
+		mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mmat.albedo_color = Color(1.0, 0.62, 0.25, 0.35)
+		mark.material_override = mmat
+		holder.add_child(mark)
+
+
 func _spawn_interactable(it: Dictionary) -> void:
 	var it_id := str(it.get("id", ""))
 	var kind := str(it.get("type", "chest")).to_lower()
@@ -702,7 +807,10 @@ func _spawn_interactable(it: Dictionary) -> void:
 	holder.rotation_degrees.y = rot_deg
 
 	var mesh_key: String = INTERACTABLE_MESH_MAP.get(kind, "it_chest_base")
-	if prop_mesh_cache.has(mesh_key):
+	var hanging := kind == "hanging_chandelier" and str(it.get("state", "")) != "used"
+	if kind == "hanging_chandelier":
+		_build_chandelier(holder, hanging, str(it.get("state", "")) != "unlit")
+	elif prop_mesh_cache.has(mesh_key):
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_mesh_cache[mesh_key]
 		if kind in ["chest", "bookstand", "sign", "lever", "campfire"]:
@@ -724,12 +832,16 @@ func _spawn_interactable(it: Dictionary) -> void:
 	shape.size = Vector3(1.2, 1.5, 1.2)
 	cs.shape = shape
 	cs.position.y = 0.75
+	if hanging:
+		# Click the chandelier itself, up in the air.
+		shape.size = Vector3(1.4, 1.2, 1.4)
+		cs.position.y = CHANDELIER_Y
 	body.add_child(cs)
 	holder.add_child(body)
 
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.position = Vector3(0.0, 1.95, 0.0)
+	lbl.position = Vector3(0.0, CHANDELIER_Y + 1.1 if hanging else 1.95, 0.0)
 	lbl.text = str(it.get("name", kind.capitalize()))
 	lbl.font_size = 28
 	lbl.pixel_size = 0.0046

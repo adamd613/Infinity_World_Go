@@ -2625,15 +2625,21 @@ function executeAbilityAction(
   let target: Entity | undefined = targetId ? state.entities[targetId] : undefined
   const aimingAtGround = targetX !== undefined && targetZ !== undefined
   // A single-target attack aimed at a barrel, crate or similar prop strikes the prop.
+  // A hanging chandelier can be shot down too (BG3-style): its chain is the target.
+  const aimedFixture =
+    aimingAtGround && !target && (ab.kind === 'attack' || ab.kind === 'save')
+      ? state.scene?.interactables.find((i) => i.type === 'hanging_chandelier' && i.state !== 'used' && !i.hidden && i.x === targetX && i.z === targetZ)
+      : undefined
   const aimedProp =
     aimingAtGround && !target && (ab.kind === 'attack' || ab.kind === 'save')
-      ? state.scene?.obstacles.find((o) => isBreakableProp(o.type) && o.x === targetX && o.z === targetZ)
+      ? state.scene?.obstacles.find((o) => isBreakableProp(o.type) && o.x === targetX && o.z === targetZ) ||
+        (aimedFixture ? { type: 'chandelier chain', x: aimedFixture.x, z: aimedFixture.z } : undefined)
       : undefined
   if (aimedProp) {
     target = {
       ...actor,
       id: '__prop__',
-      name: `the ${aimedProp.type.replace(/_/g, ' ')}`,
+      name: aimedFixture ? `${aimedFixture.name || 'the chandelier'}'s chain` : `the ${aimedProp.type.replace(/_/g, ' ')}`,
       faction: 'enemy',
       disposition: 'hostile',
       conditions: [],

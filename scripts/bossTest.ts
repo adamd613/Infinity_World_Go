@@ -923,3 +923,25 @@ test('a new hero keeps only allowed traits', async () => {
   assert.ok(!hero.passives.includes('Shield Bastion'))
   assert.ok(!hero.passives.includes('Alert Scout'), 'only two traits')
 })
+
+// BG3-style: shoot the chain of a hanging chandelier and it crashes onto whoever stands beneath.
+test('shooting a hanging chandelier drops it on foes below', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.5
+    const s: any = createStarterGameState({ character: { name: 'R', archetype: 'ranger', race: 'human' } as any })
+    s.scene.obstacles = []; s.scene.surfaces = []
+    const a = s.entities[s.leaderId]
+    s.scene.interactables = [{ id: 'ch', type: 'hanging_chandelier', x: a.x + 4, z: a.z, name: 'Chandelier', state: 'lit', blocksMovement: false }]
+    s.entities.foe = createEnemy('gnoll_hunter' as any, 'foe', undefined, a.x + 4, a.z + 1, 1)
+    const before = s.entities.foe.hp
+    const r = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'pinning_shot', targetX: a.x + 4, targetZ: a.z } as any)
+    assert.equal(r.state.scene.interactables[0].state, 'used')
+    assert.ok(r.state.entities.foe.hp < before, 'the foe below is crushed')
+  } finally {
+    Math.random = realRandom
+  }
+})

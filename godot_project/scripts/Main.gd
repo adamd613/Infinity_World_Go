@@ -2251,6 +2251,16 @@ func _on_interactable_clicked(it_id: String) -> void:
 			if typeof(it) == TYPE_DICTIONARY and str(it.get("id", "")) == it_id:
 				it_x = int(it.get("x", it_x))
 				it_z = int(it.get("z", it_z))
+				# Aiming an attack at a hanging chandelier shoots its chain (it crashes onto whoever is below).
+				if GameBridge.pending_action == "ability" and str(it.get("type", "")) == "hanging_chandelier" and str(it.get("state", "")) != "used":
+					var spec: Dictionary = GameBridge.abilities.get(GameBridge.pending_ability_id, {})
+					if str(spec.get("kind", "")) in ["attack", "save"]:
+						var tp := {"abilityId": GameBridge.pending_ability_id, "targetX": it_x, "targetZ": it_z}
+						if GameBridge.pending_ability_id in ["throw_item", "special_arrow"] and not throw_item_name.is_empty():
+							tp["itemName"] = throw_item_name
+						_cancel_targeting()
+						GameBridge.send_action("ability", tp)
+						return
 				var wp := Vector3((float(it_x) + 0.5) * scene_builder.tile_size, scene_builder.ground_y(it_x, it_z), (float(it_z) + 0.5) * scene_builder.tile_size)
 				if scene_builder.vfx_manager:
 					scene_builder.vfx_manager.spawn_click_ring(wp, Color(0.32, 0.88, 0.62))
@@ -2681,6 +2691,9 @@ func _run_autotest_sequence() -> void:
 			var obs: Array = sc.get("obstacles", [])
 			obs.append({"type": "stairs", "x": bx, "z": bz + 1, "w": 1, "d": 1})
 			sc["obstacles"] = obs
+			var its: Array = sc.get("interactables", [])
+			its.append({"id": "fixture_chandelier", "type": "hanging_chandelier", "x": clampi(int(hl.x) + 1, 0, sw - 1), "z": clampi(int(hl.z) - 3, 0, sd - 1), "name": "Suspended Iron Chandelier", "state": "lit"})
+			sc["interactables"] = its
 			scene_builder.apply_game_state(st_state, {}, GameBridge.active_entity_id)
 			await get_tree().create_timer(0.8).timeout
 			tactical_cam.follow_target = null
