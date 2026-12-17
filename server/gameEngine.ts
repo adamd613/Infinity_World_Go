@@ -45,6 +45,8 @@ import {
   adjustForAffinity,
   syncWeaponAction,
   rollSavingThrow,
+  monsterRegeneration,
+  PACK_TACTICS,
   ensureCommonTactics,
   damageAffinity,
   rollDeathSave,
@@ -698,6 +700,20 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
 
   if (checkEnemyMorale(state, enemy, events)) return
+
+  // Regeneration: trolls, vampire spawn and treants knit their wounds each turn unless burned (or seared) since.
+  const regen = monsterRegeneration(enemy)
+  if (regen && enemy.hp > 0 && enemy.hp < enemy.maxHp) {
+    if (enemy.regenBlocked) {
+      pushCombatLog(state, events, `🔥 ${enemy.name}'s wounds smoulder and do not close (${regen.stoppedBy.join(' or ')} stops its regeneration).`)
+    } else {
+      const healed = Math.min(regen.amount, enemy.maxHp - enemy.hp)
+      enemy.hp += healed
+      events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: `+${healed} REGEN`, color: '#22c55e' })
+      pushCombatLog(state, events, `🩹 ${enemy.name} regenerates ${healed} HP. ${regen.stoppedBy.map((d) => d[0].toUpperCase() + d.slice(1)).join(' or ')} damage would stop it.`)
+    }
+  }
+  if (regen) enemy.regenBlocked = false
 
   // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
   if ((enemy.isBoss || enemy.tier === 'boss') && !enemy.bloodied && enemy.hp <= Math.ceil(enemy.maxHp / 2)) {
@@ -1512,6 +1528,10 @@ function affinityNote(target: Entity, damageType?: string): string {
     a.immune?.length ? `Immune: ${a.immune.join(', ')}` : '',
   ].filter(Boolean)
   if (known.length) parts.push(known.join(' · '))
+  const regen = monsterRegeneration(target)
+  if (regen) parts.push(`Regenerates ${regen.amount} HP a turn; ${regen.stoppedBy.join(' or ')} stops it`)
+  if (target.template && PACK_TACTICS.has(target.template)) parts.push('Pack Tactics: advantage when an ally is beside you')
+  if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)
   return parts.join('\n')
 }
 

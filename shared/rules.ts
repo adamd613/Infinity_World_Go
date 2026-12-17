@@ -2686,7 +2686,9 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
     hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
     o.melee === false && isThreatened(attacker, o.others) ? 'disadvantage' : 'none',
+    hasPackTactics(attacker, target, o.others) ? 'advantage' : 'none',
   )
+  if (hasPackTactics(attacker, target, o.others)) coverTag += ' [Pack Tactics]'
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
   const d20 = rollD20(adv, rng)
   const sharpshooter = o.melee === false && Boolean(attacker.feats?.includes('sharpshooter'))
@@ -3429,6 +3431,26 @@ export function syncWeaponAction(e: Entity): void {
     if (!e.abilityUses) e.abilityUses = {}
     if (e.abilityUses[want] === undefined) e.abilityUses[want] = ABILITIES[want].uses ?? 1
   }
+}
+
+/** Pack hunters: advantage on attacks when a conscious ally of theirs stands next to the target (5e Pack Tactics). */
+export const PACK_TACTICS: ReadonlySet<string> = new Set(['gnarlkin_raider', 'gnoll_hunter', 'shadow_direwolf'])
+
+export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity[]): boolean {
+  if (!attacker.template || !PACK_TACTICS.has(attacker.template) || !others) return false
+  return others.some((o) => o.id !== attacker.id && o.id !== target.id && o.hp > 0 && o.faction === attacker.faction
+    && !hasCondition(o, 'stunned') && !hasCondition(o, 'frozen') && Math.max(Math.abs(o.x - target.x), Math.abs(o.z - target.z)) <= 1)
+}
+
+/** Monsters that knit their wounds each turn unless hurt by what they fear (5e Regeneration). */
+export const REGENERATION: Partial<Record<EnemyTemplateId, { amount: number; stoppedBy: string[] }>> = {
+  cavern_troll: { amount: 10, stoppedBy: ['fire', 'acid'] },
+  vampire_spawn: { amount: 6, stoppedBy: ['radiant'] },
+  ancient_treant: { amount: 8, stoppedBy: ['fire'] },
+}
+
+export function monsterRegeneration(e: Entity): { amount: number; stoppedBy: string[] } | undefined {
+  return e.template ? REGENERATION[e.template as EnemyTemplateId] : undefined
 }
 
 export interface DamageAffinity {

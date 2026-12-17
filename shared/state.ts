@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { adjustForAffinity, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { adjustForAffinity, monsterRegeneration, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -1221,6 +1221,8 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         break
       }
       let remainingDmg = Math.max(0, Math.round(fx.amount))
+      const regen = monsterRegeneration(t)
+      if (regen && fx.damageType && regen.stoppedBy.includes(fx.damageType)) t.regenBlocked = true
       if (!fx.affinityDone && fx.damageType) {
         const adj = adjustForAffinity(t, remainingDmg, fx.damageType)
         if (adj.tag === 'immune') lines.push(`🛡️ ${t.name} is immune to ${fx.damageType}.`)

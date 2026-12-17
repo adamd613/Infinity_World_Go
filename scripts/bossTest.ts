@@ -59,3 +59,32 @@ test('feats: Sharpshooter ignores low ground and adds damage; all four can be pi
   const dmg = (o: any) => o.effects.find((e: any) => e.type === 'damage')?.amount ?? 0
   assert.equal(dmg(sharp), dmg(plain) + 2)
 })
+
+test('pack hunters get advantage with a friend beside the target', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const wolf: any = { id: 'w', name: 'Wolf', template: 'shadow_direwolf', faction: 'enemy', hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 14 } }
+  const mate: any = { ...wolf, id: 'w2', x: 2, z: 1 }
+  const hero: any = { id: 'h', name: 'Hero', faction: 'party', hp: 30, maxHp: 30, defense: 12, x: 1, z: 0, conditions: [], attributes: {} }
+  const alone = resolveAttack(wolf, hero, { label: 'Bite', attribute: 'might', dice: '1d6', melee: true, others: [wolf, hero], rng: () => 0.5 } as any)
+  const pack = resolveAttack(wolf, hero, { label: 'Bite', attribute: 'might', dice: '1d6', melee: true, others: [wolf, mate, hero], rng: () => 0.5 } as any)
+  assert.ok(!/Pack Tactics/.test(alone.rolls[0].label))
+  assert.ok(/Pack Tactics/.test(pack.rolls[0].label) && /advantage/.test(pack.rolls[0].label))
+})
+
+test('a troll regenerates unless burned', async () => {
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const mk = () => {
+    const s: any = createStarterGameState()
+    s.entities.t = { id: 't', name: 'Troll', template: 'cavern_troll', faction: 'enemy', disposition: 'hostile', level: 4, hp: 50, maxHp: 84, defense: 15, speed: 0, x: 25, z: 25, conditions: [], abilities: ['basic_attack'], attributes: {} }
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 't'], combatantResources: {} }
+    return s
+  }
+  const run = (s: any) => { let st = s; for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state; return st }
+  assert.equal(run(mk()).entities.t.hp, 60)
+  const burned = mk()
+  applyEffect(burned, { type: 'damage', targetId: 't', amount: 5, damageType: 'fire' } as any)
+  const afterBurn = burned.entities.t.hp
+  assert.ok(afterBurn < 50)
+  assert.equal(run(burned).entities.t.hp, afterBurn)
+})
