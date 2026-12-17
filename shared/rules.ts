@@ -120,6 +120,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   hasted: { name: 'Temporal Haste', icon: '⌛', description: '+1 Action, +3 Speed, and +2 to attacks and saving throws.' },
   slowed: { name: 'Time Dilation', icon: '⏳', description: 'Movement speed is halved and Bonus Actions / Reactions are unavailable.' },
   rooted: { name: 'Pinned', icon: '🎯', description: 'Cannot move on its next turn (0 movement).' },
+  exhausted: { name: 'Exhausted', icon: '🥱', description: 'Worn down by hunger and hard nights: -2 per level to attacks and saves, -1 movement per level. A full Long Rest with food removes one level.' },
   frightened: { name: 'Frightened', icon: '😱', description: 'Disadvantage on attacks while the source of the fear stands, and cannot move closer to it.' },
   helped: { name: 'Helped', icon: '🤝', description: 'An ally is lending a hand: advantage on the next attack.' },
   grappled: { name: 'Grappled', icon: '🤼', description: 'Held fast: 0 movement until it breaks free (Escape Grapple) or the grappler lets go, falls or is stunned.' },
@@ -2298,7 +2299,7 @@ export function weaponAttackEnchant(e: Entity, attr: Attribute, damageType?: str
 }
 
 export function attackBonus(e: Entity, attr: Attribute): number {
-  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0) + (e.difficultyMod?.hit ?? 0)
+  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0) + (e.difficultyMod?.hit ?? 0) - 2 * (e.exhaustion || 0)
 }
 
 export function effectiveDefense(e: Entity, allies?: Entity[]): number {
@@ -2325,6 +2326,7 @@ export function effectiveSpeed(e: Entity, round = 1, hasVisibleHostiles = false)
   if (round === 1 && (e.subclass?.toLowerCase() === 'gloomstalker' || e.passives?.some((p) => p.toLowerCase().includes('dread ambusher')))) spd += 2
   if (hasVisibleHostiles && (e.subclass?.toLowerCase() === 'templar' || e.passives?.some((p) => p.toLowerCase().includes('righteous zeal')))) spd += 2
   if (hasCondition(e, 'slowed')) spd = Math.max(1, Math.floor(spd / 2))
+  if (e.exhaustion) spd = Math.max(2, spd - e.exhaustion)
   return spd
 }
 
@@ -3140,7 +3142,7 @@ export function getSavingThrowModifier(entity: Entity, attr: Attribute, allies?:
     )
       ? 1
       : 0
-  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus
+  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus - 2 * (entity.exhaustion || 0)
 }
 
 export function rollSavingThrow(
@@ -3596,6 +3598,14 @@ export function isRechargeAbility(ab: Ability | undefined): boolean {
 /** Dragons and every boss: the first time they act in a fight, nearby heroes must steel themselves or be Frightened. */
 export function hasFrightfulPresence(e: Entity): boolean {
   return Boolean(e.isBoss || e.tier === 'boss' || /dragon|drake|wyrm/i.test(`${e.template || ''} ${e.name || ''}`))
+}
+
+/** Set a hero's Exhaustion level (0-4) and keep the matching condition on their sheet in step. */
+export function setExhaustion(e: Entity, level: number): void {
+  const n = Math.max(0, Math.min(4, Math.round(level)))
+  e.exhaustion = n || undefined
+  e.conditions = (e.conditions || []).filter((c) => c.id !== 'exhausted')
+  if (n > 0) e.conditions.push({ id: 'exhausted', name: `Exhausted ${n}`, turns: -1 })
 }
 
 /** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */

@@ -2,6 +2,7 @@
 // loot, take exits into freshly generated areas, camp, rest, level up. Checks the state after every
 // step and reports anything broken. Usage: npx tsx scripts/playthrough.ts [campaigns=6] [areas=5] [seed]
 import { createPartyMember } from '../shared/rules.js'
+import { isMerchant } from '../shared/trade.js'
 import { writeFileSync } from 'node:fs'
 import { executeGameAction } from '../server/gameEngine.js'
 import { createStarterGameState, applyEffect, rationsHeld } from '../shared/state.js'
@@ -274,6 +275,14 @@ for (let c = 0; c < CAMPAIGNS; c++) {
           const r = act(s, { action: 'level_up', actorId: p.id, choices })
           if (r.state.entities[p.id].level > p.level) stats.levelUps++
           s = r.state
+        }
+      }
+      // Stock up on food from any trader here, as a player would before camping (two nights' worth).
+      for (const npc of Object.values(s.entities).filter((e: any) => isMerchant(e))) {
+        for (let k = 0; k < 8 && rationsHeld(s) < party(s).length * 2; k++) {
+          const before = rationsHeld(s)
+          s = act(s, { action: 'buy', npcId: (npc as any).id, itemName: 'Rations' }).state
+          if (rationsHeld(s) === before) break
         }
       }
       // Camp every other area.

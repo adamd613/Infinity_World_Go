@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { adjustForAffinity, applyDifficulty, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { setExhaustion, adjustForAffinity, applyDifficulty, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -3184,7 +3184,10 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
       }
     }
     state.shortRestsLeft = SHORT_RESTS_PER_LONG
-    state.log.push(makeLog('system', `🥣 **Partial Rest**: There isn't enough food for everyone (${rationsHeld(state)} Rations, ${need} needed). The party sleeps hungry: half their wounds mend and short-rest abilities return, but long-rest powers stay spent. Buy Rations from a provisioner or find them on the road.`, sceneLogMeta(state)))
+    // Sleeping hungry wears heroes down: one level of Exhaustion each.
+    for (const m of members) if (!m.deathSaves?.dead) setExhaustion(m, (m.exhaustion || 0) + 1)
+    const worst = Math.max(...members.map((m) => m.exhaustion || 0))
+    state.log.push(makeLog('system', `🥣 **Partial Rest**: There isn't enough food for everyone (${rationsHeld(state)} Rations, ${need} needed). The party sleeps hungry: half their wounds mend and short-rest abilities return, but long-rest powers stay spent, and everyone gains a level of Exhaustion (now ${worst}: -${2 * worst} to attacks and saves, -${worst} movement). Buy Rations from a provisioner or find them on the road.`, sceneLogMeta(state)))
     updateZoneSummary(state)
     return { success: true, message: 'Partial rest: not enough Rations for a full night.', healed, rechargedAbilities, restType: 'long', partial: true }
   }
@@ -3204,6 +3207,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
     m.abilityUses = initialUses(m.abilities || [])
     m.arcaneRecoveryUsed = false
     endElixir(m)
+    if (m.exhaustion) setExhaustion(m, m.exhaustion - 1)
     rechargedAbilities[m.id] = (m.abilities || [])
       .filter((aid) => ABILITIES[aid]?.uses)
       .map((aid) => ABILITIES[aid].name)
@@ -3224,7 +3228,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
 
   const logLines = [
     `🛌 **Long Rest Completed (8 Hours / Camp)**: The party makes camp, tending wounds and studying grimoires. All HP, conditions, and heroic abilities are fully restored!${options?.force ? '' : ` (${need} Rations eaten, ${rationsHeld(state)} left.)`}`,
-    ...members.map((m) => `• **${m.name}**: Full HP (${m.maxHp}/${m.maxHp}) • All abilities ready`),
+    ...members.map((m) => `• **${m.name}**: Full HP (${m.maxHp}/${m.maxHp}) • All abilities ready${m.exhaustion ? ` • still Exhausted ${m.exhaustion}` : ''}`),
   ]
   state.log.push(makeLog('system', logLines.join('\n'), sceneLogMeta(state)))
   updateZoneSummary(state)

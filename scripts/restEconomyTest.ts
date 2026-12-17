@@ -47,3 +47,23 @@ test('the starting pack has food for two nights for a party of two', () => {
   const s: any = createStarterGameState()
   assert.equal(rationsHeld(s), 4)
 })
+
+test('sleeping hungry adds a level of Exhaustion; a fed night takes one away', async () => {
+  const { attackBonus, effectiveSpeed } = await import('../shared/rules.js')
+  const s = campState(0)
+  const h = s.entities[s.partyIds[0]]
+  const atk = attackBonus(h, 'might')
+  const spd = effectiveSpeed(h)
+  performLongRest(s)
+  performLongRest(s)
+  assert.equal(h.exhaustion, 2)
+  assert.ok(h.conditions.some((c: any) => c.id === 'exhausted' && c.name === 'Exhausted 2'))
+  assert.equal(attackBonus(h, 'might'), atk - 4)
+  assert.equal(effectiveSpeed(h), Math.max(2, spd - 2))
+  s.inventory.push({ name: 'Rations', quantity: 10, kind: 'misc' })
+  performLongRest(s)
+  assert.equal(h.exhaustion, 1)
+  performLongRest(s)
+  assert.equal(h.exhaustion, undefined)
+  assert.ok(!h.conditions.some((c: any) => c.id === 'exhausted'))
+})

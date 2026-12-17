@@ -198,6 +198,7 @@ export type ConditionId =
   | 'grappled'
   | 'helped'
   | 'frightened'
+  | 'exhausted'
   | 'raged'
   | 'dipped'
   | 'iron_bulwark'
@@ -357,6 +358,8 @@ export interface Entity {
   recharging?: string[]
   /** Frightful Presence already used this fight. */
   frightfulUsed?: boolean
+  /** Exhaustion level (0-4) from sleeping hungry: -2 per level on attacks and saves, -1 movement per level. */
+  exhaustion?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
