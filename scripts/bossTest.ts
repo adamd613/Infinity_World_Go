@@ -945,3 +945,19 @@ test('shooting a hanging chandelier drops it on foes below', async () => {
     Math.random = realRandom
   }
 })
+
+// Searching a body pays out once, then the corpse is marked searched.
+test('searching a corpse gives coins once', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  s.scene.obstacles = []; s.scene.surfaces = []
+  const a = s.entities[s.leaderId]
+  s.scene.interactables = [{ id: 'body', type: 'corpse', x: a.x + 1, z: a.z, name: 'Fallen Courier', state: '', lootGold: 7 }]
+  const gold0 = s.gold
+  const r = executeGameAction({ action: 'interact', state: s, actorId: a.id, interactableId: 'body' } as any)
+  assert.equal(r.state.gold, gold0 + 7)
+  assert.equal(r.state.scene.interactables[0].state, 'used')
+  const r2 = executeGameAction({ action: 'interact', state: r.state, actorId: a.id, interactableId: 'body' } as any)
+  assert.equal(r2.state.gold, gold0 + 7)
+})

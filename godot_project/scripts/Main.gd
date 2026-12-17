@@ -1725,7 +1725,7 @@ func _interactable_hint(it: Dictionary, aiming: bool = false) -> String:
 				return "A spent trap"
 			return "[color=#f87171]Trap[/color] · Click to disarm (DC %d) · Or shoot it to set it off" % int(it.get("trapDC", 12))
 		"corpse":
-			return "Click to examine"
+			return "Already searched" if spent else "Click to search the body"
 		"chest":
 			if st == "locked":
 				return "Locked · Click to pick the lock · Right-click to force it"

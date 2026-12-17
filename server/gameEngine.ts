@@ -3614,6 +3614,25 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         events.floatingTexts.push({ x: it.x, z: it.z, text: item.name, color: '#fbbf24' })
       }
       pushSystemLog(state, events, `${actor.name} opens ${it.name} and recovers ${gold} gp + ${loot.map((l) => l.name).join(', ')}!`)
+    } else if (it.type === 'corpse' && it.state !== 'used') {
+      // Search the body (BG3-style): a few coins and whatever they carried, once. The DM describes it.
+      it.state = 'used'
+      events.actionAnims.push({ entityId: actor.id, actionType: 'interact', targetX: it.x, targetZ: it.z })
+      addSfx(events, 'SFX_UiClick')
+      const partyLvl = Math.max(1, ...party(state).map((p) => p.level || 1))
+      const gold = it.lootGold ?? Math.floor(2 + Math.random() * (partyLvl * 4))
+      if (gold > 0) {
+        applyEffect(state, { type: 'give_gold', amount: gold, reason: `Searched ${it.name}` })
+        events.floatingTexts.push({ x: it.x, z: it.z, text: `+${gold} gp`, color: '#fbbf24' })
+      }
+      const loot = it.loot?.length ? it.loot : Math.random() < 0.5 ? [rollProceduralLoot(partyLvl, false)] : []
+      for (const item of loot) {
+        applyEffect(state, { type: 'give_item', item })
+        events.floatingTexts.push({ x: it.x, z: it.z, text: item.name, color: '#fbbf24' })
+      }
+      pushSystemLog(state, events, `${actor.name} searches ${it.name}: ${gold} gp${loot.length ? ' and ' + loot.map((l) => l.name).join(', ') : ''}.`)
+      needsDmFollowUp = true
+      dmFollowUpPrompt = `${actor.name} searches the body of ${it.name || 'the fallen'} (${it.description || 'a corpse'}) and finds ${gold} gp${loot.length ? ', ' + loot.map((l) => l.name).join(', ') : ''}. Describe in a sentence or two what else the body tells them: a wound, a note, a clue about what happened here.`
     } else {
       const puzRes = interactPuzzleNode(state.scene, state.entities, actor, it.id, state.inventory)
       if (puzRes.handled) {
