@@ -235,6 +235,7 @@ export const ABILITIES: Record<string, Ability> = {
 
   // Subclass: Chronoturge
   offhand_strike: A({ id: 'offhand_strike', name: 'Off-Hand Strike', icon: '🗡️', cost: 'bonus', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d4', damageType: 'piercing', description: 'Two-weapon fighting: a quick jab with your off-hand blade for 1d4 + Agility piercing (Bonus Action).' }),
+  cutting_words: A({ id: 'cutting_words', name: 'Cutting Words', icon: '🗯️', cost: 'reaction', kind: 'utility', target: 'enemy', range: 12, attribute: 'presence', uses: 2, recharge: 'short_rest', description: 'Reaction: when a foe within 60 ft is about to hit an ally, a cutting jibe subtracts 1d8 from its attack roll. Used automatically (2/Short Rest).' }),
   action_surge: A({ id: 'action_surge', name: 'Action Surge', icon: '💢', cost: 'bonus', kind: 'utility', target: 'self', range: 0, attribute: 'might', uses: 1, recharge: 'short_rest', description: 'Push past your limits: gain one extra Action this turn. Costs no Action or Bonus Action (1/Short Rest).' }),
   temporal_haste: A({ id: 'temporal_haste', name: 'Temporal Haste', icon: '⌛', cost: 'bonus', kind: 'buff', target: 'ally', range: 6, attribute: 'intellect', applies: makeCondition('hasted', 2), uses: 2, recharge: 'long_rest', description: 'Accelerate an ally for 2 turns: +1 Action, +3 Speed, and +2 to attacks and saving throws (2/Long Rest).' }),
   time_dilation: A({ id: 'time_dilation', name: 'Time Dilation', icon: '⏳', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('slowed', 2), uses: 2, recharge: 'long_rest', description: 'Warp time around a hostile (Resilience save): halves movement speed and prevents Bonus Actions & Reactions for 2 turns (2/Long Rest).' }),
@@ -2612,6 +2613,8 @@ export interface AttackOptions {
   others?: Entity[]
   attackerResource?: CombatantResource
   defenderResource?: CombatantResource
+  /** Everyone's turn resources, so allies can react (Cutting Words). */
+  combatantResources?: Record<string, CombatantResource>
   allowReactions?: boolean
 }
 
@@ -2724,6 +2727,31 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   if (hasCondition(attacker, 'hidden')) out.effects.push({ type: 'remove_condition', targetId: attacker.id, conditionId: 'hidden' })
 
   const defHasReaction = o.defenderResource ? (o.defenderResource.reactionAvailable !== false) : true
+
+  // Cutting Words: a bard within 12 cells spends a reaction to turn a non-critical hit on an ally into a miss.
+  if (hit && !crit && target.faction === 'party' && attacker.faction !== 'party' && o.allowReactions !== false && o.others) {
+    const bard = o.others.find((b) => b.faction === 'party' && b.hp > 0 && b.abilities?.includes('cutting_words')
+      && (b.abilityUses?.cutting_words ?? 2) > 0 && Math.max(Math.abs(b.x - attacker.x), Math.abs(b.z - attacker.z)) <= 12
+      && !hasCondition(b, 'stunned') && !hasCondition(b, 'frozen') && !hasCondition(b, 'surprised')
+      && (o.combatantResources?.[b.id]?.reactionAvailable ?? true))
+    if (bard) {
+      const cut = rollDice('1d8', rng)
+      if (total - cut.total < def) {
+        if (!bard.abilityUses) bard.abilityUses = {}
+        bard.abilityUses.cutting_words = (bard.abilityUses.cutting_words ?? 2) - 1
+        const bres = o.combatantResources?.[bard.id]
+        if (bres) bres.reactionAvailable = false
+        out.effects.push({ type: 'reaction_spent', targetId: bard.id })
+        const lastRoll = out.rolls[out.rolls.length - 1]
+        if (lastRoll) {
+          lastRoll.success = false
+          lastRoll.label += ` [Cutting Words -${cut.total}]`
+        }
+        out.lines.push(`🗯️ REACTION: ${bard.name}'s Cutting Words rattle ${attacker.name} (-${cut.total}): ${total - cut.total} vs Defense ${def}, the attack misses ${target.name}!`)
+        return out
+      }
+    }
+  }
 
   if (!hit) {
     out.lines.push(`${attacker.name}'s ${o.label} misses ${target.name}.`)
@@ -3376,6 +3404,11 @@ export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'jump', 'hide', 'help_a
 export function ensureCommonTactics(e: Entity): void {
   if (e.faction !== 'party' || !e.abilities) return
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+  // Bards learn Cutting Words at level 3 (College of Lore in 5e; every bard here).
+  if (e.archetype === 'bard' && (e.level || 1) >= 3 && !e.abilities.includes('cutting_words')) {
+    e.abilities.push('cutting_words')
+    if (e.abilityUses && e.abilityUses.cutting_words === undefined) e.abilityUses.cutting_words = 2
+  }
   // Vanguards (fighters) learn Action Surge at level 2, as in 5e.
   if (e.archetype === 'vanguard' && (e.level || 1) >= 2 && !e.abilities.includes('action_surge')) {
     e.abilities.push('action_surge')
@@ -3613,6 +3646,7 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
           rng,
           attackerResource: ctx.combatantResources?.[actor.id],
           defenderResource: ctx.combatantResources?.[t.id],
+          combatantResources: ctx.combatantResources,
         })
         merge(atkOutcome)
 

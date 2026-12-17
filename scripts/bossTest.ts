@@ -88,3 +88,22 @@ test('a troll regenerates unless burned', async () => {
   assert.ok(afterBurn < 50)
   assert.equal(run(burned).entities.t.hp, afterBurn)
 })
+
+test('a bard\'s Cutting Words turn a hit on an ally into a miss, twice per short rest', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const ogre: any = { id: 'o', name: 'Ogre', faction: 'enemy', hp: 50, maxHp: 50, x: 0, z: 0, conditions: [], attributes: { might: 10 } }
+  const ally: any = { id: 'a', name: 'Ally', faction: 'party', hp: 30, maxHp: 30, defense: 12, x: 1, z: 0, conditions: [], attributes: {}, abilities: [] }
+  const bard: any = { id: 'b', name: 'Bard', faction: 'party', hp: 20, maxHp: 20, x: 3, z: 3, conditions: [], attributes: {}, abilities: ['cutting_words'], abilityUses: { cutting_words: 2 } }
+  const res: any = { b: { reactionAvailable: true } }
+  // d20 = 13 (+0) vs 12 hits; 1d8 then rolls 8 (rng 0.99 for the cut).
+  let n = 0
+  const rng = () => (n++ === 0 ? 0.6 : 0.99)
+  const out = resolveAttack(ogre, ally, { label: 'Club', attribute: 'might', dice: '1d6', melee: true, others: [ogre, ally, bard], combatantResources: res, rng } as any)
+  assert.equal(out.rolls[0].success, false, out.lines.join(' | '))
+  assert.ok(/Cutting Words/.test(out.rolls[0].label))
+  assert.equal(bard.abilityUses.cutting_words, 1)
+  assert.equal(res.b.reactionAvailable, false)
+  n = 0
+  const again = resolveAttack(ogre, ally, { label: 'Club', attribute: 'might', dice: '1d6', melee: true, others: [ogre, ally, bard], combatantResources: res, rng } as any)
+  assert.equal(again.rolls[0].success, true, 'no reaction left this round')
+})
