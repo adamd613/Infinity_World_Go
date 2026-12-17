@@ -360,6 +360,8 @@ export interface Entity {
   frightfulUsed?: boolean
   /** Exhaustion level (0-4) from sleeping hungry: -2 per level on attacks and saves, -1 movement per level. */
   exhaustion?: number
+  /** Parry reaction spent since this foe's last turn. */
+  parryUsed?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

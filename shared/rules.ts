@@ -2809,6 +2809,19 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     }
   }
 
+  // Parry: trained duelists among the foes add +2 Defense against one melee hit a round that would only just land.
+  if (hit && !crit && o.melee !== false && o.allowReactions !== false && canParry(target) && total < def + 2) {
+    target.parryUsed = true
+    out.effects.push({ type: 'reaction_spent', targetId: target.id })
+    const lastRoll = out.rolls[out.rolls.length - 1]
+    if (lastRoll) {
+      lastRoll.success = false
+      lastRoll.label += ' [Parried +2]'
+    }
+    out.lines.push(`🛡️ REACTION: ${target.name} parries ${attacker.name}'s ${o.label} (${total} vs Defense ${def + 2}).`)
+    return out
+  }
+
   if (!hit) {
     out.lines.push(`${attacker.name}'s ${o.label} misses ${target.name}.`)
 
@@ -3606,6 +3619,14 @@ export function setExhaustion(e: Entity, level: number): void {
   e.exhaustion = n || undefined
   e.conditions = (e.conditions || []).filter((c) => c.id !== 'exhausted')
   if (n > 0) e.conditions.push({ id: 'exhausted', name: `Exhausted ${n}`, turns: -1 })
+}
+
+/** Foes trained to turn a blade: +2 Defense against one melee hit a round (5e Parry). */
+export const PARRY: ReadonlySet<string> = new Set(['rune_knight', 'crypt_wight', 'hobgoblin_warlord', 'githyanki_warrior', 'astral_reaver'])
+
+export function canParry(e: Entity): boolean {
+  return Boolean(e.template && PARRY.has(e.template)) && e.faction !== 'party' && e.hp > 0 && !e.parryUsed
+    && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surprised')
 }
 
 /** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */

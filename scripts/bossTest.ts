@@ -367,3 +367,21 @@ test('Frightful Presence: a boss frightens heroes who fail; they attack at disad
     Math.random = realRandom
   }
 })
+
+test('Parry: a rune knight turns aside one close melee hit a round, but not a clear one', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const hero: any = { id: 'h', name: 'Hero', faction: 'party', level: 1, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 10 } }
+  const knight: any = { id: 'k', name: 'Knight', template: 'rune_knight', faction: 'enemy', hp: 40, maxHp: 40, defense: 12, x: 1, z: 0, conditions: [], attributes: {} }
+  // d20 of 11 + 2 proficiency = 13 vs Defense 12: a hit by 1, parried.
+  const a = resolveAttack(hero, knight, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
+  assert.ok(/Parried/.test(a.rolls[0].label))
+  assert.equal(a.rolls[0].success, false)
+  // Already used this round: the next close hit lands.
+  const b = resolveAttack(hero, knight, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
+  assert.ok(!/Parried/.test(b.rolls[0].label))
+  assert.equal(b.rolls[0].success, true)
+  // A clear hit is never parried.
+  knight.parryUsed = false
+  const c = resolveAttack(hero, knight, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.9 } as any)
+  assert.ok(!/Parried/.test(c.rolls[0].label))
+})

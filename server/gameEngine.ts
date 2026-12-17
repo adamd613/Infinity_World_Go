@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  PARRY,
   hasFrightfulPresence,
   isRechargeAbility,
   saveDC,
@@ -818,6 +819,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
   if (regen) enemy.regenBlocked = false
   if (enemy.displacementBroken) enemy.displacementBroken = false
+  if (enemy.parryUsed) enemy.parryUsed = false
   // Recharge 5-6: each spent breath weapon or big blast comes back on a d6 roll of 5 or 6.
   if (enemy.recharging?.length) {
     const back: string[] = []
@@ -1715,6 +1717,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
   if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
+  if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')
   if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')
   if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)
