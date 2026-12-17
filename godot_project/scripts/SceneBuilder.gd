@@ -65,6 +65,10 @@ var scene_depth: int = 18
 var hovered_entity_id: String = ""
 var hovered_interactable_id: String = ""
 var interactables_by_id: Dictionary = {}
+## Exit labels, for the hold-Alt highlight.
+var exit_labels: Array[Label3D] = []
+## Hold-Alt highlight is on.
+var reveal_all := false
 var nav_grid: AStarGrid2D = AStarGrid2D.new()
 var hazard_cells: Dictionary = {}
 
@@ -282,6 +286,7 @@ func build_landing_diorama() -> Vector3:
 	_clear_children(unit_scene_container)
 	units_by_id.clear()
 	interactables_by_id.clear()
+	exit_labels.clear()
 	hovered_entity_id = ""
 	hovered_interactable_id = ""
 	dynamic_torch_lights.clear()
@@ -407,6 +412,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	_clear_children(light_container)
 	dynamic_torch_lights.clear()
 	interactables_by_id.clear()
+	exit_labels.clear()
 	hovered_interactable_id = ""
 
 	var w := maxi(8, int(scene.get("width", 18)))
@@ -729,6 +735,7 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 	lbl.outline_modulate = Color(0, 0, 0, 0.85)
 	lbl.no_depth_test = true
 	body.add_child(lbl)
+	exit_labels.append(lbl)
 	static_scene_container.add_child(body)
 
 
@@ -953,6 +960,28 @@ func set_hovered_entity(eid: String) -> void:
 		(units_by_id[eid] as UnitController).set_hovered(true)
 
 
+## Hold Alt: every interactable shows its ring and a bigger, always-on-top label; exit labels grow too.
+func set_reveal_all(on: bool) -> void:
+	reveal_all = on
+	for it_id: Variant in interactables_by_id.keys():
+		var entry: Dictionary = interactables_by_id[it_id]
+		var hovered := str(it_id) == hovered_interactable_id
+		var ring: Variant = entry.get("ring")
+		if is_instance_valid(ring):
+			(ring as MeshInstance3D).visible = on or hovered
+		var lbl: Variant = entry.get("label")
+		if is_instance_valid(lbl):
+			var l := lbl as Label3D
+			l.no_depth_test = on
+			l.outline_size = 10 if on else 0
+			l.outline_modulate = Color(0, 0, 0, 0.85)
+			l.scale = Vector3.ONE * (1.35 if on else (1.12 if hovered else 1.0))
+			l.modulate = Color(0.98, 0.86, 0.45) if (on or hovered) else Color(0.55, 0.88, 0.98)
+	for l in exit_labels:
+		if is_instance_valid(l):
+			l.scale = Vector3.ONE * (1.3 if on else 1.0)
+
+
 func set_hovered_interactable(it_id: String) -> void:
 	if it_id == hovered_interactable_id:
 		return
@@ -975,6 +1004,8 @@ func set_hovered_interactable(it_id: String) -> void:
 		if is_instance_valid(clbl):
 			(clbl as Label3D).modulate = Color(0.98, 0.86, 0.45)
 			(clbl as Label3D).scale = Vector3.ONE * 1.12
+	if reveal_all:
+		set_reveal_all(true)
 
 
 func _spawn_ambient_motes(w: int, d: int, theme: String, is_camp: bool) -> void:

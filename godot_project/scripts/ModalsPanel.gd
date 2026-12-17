@@ -1742,7 +1742,7 @@ func _render_codex() -> void:
 		["TACTICAL COMBAT ECONOMY", "Each turn in combat grants 1 Action (Attack, Cast, Dash, Disengage, Dodge), 1 Bonus Action (Second Wind, Bardic Inspiration, Shove), and Movement (usually 30 ft / 6 tiles). Hover any tile for A* path & hit-chance previews."],
 		["SKILL CHECKS & ADVANTAGE", "Use the Skills & Saves tab on the ActionBar — or describe any creative action to the AI Dungeon Master — to trigger real d20 + Modifier rolls against dynamic Difficulty Classes. Heroic Inspiration lets you reroll any failed d20."],
 		["ELEMENTAL SURFACES", "Fire scorches on entry, Oil ignites violently, Water conducts Lightning spells, and Blessed ground restores vitality. Watch tactical path warnings before stepping through hazards."],
-		["CAMERA & QUICK HOTKEYS", "WASD / Arrow Keys: Pan camera  |  Q / E or Right-Drag: Orbit  |  Wheel: Zoom  |  Right-Click Unit/Prop: Quick Context Menu  |  [C] Sheet  [I] Bag  [J] Journal  [M] World Map."],
+		["CAMERA & QUICK HOTKEYS", "WASD / Arrow Keys: Pan camera  |  Q / E or Right-Drag: Orbit  |  Wheel: Zoom  |  Right-Click Unit/Prop: Quick Context Menu  |  [C] Sheet  [I] Bag  [J] Journal  [M] World Map  |  Hold [Alt/Option]: Highlight everything you can use or travel through."],
 	]:
 		var c := _make_card_box(UIStyle.GOLD_BORDER)
 		var v := VBoxContainer.new()

@@ -3425,8 +3425,19 @@ func _update_thinking_pill() -> void:
 
 
 
+## Autotest: keep the hold-Alt highlight on without a key press.
+var reveal_hold_for_test := false
+
+
 func _process(_delta: float) -> void:
 	_update_thinking_pill()
+	if not is_instance_valid(scene_builder) or not is_instance_valid(game_hud):
+		return
+	# BG3-style: hold Alt (Option) to light up everything you can interact with or travel through.
+	var reveal := reveal_hold_for_test or game_hud.visible and Input.is_key_pressed(KEY_ALT) and not (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit)
+	# Re-apply now and then while held, so props from a scene rebuild light up too.
+	if reveal != scene_builder.reveal_all or (reveal and Engine.get_process_frames() % 20 == 0):
+		scene_builder.set_reveal_all(reveal)
 
 
 ## BG3-style ability tooltip: cost, range and area, the dice with this hero's bonus folded in,
@@ -3671,3 +3682,9 @@ func _shoot_exits() -> void:
 	var hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
 	if not hero.is_empty():
 		tactical_cam.snap_world_point(Vector3((int(hero.get("x", 0)) + 0.5) * scene_builder.tile_size, 0, (int(hero.get("z", 0)) + 0.5) * scene_builder.tile_size))
+	# Hold-Alt highlight of everything usable.
+	reveal_hold_for_test = true
+	await get_tree().create_timer(0.5).timeout
+	await _capture_shot("autotest_02y_reveal.png")
+	reveal_hold_for_test = false
+	print("[IWAutoTest] REVEAL_SHOT interactables=%d exits=%d" % [scene_builder.interactables_by_id.size(), scene_builder.exit_labels.size()])
