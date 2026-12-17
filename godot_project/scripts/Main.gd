@@ -2497,6 +2497,10 @@ func _run_autotest_sequence() -> void:
 		])
 	print("[IWAutoTest] AUDIT Units=%d Upright=%d" % [total_units, upright_count])
 	await _capture_shot("autotest_02_playing.png")
+	await _shoot_exits()
+	if OS.has_environment("IW_EXIT_ONLY"):
+		get_tree().quit()
+		return
 	# First use of each effect in this run (nothing has been cast yet), then a second use.
 	var hitch := []
 	for k in ["cast", "heal", "attack", "fire"]:
@@ -3623,3 +3627,47 @@ func _measure_perf(label: String) -> void:
 		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), lights,
 		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)])
+
+
+## Autotest: frame each kind of travel point in the scene so its look can be checked.
+func _shoot_exits() -> void:
+	var exits: Array = (GameBridge.game_state.get("scene", {}).get("exits", []) as Array).duplicate()
+	# Visual check only: show the other kinds of travel point beside the first one (not added to the game state).
+	if OS.has_environment("IW_EXIT_ONLY") and not exits.is_empty():
+		var first: Dictionary = exits[0]
+		var n := 0
+		for k in ["path", "stairs", "portal", "door"]:
+			if exits.any(func(e: Dictionary) -> bool: return str(e.get("kind", "portal")) == k):
+				continue
+			n += 1
+			var fake := first.duplicate()
+			fake["kind"] = k
+			fake["id"] = "fixture_" + k
+			fake["label"] = "Fixture " + k
+			# On open floor near the leader, so the look can be judged away from walls.
+			var lead: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+			fake["side"] = "south"
+			fake["x"] = int(lead.get("x", 5)) + 3 * n - 6
+			fake["z"] = int(lead.get("z", 5)) - 3
+			scene_builder._spawn_exit(fake, scene_builder.scene_width, scene_builder.scene_depth)
+			exits.append(fake)
+	var shot_kinds := {}
+	for ex_v: Variant in exits:
+		var ex: Dictionary = ex_v
+		var kind := str(ex.get("kind", "portal"))
+		if shot_kinds.has(kind):
+			continue
+		shot_kinds[kind] = true
+		var gx := int(ex.get("x", 0))
+		var gz := int(ex.get("z", 0))
+		var wp := Vector3((gx + 0.5) * scene_builder.tile_size, scene_builder.ground_y(gx, gz), (gz + 0.5) * scene_builder.tile_size)
+		var prev_follow: Node3D = tactical_cam.follow_target
+		tactical_cam.follow_target = null
+		tactical_cam.snap_world_point(wp)
+		await get_tree().create_timer(0.8).timeout
+		tactical_cam.follow_target = prev_follow
+		await _capture_shot("autotest_02x_exit_%s.png" % kind)
+		print("[IWAutoTest] EXIT_SHOT kind=%s at %d,%d" % [kind, gx, gz])
+	var hero: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	if not hero.is_empty():
+		tactical_cam.snap_world_point(Vector3((int(hero.get("x", 0)) + 0.5) * scene_builder.tile_size, 0, (int(hero.get("z", 0)) + 0.5) * scene_builder.tile_size))

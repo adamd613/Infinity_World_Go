@@ -681,25 +681,32 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 	var label_col := Color(0.45, 0.95, 1.0)
 	match kind:
 		"door":
-			tag = "DOOR"
+			tag = "DOORWAY"
 			label_col = Color(1.0, 0.82, 0.55)
 			if not _place_cached_prop("it_door_frame", pos, rot_deg, 2.4, weathered_wood_mat):
 				_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
+			_spawn_exit_veil(pos, outward, Color(1.0, 0.70, 0.36), 1.45, 2.15)
+			_spawn_exit_beyond(pos, outward, weathered_stone_mat)
 			_add_torch_light(pos + Vector3(0, 2.0, 0) - outward * 0.4, Color(1.0, 0.66, 0.32), 2.6, 8.0, false)
 		"stairs":
 			tag = "STAIRS"
 			label_col = Color(0.85, 0.88, 0.95)
 			_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
 			_spawn_exit_steps(pos, outward)
+			_spawn_exit_veil(pos, outward, Color(0.80, 0.86, 1.0), 1.5, 2.2)
 			_add_torch_light(pos + Vector3(0, 1.6, 0), Color(0.95, 0.78, 0.55), 2.0, 7.0, false)
 		"path":
-			tag = "PATH"
+			tag = "TRAIL"
 			label_col = Color(0.86, 0.95, 0.62)
 			_spawn_exit_trail(pos, outward, rot_deg)
+			_spawn_exit_beyond(pos, outward, null)
 		_:
 			tag = "PORTAL"
 			_place_cached_prop("it_portal_arch", pos, rot_deg, 2.4, weathered_stone_mat)
+			_spawn_exit_veil(pos, outward, Color(0.38, 0.88, 1.0), 1.5, 2.2)
 			_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
+	# Every travel point gets the same ground cue: a glowing ring and chevrons flowing out through it.
+	_spawn_exit_marker(pos, outward, label_col)
 
 	var body := StaticBody3D.new()
 	body.set_meta("exit_id", ex_id)
@@ -714,12 +721,118 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.position = Vector3(0.0, 2.65 if kind != "path" else 2.0, 0.0)
-	lbl.text = "%s[%s] %s" % ["« " if is_return else "", tag, str(ex.get("label", "Travel"))]
+	lbl.text = "%s%s\n%s · click to travel" % ["« " if is_return else "➜ ", str(ex.get("label", "Travel")), tag]
 	lbl.font_size = 30
 	lbl.pixel_size = 0.0046
 	lbl.modulate = label_col
+	lbl.outline_size = 10
+	lbl.outline_modulate = Color(0, 0, 0, 0.85)
+	lbl.no_depth_test = true
 	body.add_child(lbl)
 	static_scene_container.add_child(body)
+
+
+## A glowing threshold filling the doorway, brighter at the floor and shimmering, so the frame reads as
+## an opening onto somewhere else rather than an empty frame.
+func _spawn_exit_veil(pos: Vector3, outward: Vector3, col: Color, width: float, height: float) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(width, height)
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
+uniform vec4 tint : source_color;
+void fragment() {
+	float up = 1.0 - UV.y;
+	float edge = smoothstep(0.0, 0.18, UV.x) * smoothstep(1.0, 0.82, UV.x);
+	float shimmer = 0.82 + 0.18 * sin(TIME * 2.2 + UV.y * 9.0 + UV.x * 3.0);
+	float a = (0.75 * (1.0 - smoothstep(0.0, 0.85, up)) + 0.12) * edge * shimmer;
+	ALBEDO = tint.rgb * a;
+	ALPHA = a;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("tint", col)
+	qm.material = mat
+	mi.mesh = qm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos + Vector3(0, height * 0.5 + 0.02, 0)
+	# The quad faces along the passage, spanning the doorway.
+	mi.rotation.y = atan2(outward.x, outward.z)
+	static_scene_container.add_child(mi)
+
+
+## The floor carries on past the map edge and fades into darkness, so the exit reads as leading away.
+func _spawn_exit_beyond(pos: Vector3, outward: Vector3, floor_mat: Material) -> void:
+	if floor_mat == null or not (floor_mat is StandardMaterial3D):
+		return
+	var along := absf(outward.x) > 0.5
+	var seg := tile_size * 0.5
+	for i in range(5):
+		var m := (floor_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+		var k := 0.6 - i * 0.14
+		m.albedo_color = Color(m.albedo_color.r * k, m.albedo_color.g * k, m.albedo_color.b * k)
+		var slab := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(seg if along else tile_size * 0.9, 0.12, tile_size * 0.9 if along else seg)
+		bm.material = m
+		slab.mesh = bm
+		slab.position = pos + outward * (tile_size * 0.5 + seg * (i + 0.5)) + Vector3(0, -0.06 - i * 0.02, 0)
+		static_scene_container.add_child(slab)
+
+
+## The shared travel cue: a soft ring on the exit cell and three chevrons sliding outward through it.
+func _spawn_exit_marker(pos: Vector3, outward: Vector3, col: Color) -> void:
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = tile_size * 0.40
+	tm.outer_radius = tile_size * 0.47
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color(col.r, col.g, col.b, 0.75)
+	tm.material = rmat
+	ring.mesh = tm
+	ring.scale = Vector3(1, 0.08, 1)
+	ring.position = pos + Vector3(0, 0.05, 0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	static_scene_container.add_child(ring)
+	var pulse := ring.create_tween().set_loops()
+	pulse.tween_property(rmat, "albedo_color:a", 0.25, 0.9).set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(rmat, "albedo_color:a", 0.8, 0.9).set_trans(Tween.TRANS_SINE)
+
+	# Chevrons flowing outward along a strip from the cell through the threshold.
+	var strip := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(tile_size * 0.55, tile_size * 1.3)
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
+uniform vec4 tint : source_color;
+void fragment() {
+	// UV.y runs outward. Three chevrons per strip, scrolling outward.
+	float v = fract(UV.y * 3.0 - TIME * 0.9);
+	float x = abs(UV.x - 0.5) * 2.0;
+	float d = abs((v - 0.25) - (1.0 - x) * 0.45);
+	float line = 1.0 - smoothstep(0.05, 0.12, d);
+	float fade = smoothstep(0.0, 0.25, UV.y) * (1.0 - smoothstep(0.75, 1.0, UV.y));
+	float a = line * fade * step(x, 0.95);
+	ALBEDO = tint.rgb * a * 1.4;
+	ALPHA = a;
+}
+"""
+	var cmat := ShaderMaterial.new()
+	cmat.shader = sh
+	cmat.set_shader_parameter("tint", col)
+	pm.material = cmat
+	strip.mesh = pm
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	strip.position = pos + outward * (tile_size * 0.1) + Vector3(0, 0.06, 0)
+	strip.rotation.y = atan2(outward.x, outward.z)
+	static_scene_container.add_child(strip)
 
 
 ## Stone steps dropping away past a stair exit, so it reads as leading down and out of the map.
