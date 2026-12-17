@@ -3207,6 +3207,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
     m.abilityUses = initialUses(m.abilities || [])
     m.arcaneRecoveryUsed = false
     m.layOnHandsSpent = undefined
+    m.indomitableUsed = undefined
     endElixir(m)
     if (m.exhaustion) setExhaustion(m, m.exhaustion - 1)
     rechargedAbilities[m.id] = (m.abilities || [])

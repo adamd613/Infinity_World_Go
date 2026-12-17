@@ -296,6 +296,7 @@ export const ABILITIES: Record<string, Ability> = {
   // ─────────────────────────────────────────── Monk Abilities
   flurry_of_blows: A({ id: 'flurry_of_blows', name: 'Flurry of Blows', icon: '👊', cost: 'bonus', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '2d6', damageType: 'bludgeoning', description: 'Deliver two lightning-fast unarmed martial strikes in rapid succession.' }),
   stunning_strike: A({ id: 'stunning_strike', name: 'Stunning Strike', icon: '💫', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d8', damageType: 'bludgeoning', applies: makeCondition('stunned', 1), uses: 2, recharge: 'short_rest', description: 'Strike a pressure point along the foe ki meridian, stunning them for 1 turn (2/Short Rest - Ki).' }),
+  patient_defense: A({ id: 'patient_defense', name: 'Patient Defense', icon: '🧘', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dodging', 1), uses: 2, recharge: 'short_rest', description: 'Spend ki to Dodge as a Bonus Action: attacks against you have disadvantage until your next turn (2/Short Rest).' }),
   step_of_the_wind: A({ id: 'step_of_the_wind', name: 'Step of the Wind', icon: '💨', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('blessed', 1), uses: 2, recharge: 'short_rest', description: 'Lighten your body with ki: double your movement and disengage freely from melee (2/Short Rest - Ki).' }),
   wholeness_of_body: A({ id: 'wholeness_of_body', name: 'Wholeness of Body', icon: '🧘', cost: 'bonus', kind: 'heal', target: 'self', range: 0, attribute: 'resilience', dice: '2d8+3', uses: 1, recharge: 'long_rest', description: 'Align your chakras to recover hit points and cleanse poison, burning, or frozen effects (1/Long Rest).' }),
   open_hand_slam: A({ id: 'open_hand_slam', name: 'Open Hand Slam', icon: '💥', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8', damageType: 'bludgeoning', applies: makeCondition('prone', 1), uses: 2, recharge: 'short_rest', description: 'A devastating palm thrust that sends the opponent skidding backward and knocks them prone (2/Short Rest - Ki).' }),
@@ -3423,8 +3424,18 @@ export function resolveSaveAbility(
     d20 = rollD20('none', rng)
   }
   const modifier = getSavingThrowModifier(target, saveAttr, ctx.others)
-  const total = d20.kept + modifier
+  let total = d20.kept + modifier
   let saved = d20.kept === 20 || (d20.kept !== 1 && total >= dc)
+  // Indomitable: a seasoned vanguard rerolls one failed save per Long Rest, adding their level.
+  let indomitable = false
+  if (!saved && target.faction === 'party' && target.archetype === 'vanguard' && (target.level || 1) >= 9 && !target.indomitableUsed) {
+    target.indomitableUsed = true
+    indomitable = true
+    d20 = rollD20('none', rng)
+    total = d20.kept + modifier + (target.level || 9)
+    saved = d20.kept === 20 || (d20.kept !== 1 && total >= dc)
+    out.lines.push(`💪 **Indomitable!** ${target.name} grits their teeth and rerolls the save: ${total} vs DC ${dc}${saved ? ', and shrugs it off' : ', but it still takes hold'}.`)
+  }
   // Legendary Resistance: a boss can turn a failed save into a success, three times.
   const isBoss = target.faction !== 'party' && (target.isBoss || target.tier === 'boss')
   let legendary = false
@@ -3436,7 +3447,7 @@ export function resolveSaveAbility(
   }
   out.rolls.push({
     kind: 'save',
-    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
+    label: `${target.name} ${saveAttr} save vs ${ability.name}${magicRes ? ' [Magic Resistance]' : ''}${indomitable ? ' [Indomitable]' : ''}${legendary ? ' [Legendary Resistance]' : ''}`,
     actorName: target.name,
     dice: d20.dice,
     sides: 20,
@@ -3519,6 +3530,11 @@ export function ensureCommonTactics(e: Entity): void {
   if (e.archetype === 'bard' && (e.level || 1) >= 3 && !e.abilities.includes('cutting_words')) {
     e.abilities.push('cutting_words')
     if (e.abilityUses && e.abilityUses.cutting_words === undefined) e.abilityUses.cutting_words = 2
+  }
+  // Monks learn Patient Defense (a ki-fuelled Dodge) at level 2.
+  if (e.archetype === 'monk' && (e.level || 1) >= 2 && !e.abilities.includes('patient_defense')) {
+    e.abilities.push('patient_defense')
+    if (e.abilityUses && e.abilityUses.patient_defense === undefined) e.abilityUses.patient_defense = 2
   }
   // Wardens carry a pool of healing in their hands (Lay on Hands), from level 1.
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')

@@ -77,3 +77,30 @@ test('Lay on Hands: a warden heals from a 5 x level pool and cures poison', asyn
   const again = resolveAbility(w, ABILITIES.lay_on_hands, [ally], { others: [w, ally] } as any)
   assert.ok(!again.effects.some((fx: any) => fx.type === 'heal'))
 })
+
+test('Patient Defense: a level 2 monk dodges as a bonus action', async () => {
+  const { createPartyMember, ensureCommonTactics } = await import('../shared/rules.js')
+  const m: any = createPartyMember('monk' as any, 'Mo', 'm')
+  m.level = 2
+  ensureCommonTactics(m)
+  assert.ok(m.abilities.includes('patient_defense'))
+  assert.equal(ABILITIES.patient_defense.cost, 'bonus')
+  const out = resolveAbility(m, ABILITIES.patient_defense, [m], { others: [m] } as any)
+  assert.ok(out.effects.some((fx: any) => fx.type === 'condition' && fx.condition.id === 'dodging'))
+})
+
+test('Indomitable: a level 9 vanguard rerolls one failed save per long rest', async () => {
+  const { createPartyMember, resolveSaveAbility } = await import('../shared/rules.js')
+  const v: any = createPartyMember('vanguard' as any, 'Val', 'v')
+  v.level = 9
+  const foe: any = { id: 'f', name: 'Foe', faction: 'enemy', level: 9, hp: 50, maxHp: 50, x: 1, z: 0, conditions: [], attributes: { might: 20 } }
+  let n = 0
+  const rolls = [0.05, 0.9] // first save a 2 (fail), the reroll a 19 + 9
+  const r = resolveSaveAbility(foe, v, ABILITIES.shove, () => rolls[Math.min(n++, 1)])
+  assert.ok(/Indomitable/.test(r.rolls[0].label))
+  assert.equal(r.rolls[0].success, true)
+  assert.equal(v.indomitableUsed, true)
+  n = 0
+  const again = resolveSaveAbility(foe, v, ABILITIES.shove, () => rolls[Math.min(n++, 1)])
+  assert.ok(!/Indomitable/.test(again.rolls[0].label))
+})

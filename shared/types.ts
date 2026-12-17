@@ -364,6 +364,8 @@ export interface Entity {
   parryUsed?: boolean
   /** Lay on Hands HP spent since the last Long Rest (the pool is 5 x level). */
   layOnHandsSpent?: number
+  /** Indomitable (vanguard L9) used since the last Long Rest. */
+  indomitableUsed?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
