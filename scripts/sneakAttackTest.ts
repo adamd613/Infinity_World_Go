@@ -20,3 +20,16 @@ test('never with disadvantage, a heavy weapon, twice a turn, or for a non-rogue'
   assert.equal(sneakAttackDice(rogue, foe, opts({ attackerResource: { sneakAttackUsed: true } }), 'advantage'), '')
   assert.equal(sneakAttackDice({ ...rogue, archetype: 'vanguard' }, foe, opts(), 'advantage'), '')
 })
+
+test('Colossus Slayer: a level 3 ranger adds 1d8 against a wounded foe, once a turn', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const ranger: any = { id: 'r', name: 'Ranger', faction: 'party', archetype: 'ranger', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { agility: 16 } }
+  const foe: any = { id: 'f', name: 'Ogre', faction: 'enemy', hp: 30, maxHp: 50, defense: 5, x: 4, z: 0, conditions: [], attributes: {} }
+  const res: any = {}
+  const a = resolveAttack(ranger, foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, attackerResource: res, rng: () => 0.5 } as any)
+  assert.ok(a.lines.some((l) => /Colossus Slayer/.test(l)))
+  const b = resolveAttack(ranger, foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, attackerResource: res, rng: () => 0.5 } as any)
+  assert.ok(!b.lines.some((l) => /Colossus Slayer/.test(l)))
+  const fresh = resolveAttack(ranger, { ...foe, hp: 50 }, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, attackerResource: {}, rng: () => 0.5 } as any)
+  assert.ok(!fresh.lines.some((l) => /Colossus Slayer/.test(l)))
+})

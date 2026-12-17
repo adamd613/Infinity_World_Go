@@ -2930,6 +2930,18 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     out.lines.push(`🗡️ **Sneak Attack!** ${attacker.name} finds the gap in ${target.name}'s guard (+${sneakRoll.total}, ${sneakDice}).`)
   }
 
+  // Colossus Slayer (Ranger, level 3): once a turn, +1d8 against a foe that is already wounded.
+  let colossus = false
+  if (attacker.faction === 'party' && attacker.archetype === 'ranger' && (attacker.level || 1) >= 3
+    && target.hp < target.maxHp && !o.attackerResource?.colossusUsed && (o.attribute === 'agility' || o.attribute === 'might')) {
+    const cs = rollDice('1d8', rng, crit)
+    amount += cs.total
+    dice = dice.concat(cs.dice)
+    colossus = true
+    if (o.attackerResource) o.attackerResource.colossusUsed = true
+    out.lines.push(`🏹 **Colossus Slayer!** ${attacker.name} drives into ${target.name}'s wounds (+${cs.total}).`)
+  }
+
   // Death Mark (+50% damage from all attacks)
   const deathMarkBonus = hasDeathMark ? Math.max(1, Math.floor(amount * 0.5)) : 0
   amount += deathMarkBonus
@@ -2972,7 +2984,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   out.rolls.push({
     kind: 'damage',
-    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}${usedDeflect ? ' [Deflect Missiles]' : ''}`,
+    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${colossus ? ' + Colossus Slayer' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}${usedDeflect ? ' [Deflect Missiles]' : ''}`,
     actorName: attacker.name,
     dice,
     sides: dmg.sides,

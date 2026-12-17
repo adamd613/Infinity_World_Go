@@ -1526,6 +1526,8 @@ export interface CombatantResource {
   sneakAttackUsed?: boolean
   /** Extra Attack: one more weapon attack is ready after this turn's first. */
   extraAttackReady?: boolean
+  /** Colossus Slayer has added its die this turn. */
+  colossusUsed?: boolean
 }
 
 export interface CombatState {
