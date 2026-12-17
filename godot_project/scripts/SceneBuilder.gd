@@ -1535,7 +1535,22 @@ func _sync_entities(state: Dictionary, walked_paths: Dictionary, active_id: Stri
 				nu.set_gear_visuals(ent["equipment"])
 			nu.set_selected(eid == active_id)
 			units_by_id[eid] = nu
+	if is_camp:
+		_face_the_fire.call_deferred(state, walked_paths)
 	_update_vision_cones(state)
+
+
+## At camp, everyone sitting in the ring turns to the fire.
+func _face_the_fire(state: Dictionary, walked_paths: Dictionary) -> void:
+	for it in state.get("scene", {}).get("interactables", []):
+		if typeof(it) == TYPE_DICTIONARY and str(it.get("type", "")) in ["campfire", "brazier"]:
+			var fire := Vector3((int(it.x) + 0.5) * tile_size, 0.0, (int(it.z) + 0.5) * tile_size)
+			for eid in units_by_id:
+				var u: UnitController = units_by_id[eid]
+				var ent: Dictionary = state.get("entities", {}).get(eid, {})
+				if is_instance_valid(u) and str(ent.get("faction", "")) == "party" and u.path_queue.is_empty() and not walked_paths.has(eid):
+					u.face_point(Vector3(fire.x, u.global_position.y, fire.z), 0.6)
+			return
 
 
 ## While a hero is hidden outside combat, show each enemy's sight: the cone it watches and the small

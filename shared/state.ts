@@ -773,8 +773,15 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   for (const c of [...(activeScene.enemies || []), ...(activeScene.npcs || [])]) {
     if (typeof c.x === 'number' && typeof c.z === 'number') taken.add(idx(grid, c.x, c.z))
   }
+  // At camp everyone gathers in a ring around the fire (BG3-style), party first, then those resting there.
+  const hearth = activeScene.isCamp ? (activeScene.interactables || []).find((i) => i.type === 'campfire' || i.type === 'brazier') : undefined
+  const ring = hearth
+    ? [[0, 2], [2, 0], [0, -2], [-2, 0], [2, 2], [-2, -2], [2, -2], [-2, 2]].map(([dx, dz]) => ({ x: hearth.x + dx, z: hearth.z + dz }))
+        .filter((p) => p.x >= 0 && p.z >= 0 && p.x < activeScene.width && p.z < activeScene.depth)
+    : []
+  if (hearth) taken.add(idx(grid, hearth.x, hearth.z))
   members.forEach((m, i) => {
-    const s = arrivalAnchor ?? activeScene.partySpawns[i] ?? activeScene.partySpawns[0] ?? { x: 1, z: 1 }
+    const s = (ring.length && !arrivalAnchor ? ring[i % ring.length] : undefined) ?? arrivalAnchor ?? activeScene.partySpawns[i] ?? activeScene.partySpawns[0] ?? { x: 1, z: 1 }
     const p = nearestFree(grid, s.x, s.z, taken) ?? s
     taken.add(idx(grid, p.x, p.z))
     m.x = p.x
@@ -824,7 +831,7 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
     state.campPartyIds.forEach((cid, idxSlot) => {
       const campHero = state.entities[cid]
       if (campHero) {
-        const slot = campCompanionSlots[idxSlot % campCompanionSlots.length]
+        const slot = ring.length ? ring[(members.length + idxSlot) % ring.length] : campCompanionSlots[idxSlot % campCompanionSlots.length]
         const freePos = nearestFree(grid, slot.x, slot.z, taken) ?? slot
         taken.add(idx(grid, freePos.x, freePos.z))
         campHero.x = freePos.x
