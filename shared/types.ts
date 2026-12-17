@@ -424,6 +424,8 @@ export interface ItemBonus {
   intellect?: number
   awareness?: number
   presence?: number
+  /** Magic weapon: + to attack and damage rolls with it. */
+  enchant?: number
 }
 
 export type EquippedGear = Partial<Record<EquipmentSlot, Item>>

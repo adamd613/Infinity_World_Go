@@ -597,6 +597,15 @@ export function rollProceduralLoot(level = 1, isBoss = false, rng: () => number 
  * Writes each equippable item's slot and stat bonuses onto it, so the client's bag can show
  * where it goes and compare it with what is worn. Idempotent: an item's own slot and bonuses win.
  */
+/** A weapon's magic: "+2" in its name, or from its rarity (rare +1, epic +2, legendary +3). */
+export function weaponEnchant(item?: Item): number {
+  if (!item || inferItemSlot(item) !== 'mainHand') return 0
+  if (typeof item.bonuses?.enchant === 'number') return item.bonuses.enchant
+  const m = item.name.match(/\+(\d)/)
+  if (m) return Math.min(3, parseInt(m[1], 10))
+  return item.rarity === 'legendary' ? 3 : item.rarity === 'epic' ? 2 : item.rarity === 'rare' ? 1 : 0
+}
+
 export function annotateGear(state: { inventory?: Item[]; entities?: Record<string, Entity> }): void {
   const mark = (it: Item | undefined) => {
     if (!it) return
@@ -608,6 +617,10 @@ export function annotateGear(state: { inventory?: Item[]; entities?: Record<stri
     if (!it.bonuses || Object.keys(it.bonuses).length === 0) {
       const b = getItemBonuses(it)
       if (Object.keys(b).length > 0) it.bonuses = b
+    }
+    if (it.rarity && it.bonuses && it.bonuses.enchant === undefined && it.slot === 'mainHand' && (it.kind === 'weapon' || /\+\d/.test(it.name))) {
+      const ench = weaponEnchant(it)
+      if (ench > 0) it.bonuses.enchant = ench
     }
     if (!it.rarity) {
       // Unrated gear gets a rarity from its power: magic names ("of Crushing") are at least uncommon.

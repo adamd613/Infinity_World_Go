@@ -40,7 +40,7 @@ import type {
 } from './types.js'
 import { buildGrid, flood, idx, inBounds, isWalkable, lineOfSight, nearestFree } from './grid.js'
 import { resolveSurfaceAlchemy, type SurfaceAlchemyResult } from './surfaceAlchemy.js'
-import { getStarterEquipmentForClass } from './equipment.js'
+import { getStarterEquipmentForClass, weaponEnchant } from './equipment.js'
 import { xpToCr, formatCr, crToXp } from './combatRating.js'
 import { Advantage, Rng, attrMod, combineAdvantage, rollD20, rollDice, signed } from './dice.js'
 import { RACES, getRace, getRacePhysicalProfile } from './races.js'
@@ -2211,6 +2211,13 @@ export interface AbilityOutcome {
 
 const emptyOutcome = (): AbilityOutcome => ({ rolls: [], effects: [], lines: [] })
 
+/** + to hit and damage from a hero's magic weapon, for attacks made with it (Might/Agility, physical damage). */
+export function weaponAttackEnchant(e: Entity, attr: Attribute, damageType?: string): number {
+  if (e.faction !== 'party' || (attr !== 'might' && attr !== 'agility')) return 0
+  if (damageType && !['slashing', 'piercing', 'bludgeoning'].includes(damageType)) return 0
+  return weaponEnchant(e.equipment?.mainHand)
+}
+
 export function attackBonus(e: Entity, attr: Attribute): number {
   return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0)
 }
@@ -2643,7 +2650,8 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   )
   const d20 = rollD20(adv, rng)
   const highGroundBonus = o.highGround ? 2 : 0
-  const bonus = attackBonus(attacker, o.attribute) + highGroundBonus
+  const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
+  const bonus = attackBonus(attacker, o.attribute) + highGroundBonus + enchant
   const total = d20.kept + bonus
   const def = effectiveDefense(target, o.others) + defBonus
   const critThreshold =
@@ -2658,7 +2666,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const highGroundTag = o.highGround ? ' [High Ground +2]' : ''
   out.rolls.push({
     kind: 'attack',
-    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}`,
+    label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}`,
     actorName: attacker.name,
     dice: d20.dice,
     sides: 20,
@@ -2788,7 +2796,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const bloodRageBonus = hasBloodRage && o.melee ? 3 : 0
   const gwmBonus = o.melee && attacker.feats?.includes('great_weapon_master') ? 3 : 0
 
-  let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus)
+  let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant)
   let dice = [...dmg.dice]
   if (o.bonusDice) {
     const extra = rollDice(o.bonusDice, rng, crit)
@@ -2859,7 +2867,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     actorName: attacker.name,
     dice,
     sides: dmg.sides,
-    modifier: mod + dmg.bonus + frenzyBonus + bloodRageBonus + deathMarkBonus + primalBondBonus + gwmBonus,
+    modifier: mod + dmg.bonus + frenzyBonus + bloodRageBonus + deathMarkBonus + primalBondBonus + gwmBonus + enchant,
     total: amount,
     critical: crit,
   })
@@ -4701,7 +4709,7 @@ export function computeTacticalHitPreview(
     hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none'
   )
 
-  const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : 0)
+  const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : 0) + weaponAttackEnchant(attacker, ability.attribute, ability.damageType)
   const targetDef = effectiveDefense(target, others) + terrain.coverBonus
   const need = targetDef - atkModVal
   const baseP = Math.min(0.95, Math.max(0.05, (21 - need) / 20))

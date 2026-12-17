@@ -423,7 +423,7 @@ func _render_sheet_equipment(h: Dictionary) -> void:
 
 
 const GEAR_SLOTS := [["mainHand", "Main Hand", "sword"], ["offHand", "Off Hand", "shield"], ["armor", "Armor", "armor"], ["head", "Head", "helm"], ["accessory", "Accessory", "ring"]]
-const ATTR_SHORT := {"defense": "AC", "speed": "Speed", "maxHp": "Max HP", "might": "MIG", "agility": "AGI", "resilience": "RES", "intellect": "INT", "awareness": "AWA", "presence": "PRE"}
+const ATTR_SHORT := {"defense": "AC", "speed": "Speed", "maxHp": "Max HP", "might": "MIG", "agility": "AGI", "resilience": "RES", "intellect": "INT", "awareness": "AWA", "presence": "PRE", "enchant": "Weapon"}
 
 
 ## The active hero's worn gear as five slots. Drag an item from the pack onto a slot to equip it;
