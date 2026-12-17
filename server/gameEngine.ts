@@ -261,7 +261,7 @@ function addSfx(events: EventSink, cue: string) {
   }
 }
 
-const EXTRA_ATTACK_CLASSES = new Set(['vanguard', 'berserker', 'templar', 'paladin', 'ranger', 'adept'])
+const EXTRA_ATTACK_CLASSES = new Set(['vanguard', 'warden', 'ranger', 'monk'])
 
 /** A plain weapon attack: an Action, no limited uses, swung or shot with Might or Agility. */
 function isExtraAttackWeapon(ab: Ability): boolean {

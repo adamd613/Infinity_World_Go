@@ -17,6 +17,13 @@ function setup(archetype: string, level: number): any {
 }
 const swing = (s: any) => executeGameAction({ action: 'ability', state: s, actorId: s.partyIds[0], abilityId: 'cleaving_strike', targetId: 'foe' } as any)
 
+test('wardens, rangers and monks get Extra Attack too', () => {
+  for (const arch of ['warden', 'ranger', 'monk']) {
+    const one = swing(setup(arch, 5))
+    assert.ok(one.systemMessages.some((m: string) => /Extra Attack/.test(m)), arch)
+  }
+})
+
 test('a level 5 vanguard swings twice, then is done', () => {
   assert.ok(ABILITIES.cleaving_strike && !ABILITIES.cleaving_strike.uses)
   const s = setup('vanguard', 5)
