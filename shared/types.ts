@@ -332,6 +332,10 @@ export interface Entity {
   tier?: 'minion' | 'standard' | 'elite' | 'boss'
   /** Morale already tested this fight (an enemy breaks at most once). */
   moraleTested?: boolean
+  /** Someone already tried their purse: one attempt per NPC. */
+  pickpocketed?: boolean
+  /** Caught a hero stealing: merchants won't trade any more. */
+  caughtThief?: boolean
 }
 
 export interface Feat {

@@ -1465,6 +1465,43 @@ function notDead(members: Entity[]): Entity[] {
   return members.filter((p) => p.hp > 0 || (p.deathSaves && !p.deathSaves.dead))
 }
 
+/**
+ * Pickpocket an NPC: Sleight of Hand (Agility) against DC 10 + their Awareness, with advantage while hidden.
+ * One try per NPC. Success lifts coin (merchants carry more) and sometimes a trinket; failure gets the hero
+ * caught: the NPC cools on the party, and a merchant stops trading with them.
+ */
+function pickpocket(state: GameState, actorId: string | undefined, npcId: string, events: EventSink): void {
+  const hero = currentActor(state, actorId)
+  const npc = state.entities[npcId]
+  if (!hero || hero.faction !== 'party' || hero.hp <= 0) return pushSystemLog(state, events, 'Pick a conscious hero to do the stealing.')
+  if (!npc || npc.hp <= 0 || npc.faction === 'party' || npc.faction === 'enemy' || npc.disposition === 'hostile') return pushSystemLog(state, events, 'There is no purse there to lift.')
+  if (state.combat.active) return pushSystemLog(state, events, "There's no picking pockets in the middle of a fight.")
+  if (npc.pickpocketed) return pushSystemLog(state, events, `${npc.name} is keeping a hand on their purse now.`)
+  if (chebyshev(hero, npc) > 1) return pushSystemLog(state, events, `${hero.name} needs to be right beside ${npc.name}.`)
+  const dc = 10 + attrMod(npc.attributes?.awareness ?? 10)
+  const roll = rollCheck(hero, 'agility', dc, 'Sleight of Hand', hasCondition(hero, 'hidden') ? 'advantage' : 'none')
+  events.rolls.push(roll)
+  npc.pickpocketed = true
+  const lvl = Math.max(1, ...party(state).map((p) => p.level || 1))
+  if (roll.success) {
+    const merchant = isMerchant(npc)
+    const gold = Math.round((4 + Math.random() * 12) * lvl * (merchant ? 2 : 1))
+    applyEffect(state, { type: 'give_gold', amount: gold, reason: `Lifted from ${npc.name}` })
+    events.floatingTexts.push({ x: npc.x, z: npc.z, text: `+${gold} gp`, color: '#fbbf24' })
+    const extra = Math.random() < 0.35 ? rollProceduralLoot(lvl, false) : undefined
+    if (extra) applyEffect(state, { type: 'give_item', item: extra })
+    addSfx(events, 'SFX_DiceSuccess')
+    pushSystemLog(state, events, `🤏 ${hero.name} lifts ${gold} gp${extra ? ` and ${extra.name}` : ''} from ${npc.name} unnoticed (Rolled ${roll.total} vs DC ${dc}).`)
+  } else {
+    npc.caughtThief = true
+    if (npc.disposition === 'friendly') npc.disposition = 'neutral'
+    addSfx(events, 'SFX_DiceFail')
+    events.floatingTexts.push({ x: npc.x, z: npc.z, text: 'THIEF!', color: '#ef4444' })
+    const shopNote = isMerchant(npc) ? ' They will not trade with the party now.' : ''
+    pushSystemLog(state, events, `🚨 ${npc.name} catches ${hero.name}'s hand in their purse! (Rolled ${roll.total} vs DC ${dc})${shopNote}`)
+  }
+}
+
 function hasLockpicks(state: GameState): boolean {
   return (state.inventory || []).some((i) => /lockpick|thieves.? tools/i.test(i.name) && (i.quantity || 1) > 0)
 }
@@ -2613,6 +2650,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       needsDmFollowUp = true
       dmFollowUpPrompt = `[Action: Context: "${payload.actionTemplate || label}". ${actor.name} rolled ${roll.total} on ${label} (d20: ${roll.dice[0] ?? roll.total} ${signed(roll.modifier)}, DC ${roll.dc} -> ${roll.success ? 'SUCCESS' : 'FAILURE'}). Narrate the outcome${roll.success ? ' and award_xp if earned' : ''}.]`
     }
+  } else if (action === 'pickpocket' && payload.npcId) {
+    pickpocket(state, payload.actorId, payload.npcId, events)
   } else if ((action === 'get_shop' || action === 'buy' || action === 'sell') && payload.npcId) {
     const npc = state.entities[payload.npcId]
     if (!isMerchant(npc)) {

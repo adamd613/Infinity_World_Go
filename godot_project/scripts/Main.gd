@@ -1774,8 +1774,11 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 		quick_context_menu.add_icon_item(IconSet.texture("sword", "physical", 0.75), "Attack %s" % ename, 1)
 		quick_context_menu.add_icon_item(IconSet.texture("chat", "utility", 0.75), "Parley with %s" % ename, 2)
 		quick_context_menu.add_icon_item(IconSet.texture("magnify", "guard", 0.75), "Inspect %s" % ename, 3)
-		if _is_merchant(ents.get(eid, {})):
+		if _is_merchant(ents.get(eid, {})) and not bool(ents.get(eid, {}).get("caughtThief", false)):
 			quick_context_menu.add_icon_item(IconSet.texture("coin", "utility", 0.75), "Trade with %s" % ename, 6)
+		var pe: Dictionary = ents.get(eid, {})
+		if str(pe.get("faction", "")) == "npc" and str(pe.get("disposition", "")) != "hostile" and not bool(pe.get("pickpocketed", false)) and not bool(GameBridge.game_state.get("combat", {}).get("active", false)):
+			quick_context_menu.add_icon_item(IconSet.texture("hand", "utility", 0.75), "Pickpocket %s (Sleight of Hand)" % ename, 9)
 	elif not it_id.is_empty():
 		quick_context_menu.add_icon_item(IconSet.texture("hand", "utility", 0.75), "Interact / Examine", 4)
 		for itd in GameBridge.game_state.get("scene", {}).get("interactables", []):
@@ -1808,6 +1811,8 @@ func _on_context_menu_selected(id: int) -> void:
 			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "lockpick"}, true)
 		8:
 			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "force"}, true)
+		9:
+			GameBridge.send_action("pickpocket", {"npcId": context_target_eid, "actorId": GameBridge.active_entity_id}, true)
 
 
 func _split_choices(text: String) -> Dictionary:

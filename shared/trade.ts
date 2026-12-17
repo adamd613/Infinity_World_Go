@@ -133,6 +133,7 @@ function takeOne(list: Item[], name: string): Item | undefined {
 
 export function buyFromMerchant(state: GameState, npcId: string, itemName: string): TradeResult {
   const npc = state.entities[npcId]
+  if (npc?.caughtThief) return { ok: false, message: `${npc.name} won't deal with thieves.` }
   if (!isMerchant(npc)) return { ok: false, message: 'They are not trading.' }
   const stock = ensureShopStock(state, npc)
   const ware = stock.find((i) => i.name.toLowerCase() === itemName.toLowerCase())
@@ -147,6 +148,7 @@ export function buyFromMerchant(state: GameState, npcId: string, itemName: strin
 
 export function sellToMerchant(state: GameState, npcId: string, itemName: string): TradeResult {
   const npc = state.entities[npcId]
+  if (npc?.caughtThief) return { ok: false, message: `${npc.name} won't deal with thieves.` }
   if (!isMerchant(npc)) return { ok: false, message: 'They are not trading.' }
   const stock = ensureShopStock(state, npc)
   const own = state.inventory.find((i) => i.name.toLowerCase() === itemName.toLowerCase())
