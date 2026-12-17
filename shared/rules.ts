@@ -2712,7 +2712,9 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
     o.melee === false && isThreatened(attacker, o.others) ? 'disadvantage' : 'none',
     hasPackTactics(attacker, target, o.others) ? 'advantage' : 'none',
+    hasDisplacement(target) ? 'disadvantage' : 'none',
   )
+  if (hasDisplacement(target)) coverTag += ' [Displacement - Disadv]'
   if (hasPackTactics(attacker, target, o.others)) coverTag += ' [Pack Tactics]'
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
   const d20 = rollD20(adv, rng)
@@ -3540,6 +3542,11 @@ export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity
   if (!attacker.template || !PACK_TACTICS.has(attacker.template) || !others) return false
   return others.some((o) => o.id !== attacker.id && o.id !== target.id && o.hp > 0 && o.faction === attacker.faction
     && !hasCondition(o, 'stunned') && !hasCondition(o, 'frozen') && Math.max(Math.abs(o.x - target.x), Math.abs(o.z - target.z)) <= 1)
+}
+
+/** A displacer beast seems to stand a little to one side: attacks have disadvantage until it is hit, each round. */
+export function hasDisplacement(e: Entity): boolean {
+  return e.template === 'displacer_beast' && e.hp > 0 && !e.displacementBroken && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen')
 }
 
 /** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */
@@ -4996,6 +5003,7 @@ export function computeTacticalHitPreview(
     hasCondition(target, 'prone') && !isMelee ? 'disadvantage' : 'none',
     hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
     hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
+    hasDisplacement(target) ? 'disadvantage' : 'none',
     !isMelee && isThreatened(attacker, others) ? 'disadvantage' : 'none'
   )
 

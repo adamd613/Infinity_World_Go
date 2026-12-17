@@ -1240,6 +1240,10 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         remainingDmg -= absorbed
       }
       const wasUp = t.hp > 0
+      if (remainingDmg > 0 && t.template === 'displacer_beast' && !t.displacementBroken) {
+        t.displacementBroken = true
+        lines.push(`${t.name}'s shimmering illusion falters: it can be seen plainly until its next turn.`)
+      }
       t.hp = Math.max(0, t.hp - remainingDmg)
       // Undead Fortitude: shambling dead may refuse to fall (Resilience save, DC 5 + the damage) unless it was radiant.
       if (wasUp && t.hp === 0 && t.faction !== 'party' && fx.damageType !== 'radiant' && hasUndeadFortitude(t)) {

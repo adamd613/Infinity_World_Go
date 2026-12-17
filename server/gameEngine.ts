@@ -737,6 +737,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     }
   }
   if (regen) enemy.regenBlocked = false
+  if (enemy.displacementBroken) enemy.displacementBroken = false
 
   // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
   if ((enemy.isBoss || enemy.tier === 'boss') && !enemy.bloodied && enemy.hp <= Math.ceil(enemy.maxHp / 2)) {
@@ -1580,6 +1581,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && PACK_TACTICS.has(target.template)) parts.push('Pack Tactics: advantage when an ally is beside you')
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
   if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
+  if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')
   if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)
   return parts.join('\n')

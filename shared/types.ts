@@ -344,6 +344,8 @@ export interface Entity {
   regenBlocked?: boolean
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */
   regenSpent?: number
+  /** Displacer beast: hit since its last turn, so its illusion no longer misleads. */
+  displacementBroken?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

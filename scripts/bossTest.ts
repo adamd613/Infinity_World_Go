@@ -277,3 +277,16 @@ test('Nimble Escape: a gnarlkin archer in melee slips away without opportunity a
     Math.random = realRandom
   }
 })
+
+test('Displacement: disadvantage against a displacer beast until it is hit', async () => {
+  const { resolveAttack } = await import('../shared/rules.js')
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const hero: any = { id: 'h', name: 'Hero', faction: 'party', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 16 } }
+  const s: any = createStarterGameState()
+  s.entities.db = { id: 'db', name: 'Displacer Beast', template: 'displacer_beast', faction: 'enemy', hp: 40, maxHp: 40, defense: 12, x: 1, z: 0, conditions: [], attributes: {} }
+  const a = resolveAttack(hero, s.entities.db, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
+  assert.ok(/Displacement/.test(a.rolls[0].label))
+  applyEffect(s, { type: 'damage', targetId: 'db', amount: 3, damageType: 'slashing' } as any)
+  const b = resolveAttack(hero, s.entities.db, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
+  assert.ok(!/Displacement/.test(b.rolls[0].label))
+})
