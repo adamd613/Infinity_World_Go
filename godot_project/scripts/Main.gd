@@ -1290,7 +1290,8 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 	move_badge.text = "→ %d FT" % ((move_cells * 5) if in_combat else (int(ent.get("speed", 6)) * 5))
 
 	var tiles_sig := str([GameBridge.active_entity_id, action_bar_tab, ent.get("abilities", []), action_used, extra_attack, bonus_used, in_combat,
-		bool(state.get("scene", {}).get("isCamp", false)), GameBridge.pending_action, GameBridge.pending_ability_id, ent.get("attributes", {})])
+		bool(state.get("scene", {}).get("isCamp", false)), GameBridge.pending_action, GameBridge.pending_ability_id, ent.get("attributes", {}),
+		_special_arrows().size(), _spell_scrolls().size()])
 	if tiles_sig == dock_tiles_sig and tiles_flow.get_child_count() > 0:
 		return
 	dock_tiles_sig = tiles_sig
@@ -1310,6 +1311,9 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 				var ab_id := str(ab_v)
 				var low_id := ab_id.to_lower()
 				if seen_ids.has(low_id) or _is_spell_ability(ab_id):
+					continue
+				# Item actions show only while the pack holds something for them.
+				if (low_id == "special_arrow" and _special_arrows().is_empty()) or (low_id == "read_scroll" and _spell_scrolls().is_empty()):
 					continue
 				seen_ids[low_id] = true
 				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration", "action_surge"]) and not (extra_attack and _is_plain_weapon_attack(ab_id)))

@@ -2238,6 +2238,31 @@ export const DIFFICULTY_TUNING: Record<'explorer' | 'balanced' | 'tactician', { 
   tactician: { hp: 1.45, hit: 2, dmg: 2, extraPotion: true },
 }
 
+export const CHAMPION_AFFIXES = {
+  vampiric: { title: 'Vampiric', note: 'Champion: heals half the damage it deals' },
+  regenerating: { title: 'Regenerating', note: 'Champion: regrows 10% of its health each turn, unless it is Burning' },
+  swift: { title: 'Swift', note: 'Champion: moves 3 squares farther' },
+  shielded: { title: 'Warded', note: 'Champion: starts behind a ward worth a third of its health' },
+  fiery: { title: 'Blazing', note: 'Champion: its hits set you Burning' },
+} as const
+export type ChampionAffix = keyof typeof CHAMPION_AFFIXES
+
+/**
+ * Makes a foe a champion: a named variant with 30% more health, half again the XP and one affix.
+ * Bosses and summons are never champions. Safe to call twice.
+ */
+export function makeChampion(e: Entity, affix: ChampionAffix): Entity {
+  if (e.champion || e.isBoss || e.tier === 'boss' || e.faction === 'party') return e
+  e.champion = affix
+  e.name = `${CHAMPION_AFFIXES[affix].title} ${e.name}`
+  e.maxHp = Math.round(e.maxHp * 1.3)
+  e.hp = Math.round(e.hp * 1.3)
+  e.xpValue = Math.round((e.xpValue || 50) * 1.5)
+  if (affix === 'swift') e.speed = (e.speed || 6) + 3
+  if (affix === 'shielded') e.tempHp = Math.max(e.tempHp || 0, Math.round(e.maxHp / 3))
+  return e
+}
+
 /** Toughen (or soften) a freshly spawned foe for the game's difficulty. Safe to call twice. */
 export function applyDifficulty(e: Entity, mode: 'explorer' | 'balanced' | 'tactician' = 'balanced'): Entity {
   if (e.difficultyMod || e.faction === 'party') return e
@@ -4162,7 +4187,10 @@ export const REGENERATION: Partial<Record<EnemyTemplateId, { amount: number; sto
 }
 
 export function monsterRegeneration(e: Entity): { amount: number; stoppedBy: string[] } | undefined {
-  return e.template ? REGENERATION[e.template as EnemyTemplateId] : undefined
+  const own = e.template ? REGENERATION[e.template as EnemyTemplateId] : undefined
+  if (own) return own
+  if (e.champion === 'regenerating') return { amount: Math.max(2, Math.ceil(e.maxHp / 10)), stoppedBy: ['fire', 'radiant'] }
+  return undefined
 }
 
 const UNDEAD_RE = /skelet|zombie|ghoul|ghast|wight|wraith|lich|vampire|undead|ghost|specter|spectre|revenant|wretch|mummy|banshee/i

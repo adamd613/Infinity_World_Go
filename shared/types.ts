@@ -276,6 +276,8 @@ export interface Entity {
   maxHp: number
   /** Temporary hit points (absorbs incoming damage first; non-stacking highest wins). */
   tempHp?: number
+  /** A champion foe's affix (Diablo-style elites): tougher, worth more, with one special trait. */
+  champion?: 'vampiric' | 'regenerating' | 'swift' | 'shielded' | 'fiery'
   defense: number
   /** Movement per turn in cells. */
   speed: number

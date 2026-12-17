@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { setExhaustion, adjustForAffinity, applyDifficulty, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { setExhaustion, adjustForAffinity, applyDifficulty, makeChampion, CHAMPION_AFFIXES, type ChampionAffix, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -786,6 +786,18 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   syncGoldItem(state)
   const partyLevel = Math.max(1, ...members.map((m) => m.level || 1))
   for (const e of activeScene.enemies) state.entities[e.id] = applyDifficulty(createEnemy(e.template, e.id, e.name, e.x, e.z, partyLevel), state.difficulty)
+  // A larger band of foes sometimes has a champion leading it: the strongest non-boss, picked from the scene id
+  // so the same area always holds the same champion.
+  const band = activeScene.enemies.map((e) => state.entities[e.id]).filter((e) => e && !e.isBoss && e.tier !== 'boss')
+  if (band.length >= 3 && !activeScene.enemies.some((e) => (e as any).isBoss)) {
+    let h = 0
+    for (const ch of activeScene.id || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0
+    if (h % 100 < 40) {
+      const lead = band.reduce((a, b) => ((b.xpValue || 0) > (a.xpValue || 0) ? b : a))
+      const affixes = Object.keys(CHAMPION_AFFIXES) as ChampionAffix[]
+      makeChampion(lead, affixes[(h >>> 8) % affixes.length])
+    }
+  }
   const companyIds = new Set([...state.partyIds, ...(state.campPartyIds || [])])
   const companyNames = new Set(
     getAllRosterMembers(state).map((m) => m.name.toLowerCase().trim())

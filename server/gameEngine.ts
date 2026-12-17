@@ -56,6 +56,8 @@ import {
   heroBowAbility,
   makeCondition,
   scrollSpellId,
+  CHAMPION_AFFIXES,
+  makeChampion,
   createEnemy,
   SUMMONS,
   weatherNote,
@@ -833,6 +835,21 @@ function applyOutcomeWithFeedback(
       applyEffect(state, { type: 'spawn_surface', x: centerPos.x, z: centerPos.z, surface: 'ice', radius: 1 })
     } else if (ab.id === 'fan_of_knives') {
       applyEffect(state, { type: 'spawn_surface', x: centerPos.x, z: centerPos.z, surface: 'poison', radius: 1 })
+    }
+  }
+
+  // Champion affixes: Vampiric foes drink what they deal, Blazing foes set their victims alight.
+  if (actor.champion === 'vampiric' || actor.champion === 'fiery') {
+    const dealt = outcome.effects.filter((fx) => fx.type === 'damage' && fx.targetId !== actor.id && state.entities[fx.targetId]?.faction !== actor.faction) as { targetId: string; amount: number }[]
+    if (dealt.length && actor.champion === 'vampiric') {
+      const drink = Math.floor(dealt.reduce((n, fx) => n + ((fx as any).amount || 0), 0) / 2)
+      if (drink > 0 && actor.hp > 0) {
+        outcome.effects.push({ type: 'heal', targetId: actor.id, amount: drink })
+        outcome.lines.push(`🩸 ${actor.name} drinks deep, healing ${drink}.`)
+      }
+    }
+    if (actor.champion === 'fiery') {
+      for (const id of new Set(dealt.map((fx) => (fx as any).targetId as string))) outcome.effects.push({ type: 'condition', targetId: id, condition: makeCondition('burning', 2) })
     }
   }
 
@@ -2161,6 +2178,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && CALLS_FOR_HELP[target.template]) parts.push(target.calledForHelp ? 'Has already called for help' : 'Calls for help when badly hurt (reinforcements arrive a round later)')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push('Winds up its big area attacks a turn ahead: get out of the red area')
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
+  if (target.champion) parts.push(CHAMPION_AFFIXES[target.champion].note)
   if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
   if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')

@@ -849,3 +849,41 @@ test('Read Scroll: any hero casts the scroll spell once, the scroll is used up, 
     Math.random = realRandom
   }
 })
+
+test('Champions: affixes toughen a foe; Vampiric heals off its hits, Blazing sets heroes burning, Regenerating regrows', async () => {
+  const { createEnemy, makeChampion, monsterRegeneration } = await import('../shared/rules.js')
+  const plain = createEnemy('gnoll_hunter' as any, 'g1', undefined, 0, 0, 2)
+  const champ = makeChampion(createEnemy('gnoll_hunter' as any, 'g2', undefined, 0, 0, 2), 'vampiric')
+  assert.match(champ.name, /^Vampiric /)
+  assert.ok(champ.maxHp > plain.maxHp)
+  makeChampion(champ, 'swift') // safe twice
+  assert.equal(champ.champion, 'vampiric')
+  const regen = makeChampion(createEnemy('gnoll_hunter' as any, 'g3', undefined, 0, 0, 2), 'regenerating')
+  assert.ok(monsterRegeneration(regen)!.amount >= 2)
+  const ward = makeChampion(createEnemy('gnoll_hunter' as any, 'g4', undefined, 0, 0, 2), 'shielded')
+  assert.ok((ward.tempHp || 0) > 0)
+
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.95 // foes hit
+    for (const affix of ['vampiric', 'fiery'] as const) {
+      const s: any = createStarterGameState()
+      s.scene.obstacles = []; s.scene.interactables = []; s.scene.surfaces = []
+      const heroes = s.partyIds.map((id: string) => s.entities[id])
+      for (const h of heroes) { h.race = 'human'; h.reactionsOff = ['opportunity_attack', 'shield_reaction', 'uncanny_dodge', 'hellish_rebuke'] }
+      const a = heroes[0]
+      const foe = makeChampion(createEnemy('gnoll_hunter' as any, 'foe', undefined, a.x + 1, a.z, 2), affix)
+      foe.hp = Math.floor(foe.maxHp / 2)
+      s.entities.foe = foe
+      s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'foe'], combatantResources: {} }
+      let st = s
+      for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+      if (affix === 'vampiric') assert.ok(st.log.some((l: any) => /drinks deep/.test(l.text)), st.log.slice(-6).map((l: any) => l.text).join(' | '))
+      else assert.ok(heroes.some((h: any) => st.entities[h.id].conditions.some((c: any) => c.id === 'burning')), st.log.slice(-6).map((l: any) => l.text).join(' | '))
+    }
+  } finally {
+    Math.random = realRandom
+  }
+})

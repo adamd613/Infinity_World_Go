@@ -1263,6 +1263,10 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	var is_hostile := (faction == "enemy" or str(ent.get("disposition", "")) == "hostile")
 	if faction == "party":
 		nameplate.modulate = Color(0.96, 0.86, 0.50) if not is_downed else Color(0.65, 0.65, 0.70)
+	elif is_hostile and str(ent.get("champion", "")) != "" and not is_downed:
+		# Champions stand out: an orange-gold plate with a star.
+		nameplate.modulate = Color(1.0, 0.62, 0.22)
+		nameplate.text = "★ " + plate
 	elif is_hostile:
 		nameplate.modulate = Color(0.95, 0.36, 0.36) if not is_downed else Color(0.65, 0.50, 0.50)
 	else:
