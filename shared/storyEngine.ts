@@ -14,6 +14,7 @@ import type {
   FactionStanding,
   FactionTier,
   GameState,
+  Quest,
   RecurringNpcMemory,
   Theme,
 } from './types.js'
@@ -721,4 +722,54 @@ export function pickCampfireTalk(state: GameState): { companionId: string; tier:
     'No combat, no new enemies, no rewards.',
   ].filter(Boolean).join(' ')
   return { companionId: e.id, tier: a.tier, line, prompt }
+}
+
+
+// ─────────────────────────────────────────── Companion personal quests (BG3-style)
+
+/** Personal quest seeds, by what drives the companion. {name} is the companion's first name. */
+const PERSONAL_QUESTS: Array<{ title: string; note: string; objective: string; fits?: string[] }> = [
+  { title: 'The Debt Unpaid', note: '{name} owes a dangerous creditor and wants it settled before it catches up with the party.', objective: 'Learn who holds {name}\'s debt', fits: ['shadowblade', 'bard', 'warlock'] },
+  { title: 'An Heirloom Lost', note: '{name}\'s family heirloom was taken in a raid. They think it is still somewhere in these lands.', objective: 'Find a trace of the stolen heirloom' },
+  { title: 'The One Who Betrayed', note: 'Someone {name} trusted sold out their old company. {name} wants answers, or more.', objective: 'Hear a rumour of the betrayer', fits: ['vanguard', 'ranger', 'shadowblade'] },
+  { title: 'A Patron\'s Price', note: 'The power {name} draws on is asking for something in return, and the asking is getting louder.', objective: 'Discover what the patron wants', fits: ['warlock', 'arcanist'] },
+  { title: 'Oath in Ashes', note: '{name} broke a sacred vow once. They want to make it right before the end.', objective: 'Find a shrine or elder of {name}\'s order', fits: ['warden', 'monk', 'vanguard'] },
+  { title: 'The Missing Sibling', note: '{name}\'s younger sibling left home to chase adventure and never wrote back.', objective: 'Ask after the sibling in a settlement' },
+  { title: 'A Song Unfinished', note: '{name} is writing the ballad of their life and needs a verse worth singing.', objective: 'Do something legendary together', fits: ['bard'] },
+  { title: 'The Forbidden Page', note: '{name} saw one page of a forbidden tome and cannot stop thinking about the rest of it.', objective: 'Find a lead on the forbidden tome', fits: ['arcanist', 'warlock'] },
+  { title: 'Home, Burned', note: '{name}\'s village was burned years ago. They never learned who gave the order.', objective: 'Find someone who remembers the burning', fits: ['ranger', 'warden', 'monk'] },
+]
+
+/** A personal quest for a companion, picked by class (stable per companion id). */
+export function personalQuestFor(companion: Entity): Quest {
+  const first = (companion.name || 'Companion').split(' ')[0]
+  const arch = String(companion.archetype || '')
+  const fitting = PERSONAL_QUESTS.filter((q) => !q.fits || q.fits.includes(arch))
+  let h = 0
+  for (const ch of companion.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  const seed = fitting[h % fitting.length]
+  const fill = (t: string) => t.replace(/\{name\}/g, first)
+  return {
+    id: `personal_${companion.id}`,
+    title: `${first}: ${seed.title}`,
+    status: 'active',
+    note: fill(seed.note),
+    description: fill(seed.note),
+    category: 'companion',
+    companionId: companion.id,
+    objectives: [{ id: 'lead', text: fill(seed.objective), completed: false }],
+    history: [{ text: fill(seed.note), status: 'active', timestamp: Date.now() }],
+    startedAt: Date.now(),
+  }
+}
+
+/** Every companion in the company (party or camp, not the player's own hero) carries a personal quest. */
+export function ensurePersonalQuests(state: GameState): void {
+  if (!state.quests) state.quests = []
+  for (const id of [...(state.partyIds || []), ...(state.campPartyIds || [])]) {
+    const e = state.entities[id]
+    if (!e || e.isPlayer || id === state.leaderId || e.faction !== 'party' || e.summonerId) continue
+    if (state.quests.some((q) => q.companionId === id)) continue
+    state.quests.push(personalQuestFor(e))
+  }
 }

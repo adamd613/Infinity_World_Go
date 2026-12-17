@@ -2,7 +2,7 @@ import { annotateGear } from '../shared/equipment.js'
 import { baseLight, BRIGHT, computeLightMap, DARK, lightAt, torchbearerOf } from '../shared/light.js'
 import { advanceSentries, ensureFacings, inVision } from '../shared/stealth.js'
 import { buyFromMerchant, buyPriceFor, ensureShopStock, haggleRate, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellPriceFor, sellToMerchant } from '../shared/trade.js'
-import { pickCampfireTalk, pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
+import { pickCampfireTalk, pickCompanionBanter, ensurePersonalQuests, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
   Attribute,
@@ -3079,6 +3079,7 @@ export function applyDMResponseToState(
   }
 
   if (state.scene?.id !== rawState?.scene?.id && !state.combat.active) addBanter(state, events, 'scene_enter')
+  ensurePersonalQuests(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 
   return {
@@ -3931,6 +3932,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     syncWeaponAction(m); ensureCommonTactics(m)
     if (m.faction === 'party') m.karmicOff = state.karmicDice === false ? true : undefined
   }
+  ensurePersonalQuests(state)
   ensureFacings(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 

@@ -775,9 +775,10 @@ func _render_journal() -> void:
 		else:
 			for q in qs:
 				if typeof(q) == TYPE_DICTIONARY:
-					var qcard := _make_card_box(UIStyle.GOLD_BORDER)
+					var personal := str(q.get("category", "")) == "companion"
+					var qcard := _make_card_box(Color(0.72, 0.52, 0.95, 0.7) if personal else UIStyle.GOLD_BORDER)
 					var l := Label.new()
-					l.text = "[%s]  %s\n%s" % [str(q.get("status", "active")).to_upper(), str(q.get("title", "Quest")), str(q.get("note", q.get("description", "")))]
+					l.text = "[%s]  %s%s\n%s" % [str(q.get("status", "active")).to_upper(), str(q.get("title", "Quest")), "  · Companion" if personal else "", str(q.get("note", q.get("description", "")))]
 					for objective in q.get("objectives", []):
 						l.text += "\n%s %s" % ["✓" if objective.get("completed", false) else "○", objective.get("text", "")]
 					if q.has("result"):

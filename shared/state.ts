@@ -2158,6 +2158,11 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
           q.completedAt = Date.now()
           if (!q.result) q.result = fx.quest.note || 'Quest objective successfully completed.'
           lines.push(`📜 Quest complete: ${q.title}`)
+          // A companion whose personal quest the party saw through warms to them.
+          if (q.companionId) {
+            const appr = applyCompanionApproval(state, q.companionId, 25, `helped with their personal quest`)
+            if (appr) lines.push(appr.line)
+          }
           state.inspiration = Math.min(4, (state.inspiration ?? 1) + 1)
           lines.push(`✨ **Heroic Inspiration Gained!** (${state.inspiration}/4 Inspiration)`)
         }

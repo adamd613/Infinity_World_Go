@@ -992,3 +992,22 @@ test('Speak with Dead asks the DM to voice the body, once', async () => {
   const r2 = executeGameAction({ action: 'interact', state: r.state, actorId: a.id, interactableId: 'body', interactMode: 'speak_with_dead' } as any)
   assert.ok(!r2.needsDmFollowUp, 'the dead speak only once')
 })
+
+// Companions carry a personal quest; finishing it raises their approval.
+test('companions get a personal quest, and finishing it raises approval', async () => {
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  s.scene.obstacles = []
+  const a = s.entities[s.leaderId]
+  const r = executeGameAction({ action: 'move', state: s, actorId: a.id, targetX: a.x, targetZ: a.z } as any)
+  const compId = r.state.partyIds.find((id: string) => id !== r.state.leaderId)
+  const q = r.state.quests.find((x: any) => x.companionId === compId)
+  assert.ok(q, JSON.stringify(r.state.quests.map((x: any) => x.title)))
+  assert.equal(q.category, 'companion')
+  assert.ok(!r.state.quests.some((x: any) => x.companionId === r.state.leaderId), 'not for the player hero')
+  const before = r.state.companionApproval?.[compId]?.score ?? 0
+  applyEffect(r.state, { type: 'quest', quest: { title: q.title, status: 'done', note: 'Settled.' } } as any)
+  const after = r.state.companionApproval?.[compId]?.score ?? 0
+  assert.ok(after > before, `approval ${before} -> ${after}`)
+})

@@ -523,6 +523,8 @@ export interface Quest {
   note: string
   description?: string
   category?: 'main' | 'side' | 'companion' | 'bounty' | 'exploration'
+  /** A companion's personal quest: whose it is (approval rises when it is done). */
+  companionId?: string
   location?: string
   objectives?: Array<{ id?: string; text: string; completed: boolean }>
   history?: QuestHistoryEntry[]

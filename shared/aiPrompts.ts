@@ -680,7 +680,7 @@ Inventory:
 ${(state.inventory || []).map((i) => `${i.quantity}x ${i.name}`).join(', ') || 'Empty'}
 
 Quests:
-${(state.quests || []).map((q) => `[${q.status.toUpperCase()}] ${q.title}: ${q.note}`).join('\n') || 'None'}
+${(state.quests || []).map((q) => `[${q.status.toUpperCase()}] ${q.title}: ${q.note}${q.companionId && q.status === 'active' ? ` (personal quest of ${state.entities[q.companionId]?.name || 'a companion'}: now and then drop a hook for it, and complete it with manage_quest when it pays off)` : ''}`).join('\n') || 'None'}
 
 ${encounterBudgetInfo}
 
