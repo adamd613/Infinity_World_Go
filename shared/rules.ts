@@ -4191,7 +4191,9 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
         // Slipping out of sight of someone watching takes a Stealth check against their Perception.
         const watchers = (ctx.watchers || []).filter((w) => w.hp > 0)
         if (watchers.length) {
-          const dc = Math.max(...watchers.map((w) => 10 + attrMod(w.attributes?.awareness ?? 10)))
+          // Shadow Arts (Way of Shadow monks): +1 to Stealth, counted here as a point off the watchers' Perception.
+          const shadowArts = actor.subclass?.toLowerCase() === 'shadow_monk' || Boolean(actor.passives?.includes('Shadow Arts'))
+          const dc = Math.max(...watchers.map((w) => 10 + attrMod(w.attributes?.awareness ?? 10))) - (shadowArts ? 1 : 0)
           const adv = combineAdvantage(ctx.lightHere === 0 ? 'advantage' : 'none', wearsHeavyArmor(actor) ? 'disadvantage' : 'none')
           const roll = rollCheck(actor, 'agility', dc, `Stealth${wearsHeavyArmor(actor) ? ' (heavy armor)' : ''}${ctx.lightHere === 0 ? ' (darkness)' : ''}`, adv, rng)
           out.rolls.push(roll)
