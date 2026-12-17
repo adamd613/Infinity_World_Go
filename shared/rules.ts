@@ -2651,7 +2651,9 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     hasCondition(target, 'prone') && !o.melee ? 'disadvantage' : 'none',
     hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
     hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
+    o.melee === false && isThreatened(attacker, o.others) ? 'disadvantage' : 'none',
   )
+  if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
   const d20 = rollD20(adv, rng)
   const highGroundBonus = o.highGround ? 2 : 0
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
@@ -3823,6 +3825,13 @@ export function canReactorOpportunityAttack(reactor: Entity, resource?: Combatan
 }
 
 /** Determines if two entities are hostile to each other in combat. */
+/** 5e: a ranged attack made with a conscious enemy right beside you has disadvantage (Crossbow Expert ignores it). */
+export function isThreatened(attacker: Entity, others?: Entity[]): boolean {
+  if (attacker.feats?.includes('crossbow_expert')) return false
+  return (others || []).some((e) => e.id !== attacker.id && e.hp > 0 && chebyshev(e, attacker) <= 1 &&
+    !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surrendered') && areEntitiesHostile(attacker, e))
+}
+
 export function areEntitiesHostile(a: Entity, b: Entity): boolean {
   if (a.id === b.id) return false
   if (a.faction === b.faction) return false
@@ -4732,7 +4741,8 @@ export function computeTacticalHitPreview(
     hasCondition(target, 'prone') && isMelee ? 'advantage' : 'none',
     hasCondition(target, 'prone') && !isMelee ? 'disadvantage' : 'none',
     hasCondition(target, 'hidden') ? 'disadvantage' : 'none',
-    hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none'
+    hasCondition(target, 'dodging') && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') ? 'disadvantage' : 'none',
+    !isMelee && isThreatened(attacker, others) ? 'disadvantage' : 'none'
   )
 
   const atkModVal = attackBonus(attacker, ability.attribute) + (highGround ? 2 : 0) + weaponAttackEnchant(attacker, ability.attribute, ability.damageType)

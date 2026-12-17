@@ -33,3 +33,18 @@ test('the Cast hotkey fires the hero\'s own ranged spell', () => {
   const text = [...out.combatLines, ...out.systemMessages].join(' | ')
   assert.ok(text.includes(spell.name), text)
 })
+
+test('shooting with an enemy beside you is at disadvantage', async () => {
+  const { isThreatened } = await import('../shared/rules.js')
+  const archer: any = { id: 'a', name: 'Archer', faction: 'party', level: 1, hp: 10, maxHp: 10, x: 0, z: 0, conditions: [], attributes: { agility: 14 } }
+  const near: any = { id: 'n', name: 'Ghoul', faction: 'enemy', hp: 10, maxHp: 10, x: 1, z: 0, conditions: [], attributes: {} }
+  const far: any = { id: 'f', name: 'Ghoul', faction: 'enemy', hp: 10, maxHp: 10, x: 6, z: 0, conditions: [], attributes: {} }
+  assert.equal(isThreatened(archer, [archer, near, far]), true)
+  assert.equal(isThreatened(archer, [archer, far]), false)
+  assert.equal(isThreatened(archer, [archer, { ...near, hp: 0 }]), false)
+  const shot = resolveAttack(archer, far, { attribute: 'agility', dice: '1d8', label: 'Shortbow', melee: false, others: [archer, near, far] })
+  assert.match(shot.rolls[0].label, /disadvantage/)
+  assert.match(shot.rolls[0].label, /Threatened/)
+  const stab = resolveAttack(archer, near, { attribute: 'agility', dice: '1d4', label: 'Dagger', melee: true, others: [archer, near, far] })
+  assert.doesNotMatch(stab.rolls[0].label, /Threatened/)
+})
