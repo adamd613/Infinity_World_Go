@@ -451,5 +451,8 @@ test('Levels 6-10 grant class powers, and a level with a subclass power grants t
       assert.ok(id && ABILITIES[id], `${arch} L${l}`)
       assert.ok(h.abilities.includes(id), `${arch} missing ${id} at L${l}`)
     }
+    const sc = getSubclassesForArchetype(arch)[0]
+    const l7 = sc?.unlocksByLevel?.[7]?.abilityId
+    assert.ok(l7 && ABILITIES[l7] && h.abilities.includes(l7), `${arch} ${sc?.id} missing level 7 power`)
   }
 })

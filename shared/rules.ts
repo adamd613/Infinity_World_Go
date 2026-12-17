@@ -283,6 +283,23 @@ export const ABILITIES: Record<string, Ability> = {
   battle_roar: A({ id: 'battle_roar', name: 'Battle Roar', icon: '🦁', cost: 'action', kind: 'save', target: 'any', range: 4, radius: 2, attribute: 'presence', saveAttribute: 'resilience', dice: '2d6', damageType: 'force', applies: makeCondition('prone', 1), uses: 1, recharge: 'short_rest', description: 'Thundering war cry in radius 2: 2d6 force damage (Resilience save for half) and knocks foes Prone on fail (1/Short Rest).' }),
   hypnotic_pattern: A({ id: 'hypnotic_pattern', name: 'Hypnotic Pattern', icon: '✨', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 2, attribute: 'presence', saveAttribute: 'awareness', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'Swirling mesmerizing lights in radius 2 (Awareness save): Stuns hostiles for 1 turn (1/Long Rest).' }),
   words_of_creation: A({ id: 'words_of_creation', name: 'Words of Creation', icon: '📜', cost: 'action', kind: 'heal', target: 'ally', range: 8, radius: 3, attribute: 'presence', dice: '3d8+4', applies: makeCondition('blessed', 2), uses: 1, recharge: 'long_rest', description: 'Restore 3d8+4 + Presence HP to allies in radius 3, cleanse ailments, and grant Blessed for 2 turns (1/Long Rest).' }),
+  // ── Level 7 subclass powers ──
+  unstoppable_charge: A({ id: 'unstoppable_charge', name: 'Unstoppable Charge', icon: '🐂', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '3d10', damageType: 'bludgeoning', applies: makeCondition('prone', 1), uses: 2, recharge: 'short_rest', description: 'Crash through a foe: 3d10 bludgeoning and knocked Prone (2/Short Rest).' }),
+  berserk_fury: A({ id: 'berserk_fury', name: 'Berserk Fury', icon: '🩸', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'might', applies: makeCondition('hasted', 2), uses: 1, recharge: 'long_rest', description: 'Lose yourself to the red mist: Hasted for 2 turns (Bonus Action, 1/Long Rest).' }),
+  death_strike: A({ id: 'death_strike', name: 'Death Strike', icon: '☠️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '5d8', damageType: 'piercing', applies: makeCondition('bleeding', 3), uses: 1, recharge: 'long_rest', description: 'A strike meant to end it: 5d8 piercing and Bleeding for 3 turns (1/Long Rest).' }),
+  shadow_dance: A({ id: 'shadow_dance', name: 'Shadow Dance', icon: '🌘', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('shadow_clone', 3), uses: 1, recharge: 'short_rest', description: 'Weave between your own shadows: +3 Defense for 3 turns (Bonus Action, 1/Short Rest).' }),
+  empowered_bolt: A({ id: 'empowered_bolt', name: 'Empowered Bolt', icon: '🔷', cost: 'action', kind: 'attack', target: 'enemy', range: 10, attribute: 'intellect', dice: '4d10', damageType: 'force', uses: 2, recharge: 'long_rest', description: 'A sculpted lance of raw force: 4d10 (2/Long Rest).' }),
+  temporal_freeze: A({ id: 'temporal_freeze', name: 'Temporal Freeze', icon: '⏳', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 2, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('slowed', 3), uses: 1, recharge: 'long_rest', description: 'Stall time in radius 2: foes make a Resilience save or are Slowed for 3 turns (1/Long Rest).' }),
+  judgement: A({ id: 'judgement', name: 'Judgement', icon: '⚖️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '4d8', damageType: 'radiant', applies: makeCondition('holy_branded', 3), uses: 2, recharge: 'long_rest', description: 'A verdict delivered by hammer: 4d8 radiant and Holy Brand for 3 turns (2/Long Rest).' }),
+  beacon_of_hope: A({ id: 'beacon_of_hope', name: 'Beacon of Hope', icon: '🌅', cost: 'action', kind: 'heal', target: 'self', range: 0, radius: 4, attribute: 'awareness', dice: '2d8+4', applies: makeCondition('blessed', 2), uses: 1, recharge: 'long_rest', description: 'Dawn breaks over the party: allies within 4 cells recover 2d8+4 HP and are Blessed for 2 turns (1/Long Rest).' }),
+  umbral_volley: A({ id: 'umbral_volley', name: 'Umbral Volley', icon: '🌑', cost: 'action', kind: 'attack', target: 'any', range: 10, radius: 1, attribute: 'agility', dice: '3d8', damageType: 'necrotic', uses: 2, recharge: 'long_rest', description: 'Arrows of gloom burst over the target: 3d8 necrotic to foes within 1 cell (2/Long Rest).' }),
+  feral_pounce: A({ id: 'feral_pounce', name: 'Feral Pounce', icon: '🐆', cost: 'action', kind: 'attack', target: 'enemy', range: 4, attribute: 'agility', dice: '3d10', damageType: 'slashing', applies: makeCondition('prone', 1), uses: 2, recharge: 'short_rest', description: 'Your beast-bond surges: leap on a foe within 4 cells for 3d10 slashing and knock it Prone (2/Short Rest).' }),
+  flourish_of_steel: A({ id: 'flourish_of_steel', name: 'Flourish of Steel', icon: '🤺', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '4d8', damageType: 'slashing', uses: 2, recharge: 'short_rest', description: "A dazzling duelist's combination: 4d8 slashing (2/Short Rest)." }),
+  psychic_lance: A({ id: 'psychic_lance', name: 'Psychic Lance', icon: '🧠', cost: 'action', kind: 'save', target: 'enemy', range: 10, attribute: 'presence', saveAttribute: 'intellect', dice: '4d8', damageType: 'psychic', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'Speak a word that splits the mind: 4d8 psychic and Stunned (Intellect save for half, no stun) (1/Long Rest).' }),
+  hellfire_burst: A({ id: 'hellfire_burst', name: 'Hellfire Burst', icon: '🔥', cost: 'action', kind: 'save', target: 'any', range: 8, radius: 1, attribute: 'presence', saveAttribute: 'agility', dice: '4d8', damageType: 'fire', applies: makeCondition('burning', 2), uses: 2, recharge: 'long_rest', description: 'Infernal flame erupts in radius 1: 4d8 fire (Agility save for half) and Burning (2/Long Rest).' }),
+  void_slash: A({ id: 'void_slash', name: 'Void Slash', icon: '🌀', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'presence', dice: '4d8', damageType: 'necrotic', applies: makeCondition('hexed', 3), uses: 2, recharge: 'short_rest', description: 'Your pact blade cuts through the world: 4d8 necrotic and Hexed for 3 turns (2/Short Rest).' }),
+  tranquil_palm: A({ id: 'tranquil_palm', name: 'Tranquil Palm', icon: '🖐️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '3d8', damageType: 'bludgeoning', applies: makeCondition('prone', 1), uses: 2, recharge: 'short_rest', description: 'A palm strike that sweeps the legs: 3d8 bludgeoning and Prone (2/Short Rest - Ki).' }),
+  shadow_strike: A({ id: 'shadow_strike', name: 'Shadow Strike', icon: '🌚', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '3d8', damageType: 'necrotic', applies: makeCondition('blinded', 1), uses: 2, recharge: 'short_rest', description: 'Strike from the dark: 3d8 necrotic and Blinded for a turn (2/Short Rest - Ki).' }),
   // ── Level 6-10 class powers ──
   sundering_blow: A({ id: 'sundering_blow', name: 'Sundering Blow', icon: '🪓', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '3d8', damageType: 'slashing', applies: makeCondition('bleeding', 2), uses: 2, recharge: 'short_rest', description: 'A rending overhead blow: 3d8 slashing and Bleeding for 2 turns (2/Short Rest).' }),
   rallying_cry: A({ id: 'rallying_cry', name: 'Rallying Cry', icon: '📯', cost: 'bonus', kind: 'heal', target: 'self', range: 0, radius: 3, attribute: 'presence', dice: '2d6+2', uses: 1, recharge: 'short_rest', description: 'A bellow that steadies the line: allies within 3 cells recover 2d6+2 HP (Bonus Action, 1/Short Rest).' }),
@@ -1349,6 +1366,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'iron_bulwark', title: 'Iron Bulwark', description: 'Enter an impregnable stance: +3 Defense and warded protection for 3 turns.' },
       4: { abilityId: 'whirlwind', title: 'Whirlwind', description: 'Devastating 360-degree cleave striking all adjacent foes.' },
       5: { abilityId: 'earthshaker', title: 'Earthshaker', description: 'Leap and slam the ground, dealing 3d8 bludgeoning and knocking enemies prone in radius 2.' },
+      7: { abilityId: 'unstoppable_charge', title: 'Unstoppable Charge', description: 'Crash through a foe: 3d10 bludgeoning and knocked Prone' },
     },
   },
   berserker: {
@@ -1364,6 +1382,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'reckless_cleave', title: 'Reckless Cleave', description: 'Heavy two-handed strike with Advantage dealing 2d10 + Might slashing damage.' },
       4: { abilityId: 'execute', title: 'Execute', description: 'Lethal execution blow dealing 3d10 damage (doubles on foes at or below 35% HP).' },
       5: { abilityId: 'deathless_fury', title: 'Deathless Fury', description: 'Channel fury as a Bonus Action to instantly recover 2d10+4 + Resilience HP.' },
+      7: { abilityId: 'berserk_fury', title: 'Berserk Fury', description: 'Lose yourself to the red mist: Hasted for 2 turns' },
     },
   },
 
@@ -1381,6 +1400,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'shadow_step', title: 'Shadow Step', description: 'Phase through shadows to teleport across the battlefield and turn hidden.' },
       4: { abilityId: 'death_mark', title: 'Death Mark', description: 'Mark a target: they take +50% damage from all attacks for 2 turns.' },
       5: { abilityId: 'fan_of_knives', title: 'Fan of Knives', description: 'Hurl a cone of razor-sharp poisoned daggers for 3d6 damage.' },
+      7: { abilityId: 'death_strike', title: 'Death Strike', description: 'A strike meant to end it: 5d8 piercing and Bleeding for 3 turns' },
     },
   },
   shadow_dancer: {
@@ -1396,6 +1416,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'mirage_strike', title: 'Mirage Strike', description: 'Strike for 2d6 damage and instantly leap back 3 cells.' },
       4: { abilityId: 'shadow_clone', title: 'Shadow Clone', description: 'Summon an illusory double that distracts foes (+3 DEF for 2 turns).' },
       5: { abilityId: 'blade_waltz', title: 'Blade Waltz', description: 'Teleport between up to 3 hostiles, striking each for 2d8 damage.' },
+      7: { abilityId: 'shadow_dance', title: 'Shadow Dance', description: 'Weave between your own shadows: +3 Defense for 3 turns' },
     },
   },
 
@@ -1413,6 +1434,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'chain_lightning', title: 'Chain Lightning', description: 'Forked lightning bolt arcing through multiple hostiles.' },
       4: { abilityId: 'fireball', title: 'Fireball', description: 'A cataclysmic explosion in radius 2 dealing 4d6 fire damage.' },
       5: { abilityId: 'meteor_strike', title: 'Meteor Strike', description: 'Call down a celestial meteor dealing 5d8 devastation.' },
+      7: { abilityId: 'empowered_bolt', title: 'Empowered Bolt', description: 'A sculpted lance of raw force: 4d10' },
     },
   },
   chronoturge: {
@@ -1428,6 +1450,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'time_dilation', title: 'Time Dilation', description: 'Slow an enemy: halves movement and removes bonus actions.' },
       4: { abilityId: 'stasis_lock', title: 'Stasis Lock', description: 'Trap a foe in temporal stasis for 1 turn (Stunned).' },
       5: { abilityId: 'chronos_collapse', title: 'Chronos Collapse', description: 'Collapse a pocket dimension, dealing 4d8 force damage and pulling foes together.' },
+      7: { abilityId: 'temporal_freeze', title: 'Temporal Freeze', description: 'Stall time in radius 2: foes make a Resilience save or are Slowed for 3 turns' },
     },
   },
 
@@ -1445,6 +1468,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'radiant_retribution', title: 'Radiant Retribution', description: 'Castigate a foe up to 30 ft away with heavenly light for 1d10+2 radiant damage (Bonus Action).' },
       4: { abilityId: 'holy_brand', title: 'Holy Brand', description: 'Brand a foe: party members heal 4 HP when striking them.' },
       5: { abilityId: 'sunburst_slam', title: 'Sunburst Slam', description: 'Leap and smash the earth, dealing 3d10 radiant in radius 2, Blinding and knocking foes Prone.' },
+      7: { abilityId: 'judgement', title: 'Judgement', description: 'A verdict delivered by hammer: 4d8 radiant and Holy Brand for 3 turns' },
     },
   },
   lifebringer: {
@@ -1460,6 +1484,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'sanctuary_field', title: 'Sanctuary Field', description: 'Erect a sacred aura: +3 Defense and 3 HP/turn regeneration for 3 turns.' },
       4: { abilityId: 'mass_restoration', title: 'Mass Restoration', description: 'Heals all conscious party members for 3d6 HP and cleanses negative conditions.' },
       5: { abilityId: 'divine_intervention', title: 'Divine Intervention', description: 'Call upon celestial favor: grants all party members 20 Temp HP and Blessed.' },
+      7: { abilityId: 'beacon_of_hope', title: 'Beacon of Hope', description: 'Dawn breaks over the party: allies within 4 cells recover 2d8+4 HP and are Blessed for 2 turns' },
     },
   },
 
@@ -1477,6 +1502,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'shadow_walk', title: 'Shadow Walk', description: 'Vanish into stealth as a bonus action, gaining Hidden for 2 turns.' },
       4: { abilityId: 'stalkers_flurry', title: "Stalker's Flurry", description: 'Loose three lethal arrows in swift succession for 3d8 damage.' },
       5: { abilityId: 'volley_of_arrows', title: 'Volley of Shadows', description: 'Rain down a barrage of gloom-barbed arrows in radius 2.' },
+      7: { abilityId: 'umbral_volley', title: 'Umbral Volley', description: 'Arrows of gloom burst over the target: 3d8 necrotic to foes within 1 cell' },
     },
   },
   beast_warden: {
@@ -1492,6 +1518,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'pinning_shot', title: 'Pinning Volley', description: 'Shoot a barbed shaft rooting the target in place.' },
       4: { abilityId: 'volley_of_arrows', title: 'Volley of Arrows', description: 'Rain a storm of arrows down upon an area in radius 2.' },
       5: { abilityId: 'call_of_the_wild', title: 'Call of the Wild', description: 'Primal roar: all party members gain +3 Speed and Blessed.' },
+      7: { abilityId: 'feral_pounce', title: 'Feral Pounce', description: 'Your beast-bond surges: leap on a foe within 4 cells for 3d10 slashing and knock it Prone' },
     },
   },
 
@@ -1509,6 +1536,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'heroic_ballad', title: 'Heroic Ballad', description: 'Sing an ancient saga of victory, steeling resolve and boosting damage.' },
       4: { abilityId: 'battle_roar', title: 'Battle Roar', description: 'Thundering war cry knocking surrounding hostiles prone.' },
       5: { abilityId: 'words_of_creation', title: 'Anthem of Glory', description: 'Primordial song that heals the entire party and grants Blessed.' },
+      7: { abilityId: 'flourish_of_steel', title: 'Flourish of Steel', description: "A dazzling duelist's combination: 4d8 slashing" },
     },
   },
   college_of_lore: {
@@ -1524,6 +1552,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'hypnotic_pattern', title: 'Hypnotic Pattern', description: 'Kaleidoscopic light display that Stuns enemies in radius 2.' },
       4: { abilityId: 'frost_nova', title: 'Arcane Stolen Magic', description: 'Channel borrowed cold magic to freeze advancing enemies.' },
       5: { abilityId: 'words_of_creation', title: 'Words of Creation', description: 'Chant syllables of creation, healing party members and cleansing conditions.' },
+      7: { abilityId: 'psychic_lance', title: 'Psychic Lance', description: 'Speak a word that splits the mind: 4d8 psychic and Stunned' },
     },
   },
 
@@ -1541,6 +1570,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'fireball', title: 'Hellfire Burst', description: 'Detonate a roaring sphere of infernal flame in radius 2.' },
       4: { abilityId: 'hurl_through_hell', title: 'Hurl Through Hell', description: 'Banish a foe through the horrifying depths of the Lower Planes.' },
       5: { abilityId: 'soul_rend', title: 'Fiendish Soul Rend', description: 'Rend the foe soul, healing yourself for half the necrotic damage dealt.' },
+      7: { abilityId: 'hellfire_burst', title: 'Hellfire Burst', description: 'Infernal flame erupts in radius 1: 4d8 fire' },
     },
   },
   void_blade: {
@@ -1556,6 +1586,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'arcane_ward', title: 'Armor of Shadows', description: 'Ward yourself in defensive umbral shields (+2 DEF for 3 turns).' },
       4: { abilityId: 'soul_rend', title: 'Soul Rend', description: 'Siphon health from your victim while dealing heavy necrotic damage.' },
       5: { abilityId: 'hurl_through_hell', title: 'Void Cataclysm', description: 'Plunge your target into the crushing gravity of the infinite rift.' },
+      7: { abilityId: 'void_slash', title: 'Void Slash', description: 'Your pact blade cuts through the world: 4d8 necrotic and Hexed for 3 turns' },
     },
   },
 
@@ -1573,6 +1604,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'open_hand_slam', title: 'Open Hand Slam', description: 'Devastating palm strike dealing 2d8 damage and knocking foes prone.' },
       4: { abilityId: 'stunning_strike', title: 'Pressure Point Mastery', description: 'Target nerve clusters to incapacitate and stun your foe.' },
       5: { abilityId: 'quivering_palm', title: 'Quivering Palm', description: 'Set lethal vibrations through the foe body for 4d10 force damage.' },
+      7: { abilityId: 'tranquil_palm', title: 'Tranquil Palm', description: 'A palm strike that sweeps the legs: 3d8 bludgeoning and Prone' },
     },
   },
   shadow_monk: {
@@ -1588,6 +1620,7 @@ export const SUBCLASSES: Record<string, Subclass> = {
       3: { abilityId: 'envenomed_strike', title: 'Venom Palm', description: 'Inflict crippling poison with your unarmed strikes.' },
       4: { abilityId: 'smoke_veil', title: 'Smoke Veil', description: 'Drop a blinding smoke bomb and vanish instantly from sight.' },
       5: { abilityId: 'quivering_palm', title: 'Shadow Quiver', description: 'Impart vibrations of absolute darkness that disintegrate the target.' },
+      7: { abilityId: 'shadow_strike', title: 'Shadow Strike', description: 'Strike from the dark: 3d8 necrotic and Blinded for a turn' },
     },
   },
 }
@@ -3767,9 +3800,9 @@ export function ensureCommonTactics(e: Entity): void {
     // Backfill class powers up to the hero's level (older saves, and heroes whose subclass power used to
     // replace the class power of the same level).
     const unlocks = e.archetype ? CLASS_LEVEL_UNLOCKS[e.archetype as ArchetypeId] : undefined
-    if (unlocks) {
-      for (let l = 2; l <= (e.level || 1); l++) {
-        const id = unlocks[l]?.abilityId
+    const scUnlocks = e.subclass ? SUBCLASSES[e.subclass]?.unlocksByLevel : undefined
+    if (unlocks || scUnlocks) {
+      for (let l = 2; l <= (e.level || 1); l++) for (const id of [unlocks?.[l]?.abilityId, l >= 7 ? scUnlocks?.[l]?.abilityId : undefined]) {
         if (id && ABILITIES[id] && !e.abilities.includes(id)) {
           e.abilities.push(id)
           if (e.abilityUses && ABILITIES[id].uses && e.abilityUses[id] === undefined) e.abilityUses[id] = ABILITIES[id].uses!
