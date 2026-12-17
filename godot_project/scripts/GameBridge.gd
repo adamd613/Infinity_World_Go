@@ -516,6 +516,8 @@ func request_tts(text: String, speaker: Dictionary = {}) -> void:
 
 ## Older autosaves kept behind slot 0, newest first (slots 100, 101, 102).
 const AUTOSAVE_HISTORY := [100, 101, 102]
+## F5 saves here and F8 loads it back, as in BG3.
+const QUICKSAVE_SLOT := 99
 ## The latest autosave of each other campaign, newest first, listed as slots 200, 201, ...
 const OTHER_CAMPAIGN_BASE := 200
 const OTHER_CAMPAIGNS_KEPT := 6
@@ -683,7 +685,7 @@ func list_save_slots() -> Array:
 	var other_slots: Array = []
 	for i in _other_campaign_saves().size():
 		other_slots.append(OTHER_CAMPAIGN_BASE + i)
-	for i in [0] + AUTOSAVE_HISTORY + other_slots + [1, 2, 3, 4, 5]:
+	for i in [0, QUICKSAVE_SLOT] + AUTOSAVE_HISTORY + other_slots + [1, 2, 3, 4, 5]:
 		var p := _slot_path(i)
 		if FileAccess.file_exists(p):
 			var f := FileAccess.open(p, FileAccess.READ)
@@ -700,7 +702,7 @@ func list_save_slots() -> Array:
 					"campaign": str(parsed["state"].get("campaignTitle", "")),
 				})
 				continue
-		if not (i in AUTOSAVE_HISTORY):
+		if not (i in AUTOSAVE_HISTORY) and i != QUICKSAVE_SLOT:
 			out.append({"slot": i, "empty": true})
 	return out
 

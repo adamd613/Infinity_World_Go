@@ -808,6 +808,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			return
 		match kc:
+			KEY_F5:
+				# Quicksave (BG3): any time except while the DM is still answering.
+				if GameBridge.is_busy:
+					_show_xp_banner("Wait for the Dungeon Master to finish before saving")
+				elif GameBridge.save_to_slot(GameBridge.QUICKSAVE_SLOT):
+					_show_xp_banner("Quicksaved")
+				else:
+					_show_xp_banner("Quicksave failed")
+			KEY_F8:
+				if GameBridge.load_from_slot(GameBridge.QUICKSAVE_SLOT):
+					_show_xp_banner("Quickloaded")
+				else:
+					_show_xp_banner("No quicksave yet: press F5 to make one")
 			KEY_C:
 				modals_overlay.open_mode("sheet")
 			KEY_I:
