@@ -3338,6 +3338,13 @@ func _aoe_hits_line() -> String:
 		return ""
 	var foes := 0
 	var friends := 0
+	# Friendly fire: area spells and arrow volleys hit allies too, unless the caster is an Evoker (Sculpt Spells).
+	var spec: Dictionary = GameBridge.abilities.get(GameBridge.pending_ability_id, {})
+	var me: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+	var ff := (str(spec.get("attribute", "")) in ["intellect", "awareness", "presence"] or GameBridge.pending_ability_id == "volley_of_arrows") \
+		and str(spec.get("kind", "")) in ["attack", "save"] and str(spec.get("target", "")) != "self" \
+		and GameBridge.pending_ability_id != "battle_roar" \
+		and str(me.get("subclass", "")).to_lower() != "evoker" and not (me.get("passives", []) as Array).has("Sculpt Spells")
 	for e_v: Variant in GameBridge.game_state.get("entities", {}).values():
 		var e: Dictionary = e_v
 		if int(e.get("hp", 0)) <= 0:
@@ -3349,8 +3356,8 @@ func _aoe_hits_line() -> String:
 		elif str(e.get("faction", "")) == "party":
 			friends += 1
 	var parts: Array[String] = ["[color=#fdba74]Area: hits %d %s[/color]" % [foes, "enemy" if foes == 1 else "enemies"]]
-	if friends > 0:
-		parts.append("[color=#f87171]⚠ %d %s[/color]" % [friends, "ally" if friends == 1 else "allies"])
+	if friends > 0 and ff:
+		parts.append("[color=#f87171]⚠ hits %d %s[/color]" % [friends, "ally" if friends == 1 else "allies"])
 	return " · ".join(parts)
 
 

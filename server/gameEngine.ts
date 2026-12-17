@@ -49,6 +49,8 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  areaHitsAllies,
+  hasSculptSpells,
   RAMPAGE,
   FOE_SHIELD,
   LEADERSHIP,
@@ -620,10 +622,14 @@ function gatherAoETargets(state: GameState, actor: Entity, ab: Ability, centerTa
     return centerTarget.id === '__ground_tile__' ? [] : [centerTarget]
   }
   const isFriendly = ab.kind === 'heal' || ab.kind === 'buff'
+  // Friendly fire (BG3): a hero's area spell hits everyone in the blast, the caster and the party included.
+  // An Evoker's Sculpt Spells shapes a pocket of safety around allies.
+  const hitsFriends = !isFriendly && actor.faction === 'party' && areaHitsAllies(ab) && !hasSculptSpells(actor)
   return Object.values(state.entities).filter((ent) => {
     if (ent.hp <= 0 && ab.kind !== 'heal') return false
     if (chebyshev(centerTarget, ent) > (ab.radius || 0)) return false
     if (isFriendly) return ent.faction === 'party' || ent.disposition === 'friendly'
+    if (hitsFriends && (ent.faction === 'party' || ent.disposition === 'friendly')) return true
     if (ent.id === actor.id || ent.faction === 'party') return false
     return ent.faction === 'enemy' || ent.disposition === 'hostile' || (ent.id === centerTarget.id && centerTarget.id !== '__ground_tile__')
   })
@@ -989,6 +995,11 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       if (isSelfBuff && (!cand.applies || !hasCondition(enemy, cand.applies.id))) score += 16
       if (cand.kind === 'heal' && enemy.hp < enemy.maxHp * 0.65) score += 22
       if (cand.radius && clusterCount >= 2) score += clusterCount * 14
+      // Friendly fire: blasting packmates is costly, so area spells are aimed away from them.
+      if (cand.radius && areaHitsAllies(cand) && !hasSculptSpells(enemy)) {
+        const packmates = Object.values(state.entities).filter((o) => o.hp > 0 && o.faction === 'enemy' && chebyshev(primaryTarget, o) <= (cand.radius || 0)).length
+        score -= packmates * 20
+      }
       if (cand.uses) score += 8
       if (cand.applies) score += 6
       if ((cand.range || 1) > 1 && dToTarget > 2) score += 10
@@ -1138,7 +1149,10 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
         ? livingNow.filter((p) => chebyshev(enemy, p) <= (ab.radius || 0))
         : [enemy])
       : ab.radius && ab.radius > 0
-        ? (ab.kind === 'buff' || ab.kind === 'heal' ? livingNow : notDead(party(state))).filter((p) => chebyshev(targetPos, p) <= (ab.radius || 0))
+        ? (ab.kind === 'buff' || ab.kind === 'heal'
+          ? livingNow
+          : [...notDead(party(state)), ...(areaHitsAllies(ab) && !hasSculptSpells(enemy) ? Object.values(state.entities).filter((o) => o.hp > 0 && o.faction === 'enemy') : [])]
+        ).filter((p) => chebyshev(targetPos, p) <= (ab.radius || 0))
         : [attackTarget]
 
     // Spend a Recharge 5-6 ability, if the foe has a fallback attack to use meanwhile.

@@ -179,3 +179,34 @@ test('Monster signatures: owlbear hug and cube engulf grapple; luring song pulls
   const mv: any = out.effects.find((e: any) => e.type === 'move')
   assert.ok(mv && mv.x === 3 && mv.z === 0)
 })
+
+test('Friendly fire: a Fireball catches allies in the blast unless the caster is an Evoker', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.3
+  try {
+    for (const evoker of [false, true]) {
+      const s: any = createStarterGameState()
+      const [caster, ally] = s.partyIds.map((id: string) => s.entities[id])
+      caster.abilities = [...(caster.abilities || []), 'fireball']
+      caster.abilityUses = { ...(caster.abilityUses || {}), fireball: 3 }
+      caster.subclass = evoker ? 'evoker' : undefined
+      caster.passives = (caster.passives || []).filter((p: string) => p !== 'Sculpt Spells')
+      const foe = createEnemy('skeleton_warrior' as any, 'f', undefined, caster.x + 5, caster.z, 1)
+      foe.disposition = 'hostile'
+      foe.hp = foe.maxHp = 200
+      s.entities.f = foe
+      ally.x = foe.x; ally.z = foe.z + 1
+      ally.hp = ally.maxHp = 100
+      const r = executeGameAction({ action: 'ability', state: s, actorId: caster.id, abilityId: 'fireball', targetId: 'f' } as any)
+      const allyAfter = r.state.entities[ally.id]
+      assert.ok(r.state.entities.f.hp < 200, 'foe is hit')
+      if (evoker) assert.equal(allyAfter.hp, 100, 'Sculpt Spells spares the ally')
+      else assert.ok(allyAfter.hp < 100, 'the ally is caught in the blast')
+    }
+  } finally {
+    Math.random = realRandom
+  }
+})

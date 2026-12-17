@@ -3706,6 +3706,22 @@ export function creatureInTheWay(from: Entity, to: Entity, others?: Entity[]): E
   return undefined
 }
 
+/**
+ * Friendly fire: area spells (cast with Intellect, Awareness or Presence) and arrow volleys hit everyone
+ * in the blast. A weapon sweep such as Whirlwind is aimed, so it spares allies.
+ */
+export function areaHitsAllies(ab: Ability): boolean {
+  if (!ab.radius || ab.radius <= 0 || ab.target === 'self') return false
+  if (ab.kind !== 'attack' && ab.kind !== 'save') return false
+  if (ab.id === 'battle_roar') return false // a war cry rattles foes, not friends
+  return ab.attribute === 'intellect' || ab.attribute === 'awareness' || ab.attribute === 'presence' || ab.id === 'volley_of_arrows'
+}
+
+/** Evokers (Sculpt Spells) keep allies safe from their own area spells. */
+export function hasSculptSpells(e: Entity): boolean {
+  return e.subclass?.toLowerCase() === 'evoker' || Boolean(e.passives?.includes('Sculpt Spells'))
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 
@@ -5376,8 +5392,10 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
 
   const bestAbility =
     [...abilities].sort((a, b) => {
-      const sa = expectedValue(enemy, a, primary) + (a.range >= 4 && role === 'ranged' ? 4 : 0) + (a.radius ? 3 : 0)
-      const sb = expectedValue(enemy, b, primary) + (b.range >= 4 && role === 'ranged' ? 4 : 0) + (b.radius ? 3 : 0)
+      // Area spells that would also catch packmates around the target are a last resort (friendly fire).
+      const blastsFriends = (x: Ability) => (x.radius && areaHitsAllies(x) && !hasSculptSpells(enemy) && Object.values(state.entities).some((o) => o.id !== enemy.id && o.hp > 0 && o.faction === 'enemy' && chebyshev(primary, o) <= (x.radius || 0)) ? 12 : 0)
+      const sa = expectedValue(enemy, a, primary) + (a.range >= 4 && role === 'ranged' ? 4 : 0) + (a.radius ? 3 : 0) - blastsFriends(a)
+      const sb = expectedValue(enemy, b, primary) + (b.range >= 4 && role === 'ranged' ? 4 : 0) + (b.radius ? 3 : 0) - blastsFriends(b)
       return sb - sa
     })[0] || abilities[0]
 
