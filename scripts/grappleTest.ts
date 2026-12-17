@@ -210,3 +210,15 @@ test('Friendly fire: a Fireball catches allies in the blast unless the caster is
     Math.random = realRandom
   }
 })
+
+test('Basilisk gaze: a failed save starts turning a hero to stone; failing again petrifies', async () => {
+  const { ABILITIES, resolveSaveAbility } = await import('../shared/rules.js')
+  const b: any = { id: 'b', name: 'Basilisk', faction: 'enemy', level: 3, hp: 40, maxHp: 40, x: 0, z: 0, conditions: [], attributes: { resilience: 15 } }
+  const h: any = { id: 'p', name: 'Hero', faction: 'party', level: 1, hp: 30, maxHp: 30, x: 3, z: 0, conditions: [], attributes: { resilience: 8 } }
+  const first = resolveSaveAbility(b, h, ABILITIES.petrifying_gaze, () => 0.01, { others: [b, h] })
+  const c1: any = first.effects.find((e: any) => e.type === 'condition')
+  assert.equal(c1.condition.name, 'Turning to Stone')
+  h.conditions = [c1.condition]
+  const second = resolveSaveAbility(b, h, ABILITIES.petrifying_gaze, () => 0.01, { others: [b, h] })
+  assert.ok(second.effects.some((e: any) => e.type === 'condition' && e.condition.name === 'Petrified'))
+})

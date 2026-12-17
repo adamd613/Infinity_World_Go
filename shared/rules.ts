@@ -405,7 +405,7 @@ export const ABILITIES: Record<string, Ability> = {
   silver_greatsword: A({ id: 'silver_greatsword', name: 'Githyanki Silver Greatsword', icon: '🗡️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+3', damageType: 'force', description: 'A massive astral greatsword forged to sever minds and armor alike.' }),
   crushing_hammer: A({ id: 'crushing_hammer', name: 'Warlord Warhammer', icon: '🔨', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+2', damageType: 'bludgeoning', applies: makeCondition('prone', 1), description: 'Bring a brutal spiked iron warhammer smashing into the enemy line.' }),
   frenzied_bite: A({ id: 'frenzied_bite', name: 'Hyena Frenzy', icon: '🩸', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8+2', damageType: 'piercing', description: 'A savage cackling bite that rips through sinew and leather.' }),
-  petrifying_gaze: A({ id: 'petrifying_gaze', name: 'Petrifying Gaze', icon: '👁️', cost: 'action', kind: 'attack', target: 'enemy', range: 6, attribute: 'resilience', dice: '2d6+2', damageType: 'force', applies: makeCondition('frozen', 1), description: 'Lock stony amber eyes onto the prey, turning their flesh and limbs to solid stone.' }),
+  petrifying_gaze: A({ id: 'petrifying_gaze', name: 'Petrifying Gaze', icon: '👁️', cost: 'action', kind: 'save', target: 'enemy', range: 6, attribute: 'resilience', saveAttribute: 'resilience', dice: '2d4', damageType: 'force', applies: { id: 'rooted', name: 'Turning to Stone', turns: 2 }, description: 'Lock stony amber eyes onto the prey (Resilience save). A hero who fails starts turning to stone and cannot move; failing again while stiffening petrifies them for a turn.' }),
   acidic_engulf: A({ id: 'acidic_engulf', name: 'Acidic Engulf', icon: '🟩', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'resilience', dice: '2d8+2', damageType: 'acid', applies: { id: 'grappled', name: 'Engulfed', turns: -1 }, description: 'Lunge forward to engulf the victim in a quivering cube of acid (grappled: it must break free to move).' }),
   luring_song: A({ id: 'luring_song', name: 'Luring Song', icon: '🎵', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'awareness', dice: '1d6', damageType: 'psychic', description: 'A haunting, captivating melody (Awareness save). A hero who fails is drawn up to 3 cells toward the harpy, half-dreaming.' }),
   vampiric_bite: A({ id: 'vampiric_bite', name: 'Vampiric Drain', icon: '🧛', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '2d6+2', damageType: 'necrotic', description: 'Sink razor fangs into an exposed throat, draining lifeblood to restore vitality.' }),
@@ -3517,6 +3517,10 @@ export function resolveSaveAbility(
     if (!kb.chasmFall) {
       out.lines.push(`💥 **${target.name}** is shoved backward${kb.moved ? ` to (${kb.dest.x}, ${kb.dest.z})` : ''} and knocked prone!`)
     }
+  }
+  if (!saved && ability.id === 'petrifying_gaze' && target.conditions?.some((c) => c.id === 'rooted' && c.name === 'Turning to Stone')) {
+    out.effects.push({ type: 'condition', targetId: target.id, condition: { ...makeCondition('stunned', 1), name: 'Petrified' } })
+    out.lines.push(`🗿 **${target.name}** hardens into stone!`)
   }
   if (!saved && ability.id === 'luring_song') {
     const dest = computeSlideDestination(target, caster, 3, true, ctx)
