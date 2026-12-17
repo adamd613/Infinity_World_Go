@@ -2303,7 +2303,9 @@ export function weaponAttackEnchant(e: Entity, attr: Attribute, damageType?: str
 }
 
 export function attackBonus(e: Entity, attr: Attribute): number {
-  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0) + (e.difficultyMod?.hit ?? 0) - 2 * (e.exhaustion || 0)
+  // War Caster: +2 to spell attacks (Intellect, Awareness or Presence).
+  const warCaster = e.feats?.includes('war_caster') && (attr === 'intellect' || attr === 'awareness' || attr === 'presence') ? 2 : 0
+  return attrMod(e.attributes[attr] ?? 10) + proficiency(e.level || 1) + (hasCondition(e, 'blessed') ? 2 : 0) + (e.difficultyMod?.hit ?? 0) - 2 * (e.exhaustion || 0) + warCaster
 }
 
 export function effectiveDefense(e: Entity, allies?: Entity[]): number {

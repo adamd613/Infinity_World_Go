@@ -1193,9 +1193,12 @@ function concentrationCheck(state: GameState, t: Entity, damage: number): string
   if (damage <= 0 || !t.conditions?.some((c) => c.id === 'concentrating')) return []
   if (t.hp <= 0) return breakConcentration(state, t, 'falls')
   const dc = Math.max(10, Math.floor(damage / 2))
-  const roll = Math.floor(Math.random() * 20) + 1
+  // War Caster: concentration saves with advantage.
+  const d20 = () => Math.floor(Math.random() * 20) + 1
+  const warCaster = Boolean(t.feats?.includes('war_caster'))
+  const roll = warCaster ? Math.max(d20(), d20()) : d20()
   const total = roll + attrMod(t.attributes?.resilience ?? 10)
-  if (total >= dc) return [`🔮 ${t.name} holds concentration (${total} vs DC ${dc}).`]
+  if (total >= dc) return [`🔮 ${t.name} holds concentration (${total} vs DC ${dc}${warCaster ? ', War Caster' : ''}).`]
   return breakConcentration(state, t, `is struck (${total} vs DC ${dc})`)
 }
 
@@ -1233,6 +1236,12 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         else if (adj.tag === 'vulnerable') lines.push(`💥 ${t.name} is vulnerable to ${fx.damageType}: ${remainingDmg} ➔ ${adj.amount}.`)
         else if (adj.tag === 'resisted') lines.push(`🛡️ ${t.name} resists ${fx.damageType}: ${remainingDmg} ➔ ${adj.amount}.`)
         remainingDmg = adj.amount
+      }
+      // Heavy Armor Master: blows from weapons and claws are blunted by 2.
+      if (remainingDmg > 0 && t.feats?.includes('heavy_armor_master') && ['bludgeoning', 'piercing', 'slashing'].includes(fx.damageType || '')) {
+        const soaked = Math.min(2, remainingDmg)
+        remainingDmg -= soaked
+        lines.push(`🛡️ ${t.name}'s heavy armor soaks ${soaked} damage.`)
       }
       if ((t.tempHp || 0) > 0 && remainingDmg > 0) {
         const absorbed = Math.min(t.tempHp || 0, remainingDmg)

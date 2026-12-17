@@ -149,3 +149,21 @@ test("Hexblade's Curse: a Void Blade warlock's weapon attacks crit on 19", () =>
   assert.equal(resolveAttack(w, foe, { label: 'Blade', attribute: 'might', dice: '1d8', melee: true, rng: nineteen } as any).rolls[0].critical, true)
   assert.equal(resolveAttack(w, foe, { label: 'Blast', attribute: 'presence', dice: '1d10', melee: false, rng: nineteen } as any).rolls[0].critical, false)
 })
+
+test('Feats: War Caster adds +2 to spell attacks; Heavy Armor Master soaks 2 physical damage', async () => {
+  const { attackBonus } = await import('../shared/rules.js')
+  const { applyEffect } = await import('../shared/state.js')
+  const m: any = { id: 'm', name: 'Mage', faction: 'party', level: 1, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { intellect: 16, might: 10 } }
+  const base = attackBonus(m, 'intellect')
+  m.feats = ['war_caster']
+  assert.equal(attackBonus(m, 'intellect'), base + 2)
+  assert.equal(attackBonus(m, 'might'), attackBonus({ ...m, feats: [] }, 'might'))
+  const s: any = createStarterGameState()
+  const h = s.entities[s.partyIds[0]]
+  h.feats = ['heavy_armor_master']
+  const hp = h.hp
+  applyEffect(s, { type: 'damage', targetId: h.id, amount: 5, damageType: 'slashing' } as any)
+  assert.equal(h.hp, hp - 3)
+  applyEffect(s, { type: 'damage', targetId: h.id, amount: 5, damageType: 'fire' } as any)
+  assert.equal(h.hp, hp - 8)
+})
