@@ -7,6 +7,8 @@ extends Control
 
 signal choice_made(message: String)
 signal leave_requested
+## The ✕ in a conversation: the HUD asks whether to walk away.
+signal close_requested
 signal dismissed
 
 const READ_CHARS_PER_SEC := 70.0
@@ -86,11 +88,15 @@ func _ready() -> void:
 	speaker_lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
 	_outline(speaker_lbl, 5)
 	head.add_child(speaker_lbl)
-	# Kept for Esc/click-away parity; a floating button has no place on bare subtitles.
+	# A small ✕ to walk away from a conversation (it asks first); shown only in conversations.
 	close_btn = Button.new()
 	close_btn.text = "✕"
 	close_btn.flat = true
 	close_btn.visible = false
+	close_btn.tooltip_text = "Leave the conversation (Esc)"
+	close_btn.add_theme_font_size_override("font_size", 18)
+	close_btn.add_theme_color_override("font_color", UIStyle.GOLD_PRIMARY)
+	close_btn.add_theme_color_override("font_hover_color", UIStyle.GOLD_LIGHT)
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.pressed.connect(_on_close_pressed)
 	head.add_child(close_btn)
@@ -232,7 +238,35 @@ func stream_text(text: String, tag: Dictionary, in_combat: bool) -> void:
 	_layout.call_deferred()
 
 
+## Whether the DM's words will be read aloud: then subtitles wait for the voice and keep pace with it.
+func _voice_sync() -> bool:
+	return AudioManager.voice_enabled and bool(Prefs.get_v("auto_read_dm")) and not GameBridge.instant_text
+
+
+var _voice_wait_serial: int = -1
+var _voice_len: float = 0.0
+var _voice_chars: int = 0
+
+
+func _ready_voice_hook() -> void:
+	if not AudioManager.narrator_started.is_connected(_on_narrator_started):
+		AudioManager.narrator_started.connect(_on_narrator_started)
+
+
+func _on_narrator_started(seconds: float, spoken_chars: int) -> void:
+	_voice_len = seconds
+	_voice_chars = spoken_chars
+	if _voice_wait_serial == _serial:
+		_voice_wait_serial = -1
+		_start_reveal(_serial, seconds, spoken_chars)
+
+
 func _process(delta: float) -> void:
+	if _streaming and _voice_sync():
+		# Hold the words back while the reply streams in: they'll appear with the voice.
+		body_lbl.visible_characters = 0
+		hint_lbl.text = "…"
+		return
 	if _streaming:
 		var total := body_lbl.get_total_character_count()
 		_stream_shown = minf(float(total), _stream_shown + delta * READ_CHARS_PER_SEC * 1.3)
@@ -253,7 +287,8 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	panel.modulate.a = 1.0
 	panel.visible = true
 	speaker_lbl.text = speaker.to_upper()
-	head.visible = not speaker.is_empty()
+	close_btn.visible = is_conversation()
+	head.visible = not speaker.is_empty() or is_conversation()
 	var bb := _md_to_bbcode(body)
 	body_lbl.text = "[center]%s[/center]" % bb
 	_feed.clear()
@@ -271,6 +306,21 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	body_lbl.visible_characters = -1
 	if _reveal_tw:
 		_reveal_tw.kill()
+	_ready_voice_hook()
+	var serial := _serial
+	if _voice_sync() and mode != "ambient":
+		# Wait for the narrator's voice, then reveal the words at its pace. If no voice comes
+		# (an error, or speech switched off), show the text after a short wait anyway.
+		body_lbl.visible_ratio = 0.0
+		hint_lbl.text = "…"
+		_voice_wait_serial = serial
+		get_tree().create_timer(8.0).timeout.connect(func() -> void:
+			if _voice_wait_serial == serial and serial == _serial:
+				_voice_wait_serial = -1
+				_start_reveal(serial, 0.0, 0)
+		)
+		_layout.call_deferred()
+		return
 	var chars := body_lbl.get_total_character_count()
 	# Carry on from where the streamed preview had got to, instead of retyping it.
 	var start_ratio := clampf(streamed_chars / maxf(1.0, float(chars)), 0.0, 1.0)
@@ -278,14 +328,39 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	var dur := clampf((chars - streamed_chars) / READ_CHARS_PER_SEC, 0.2 if start_ratio > 0.0 else 0.4, 5.0)
 	if GameBridge.instant_text:
 		dur = 0.05
-	var serial := _serial
 	_reveal_tw = create_tween()
 	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
 	_reveal_tw.tween_callback(func() -> void: _after_reveal(serial))
 	_layout.call_deferred()
 
 
+## Reveals the words in step with the voice: the part it reads over the clip's length, any
+## unread remainder (long replies are cut for speech) at reading speed after it.
+func _start_reveal(serial: int, voice_secs: float, spoken_chars: int) -> void:
+	if serial != _serial:
+		return
+	hint_lbl.text = ""
+	if _reveal_tw:
+		_reveal_tw.kill()
+	var chars := body_lbl.get_total_character_count()
+	var dur := clampf(chars / READ_CHARS_PER_SEC, 0.4, 5.0)
+	if voice_secs > 0.0:
+		var rate := maxf(4.0, float(maxi(1, mini(spoken_chars if spoken_chars > 0 else chars, chars))) / maxf(0.5, voice_secs * 0.95))
+		dur = clampf(float(chars) / rate, 0.4, 60.0)
+	body_lbl.visible_ratio = 0.0
+	_reveal_tw = create_tween()
+	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
+	_reveal_tw.tween_callback(func() -> void: _after_reveal(serial))
+
+
 func skip_reveal() -> void:
+	if _voice_wait_serial == _serial:
+		# Clicked through before the voice began: show the words now.
+		_voice_wait_serial = -1
+		hint_lbl.text = ""
+		body_lbl.visible_ratio = 1.0
+		_after_reveal(_serial, true)
+		return
 	if _reveal_tw and _reveal_tw.is_running():
 		_reveal_tw.kill()
 		body_lbl.visible_ratio = 1.0
@@ -437,7 +512,7 @@ func hide_now() -> void:
 
 func _on_close_pressed() -> void:
 	if is_conversation():
-		leave_requested.emit()
+		close_requested.emit()
 	else:
 		hide_now()
 		dismissed.emit()

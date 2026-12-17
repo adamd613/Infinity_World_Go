@@ -14,6 +14,10 @@ var current_track_key: String = ""
 
 var music_enabled: bool = true
 var voice_enabled: bool = true
+## The narrator's voice has started: how long it will speak and how many characters it reads.
+## Subtitles wait for this so the words appear in step with the voice.
+signal narrator_started(seconds: float, spoken_chars: int)
+var _spoken_chars: int = 0
 var music_volume: float = 0.70
 var sfx_volume: float = 0.85
 var voice_volume: float = 1.0
@@ -274,4 +278,11 @@ func play_narrator_wav(wav_bytes: PackedByteArray) -> bool:
 
 	narrator_player.stream = stream
 	narrator_player.play()
+	var bytes_per_sec := float(sample_rate * maxi(1, channels) * (2 if bits_per_sample >= 16 else 1))
+	narrator_started.emit(float(pcm_data.size()) / maxf(1.0, bytes_per_sec), _spoken_chars)
 	return true
+
+
+## GameBridge tells us how much text the next clip reads (long replies are cut for speech).
+func expect_speech(chars: int) -> void:
+	_spoken_chars = chars

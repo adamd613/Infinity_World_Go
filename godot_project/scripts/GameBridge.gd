@@ -491,9 +491,13 @@ func request_tts(text: String, speaker: Dictionary = {}) -> void:
 		return
 	if str(Prefs.get_v("tts_engine")) == "system":
 		_speak_system(clean)
+		# The system voice starts at once; estimate its length from its speaking rate.
+		var rate := clampf(float(Prefs.get_v("voice_rate")), 0.6, 1.6)
+		AudioManager.narrator_started.emit(float(clean.length()) / (15.0 * rate), clean.length())
 		return
 	if clean.length() > 420:
 		clean = clean.substr(0, 420)
+	AudioManager.expect_speech(clean.length())
 
 	voice_request += 1
 	var ticket := voice_request

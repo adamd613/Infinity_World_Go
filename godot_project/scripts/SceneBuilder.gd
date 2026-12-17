@@ -51,11 +51,56 @@ var kits_loaded: bool = false
 var terrain_heights: Array = []
 var static_signature := 0
 
+## Stair cells between two heights: cell -> {lo, hi, dir (toward the high side)}.
+var stair_cells: Dictionary = {}
+
+
 func ground_y(x: int, z: int) -> float:
 	var i := z * scene_width + x
 	if x < 0 or x >= scene_width or i < 0 or i >= terrain_heights.size():
 		return 0.0
+	# Halfway up a flight of stairs, so heroes climb them instead of hopping a ledge.
+	var st: Variant = stair_cells.get(Vector2i(x, z))
+	if st != null:
+		return (float(st.lo) + float(st.hi)) * 0.5 * 0.45
 	return float(terrain_heights[i]) * 0.45
+
+
+func _raw_height(x: int, z: int) -> int:
+	var i := z * scene_width + x
+	if x < 0 or z < 0 or x >= scene_width or i >= terrain_heights.size():
+		return -999
+	return int(terrain_heights[i])
+
+
+## Finds which stair cells join two heights, and which way they climb.
+func _find_stair_cells(scene: Dictionary) -> void:
+	stair_cells.clear()
+	var obstacles: Variant = scene.get("obstacles", [])
+	if typeof(obstacles) != TYPE_ARRAY:
+		return
+	for obs in obstacles:
+		if typeof(obs) != TYPE_DICTIONARY or str(obs.get("type", "")) != "stairs":
+			continue
+		for dx in range(maxi(1, int(obs.get("w", 1)))):
+			for dz in range(maxi(1, int(obs.get("d", 1)))):
+				var c := Vector2i(int(obs.get("x", 0)) + dx, int(obs.get("z", 0)) + dz)
+				var own := _raw_height(c.x, c.y)
+				if own == -999:
+					continue
+				var lo := own
+				var hi := own
+				var dir := Vector2i.ZERO
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nh := _raw_height(c.x + d.x, c.y + d.y)
+					if nh == -999 or nh < -2:
+						continue
+					if nh > hi:
+						hi = nh
+						dir = d
+					lo = mini(lo, nh)
+				if hi > lo and dir != Vector2i.ZERO:
+					stair_cells[c] = {"lo": lo, "hi": hi, "dir": dir}
 
 
 func get_world_y(wx: float, wz: float) -> float:
@@ -463,12 +508,16 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 
 	var heights: Variant = scene.get("heights", [])
 	terrain_heights = heights if heights is Array else []
+	_find_stair_cells(scene)
 	var idx_counter := 0
 	for z in range(d):
 		for x in range(w):
 			var elev := 0
 			if typeof(heights) == TYPE_ARRAY and idx_counter < heights.size():
 				elev = int(heights[idx_counter])
+			# Under a flight of stairs the floor sits at the bottom, so the steps show.
+			if stair_cells.has(Vector2i(x, z)):
+				elev = int(stair_cells[Vector2i(x, z)].lo)
 			var y_top := elev * 0.45 - 0.6
 			var xf := Transform3D(Basis(), Vector3((x + 0.5) * tile_size, y_top, (z + 0.5) * tile_size))
 			tile_mm.set_instance_transform(idx_counter, xf)
@@ -575,6 +624,8 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bo
 		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, mat):
 			return
 
+	if kind == "stairs" and _spawn_stair_flight(obs):
+		return
 	var wall := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	var h := oh if oh > 0.2 else (2.5 if kind == "wall" else 1.2)
@@ -590,6 +641,52 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bo
 	wall.mesh = bm
 	wall.position = Vector3(pos.x, pos.y + h * 0.5, pos.z)
 	static_scene_container.add_child(wall)
+
+
+## A real flight of stone steps (with low side walls) across each stair cell, from the lower
+## floor up to the higher one, so it reads as a way up rather than a slab on the ground.
+func _spawn_stair_flight(obs: Dictionary) -> bool:
+	var drew := false
+	for dx in range(maxi(1, int(obs.get("w", 1)))):
+		for dz in range(maxi(1, int(obs.get("d", 1)))):
+			var c := Vector2i(int(obs.get("x", 0)) + dx, int(obs.get("z", 0)) + dz)
+			if not stair_cells.has(c):
+				continue
+			drew = true
+			var st: Dictionary = stair_cells[c]
+			var y_lo := float(st.lo) * 0.45
+			var y_hi := float(st.hi) * 0.45
+			var dir: Vector2i = st.dir
+			var fwd := Vector3(dir.x, 0, dir.y)
+			var side := Vector3(-dir.y, 0, dir.x)
+			var center := Vector3((c.x + 0.5) * tile_size, 0.0, (c.y + 0.5) * tile_size)
+			var steps := maxi(3, int(round((y_hi - y_lo) / 0.15)))
+			var run := tile_size / steps
+			for i in range(steps):
+				var top := y_lo + (y_hi - y_lo) * float(i + 1) / steps
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				var depth := tile_size - run * i
+				bm.size = Vector3(absf(side.x) * tile_size * 0.86 + absf(fwd.x) * depth, top - y_lo + 0.02, absf(side.z) * tile_size * 0.86 + absf(fwd.z) * depth)
+				bm.material = weathered_stone_mat
+				mi.mesh = bm
+				# Each step is a block reaching back to the top, so the flight looks solid from the side.
+				var mid_along := -tile_size * 0.5 + run * i + depth * 0.5
+				mi.position = center + fwd * mid_along + Vector3(0, y_lo + (top - y_lo) * 0.5, 0)
+				static_scene_container.add_child(mi)
+			# Low walls along both sides, sloping with the steps.
+			for sgn in [-1.0, 1.0]:
+				var wall := MeshInstance3D.new()
+				var wm := BoxMesh.new()
+				var rise := y_hi - y_lo
+				var slope_len := sqrt(tile_size * tile_size + rise * rise)
+				wm.size = Vector3(0.12, 0.28, slope_len)
+				wm.material = weathered_stone_mat
+				wall.mesh = wm
+				var wpos: Vector3 = center + side * (tile_size * 0.47 * sgn) + Vector3(0, y_lo + rise * 0.5 + 0.14, 0)
+				wall.transform = Transform3D(Basis.looking_at(fwd * tile_size + Vector3(0, rise, 0), Vector3.UP), wpos)
+				static_scene_container.add_child(wall)
+	return drew
 
 
 func _spawn_interactable(it: Dictionary) -> void:

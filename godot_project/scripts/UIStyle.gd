@@ -188,6 +188,45 @@ static func build_global_theme() -> Theme:
 	return t
 
 
+## Pop-up confirmations are their own windows and don't pick up the HUD theme: give them the
+## same obsidian-and-gold look as the rest of the UI. danger_ok paints the confirm button crimson.
+static func style_dialog(d: AcceptDialog, danger_ok: bool = false) -> void:
+	if d == null:
+		return
+	var t := build_global_theme()
+	var frame := make_panel_box(Color(0.045, 0.058, 0.092, 0.98), GOLD_PRIMARY, 10, 1, 18)
+	frame.expand_margin_top = 34
+	frame.content_margin_left = 18
+	frame.content_margin_right = 18
+	t.set_stylebox("embedded_border", "Window", frame)
+	t.set_stylebox("embedded_unfocused_border", "Window", frame)
+	var body := StyleBoxFlat.new()
+	body.bg_color = Color(0, 0, 0, 0)
+	body.content_margin_left = 18
+	body.content_margin_right = 18
+	body.content_margin_top = 14
+	body.content_margin_bottom = 14
+	t.set_stylebox("panel", "AcceptDialog", body)
+	t.set_color("title_color", "Window", GOLD_LIGHT)
+	t.set_font("title_font", "Window", font_cinzel_bold())
+	t.set_font_size("title_font_size", "Window", 16)
+	t.set_color("title_outline_modulate", "Window", Color(0, 0, 0, 0.8))
+	t.set_color("close_color", "Window", GOLD_LIGHT)
+	t.set_color("font_color", "Label", TEXT_PARCHMENT)
+	t.set_font("font", "Label", font_body())
+	t.set_font_size("font_size", "Label", 15)
+	d.theme = t
+	d.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if danger_ok:
+		style_button_primary_crimson(d.get_ok_button())
+	else:
+		style_button_gold(d.get_ok_button())
+	for b: Button in [d.get_ok_button()] + ([d.get_cancel_button()] if d is ConfirmationDialog else []):
+		b.custom_minimum_size = Vector2(110, 34)
+		b.add_theme_font_override("font", font_cinzel_bold())
+		b.add_theme_font_size_override("font_size", 14)
+
+
 static func style_ornate_panel(panel: PanelContainer, add_filigree: bool = true, radius: int = 8) -> void:
 	if panel == null:
 		return

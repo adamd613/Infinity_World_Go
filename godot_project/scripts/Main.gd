@@ -198,6 +198,7 @@ func _ready() -> void:
 	flee_dialog.title = "Attempt Combat Escape?"
 	flee_dialog.ok_button_text = "Flee Combat"
 	flee_dialog.confirmed.connect(func() -> void: GameBridge.send_action("flee", {}, true))
+	UIStyle.style_dialog(flee_dialog, true)
 	$CanvasLayer.add_child(flee_dialog)
 
 	# Everyone is down: the fight is lost. Wake at camp, or go back to a save.
@@ -209,6 +210,7 @@ func _ready() -> void:
 	defeat_dialog.dialog_close_on_escape = false
 	defeat_dialog.get_cancel_button().pressed.connect(func() -> void: modals_overlay.open_mode("saves"))
 	defeat_dialog.confirmed.connect(func() -> void: GameBridge.send_action("recover_from_defeat", {}, false))
+	UIStyle.style_dialog(defeat_dialog)
 	$CanvasLayer.add_child(defeat_dialog)
 
 	quick_context_menu.id_pressed.connect(_on_context_menu_selected)
@@ -794,7 +796,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
 			if kc == KEY_ESCAPE:
 				if dialogue_stage.is_conversation():
-					_end_conversation()
+					if leave_dialog.visible:
+						leave_dialog.hide()
+					else:
+						_ask_leave_conversation()
 				else:
 					dialogue_stage.hide_now()
 				get_viewport().set_input_as_handled()
@@ -893,6 +898,8 @@ func _on_health_checked(ok: bool, info: Dictionary) -> void:
 func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	if not is_instance_valid(scene_builder) or not is_inside_tree():
 		return  # a late reply arriving while the game quits
+	if not pending_exit_id.is_empty():
+		pending_exit_armed = true
 	landing_panel.visible = false
 	hero_studio.visible = false
 	tactical_cam.orbit_demo_mode = false
@@ -2028,6 +2035,33 @@ func _guess_portrait_key(ent: Dictionary) -> String:
 	return "skeleton_warrior" if str(ent.get("faction", "")) == "enemy" else "brannoc_ironvow"
 
 
+## An exit the hero is walking to: once they arrive, the travel prompt opens by itself.
+var pending_exit_id: String = ""
+var pending_exit_armed: bool = false
+
+
+func _check_pending_exit() -> void:
+	if pending_exit_id.is_empty() or GameBridge.is_busy:
+		return
+	var unit := scene_builder.units_by_id.get(GameBridge.active_entity_id) as UnitController
+	if not pending_exit_armed or (unit and (not unit.path_queue.is_empty() or unit.jump_duration > 0)):
+		return
+	var id := pending_exit_id
+	pending_exit_id = ""
+	var state := GameBridge.game_state
+	if state.get("combat", {}).get("active", false):
+		return
+	for gate in state.get("scene", {}).get("exits", []):
+		if str(gate.id) != id:
+			continue
+		for pid: String in state.get("partyIds", []):
+			var pm: Dictionary = state.entities.get(pid, {})
+			if not pm.is_empty() and int(pm.get("hp", 0)) > 0 and maxi(absi(int(pm.x) - int(gate.x)), absi(int(pm.z) - int(gate.z))) <= 1:
+				_on_exit_clicked(id)
+				return
+		_show_xp_banner("Couldn't reach %s" % str(gate.get("label", "the exit")))
+
+
 func _on_exit_clicked(exit_id: String) -> void:
 	if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
 		return
@@ -2059,15 +2093,20 @@ func _on_exit_clicked(exit_id: String) -> void:
 			if not pm.is_empty() and int(pm.get("hp", 0)) > 0:
 				distance = mini(distance, maxi(absi(int(pm.x) - int(gate.x)), absi(int(pm.z) - int(gate.z))))
 		if distance > 1:
-			_show_xp_banner("Approaching · Click again on arrival")
+			# Walk there, then ask about travelling once the hero arrives (no second click needed).
+			_show_xp_banner("Heading to %s" % str(gate.get("label", "the exit")))
+			pending_exit_id = exit_id
+			pending_exit_armed = false
 			GameBridge.send_action("move", {"targetX": gate.x, "targetZ": gate.z}, false)
 			return
+		pending_exit_id = ""
 		var dialog := ConfirmationDialog.new()
 		dialog.title = "Leave " + str(state.scene.name)
 		dialog.dialog_text = "Take the party through %s?" % str(gate.label)
 		dialog.ok_button_text = "Travel"
 		dialog.cancel_button_text = "Stay"
 		dialog.exclusive = true
+		UIStyle.style_dialog(dialog)
 		add_child(dialog)
 		dialog.confirmed.connect(func() -> void:
 			if GameBridge.game_state.scene.id == state.scene.id:
@@ -2084,6 +2123,7 @@ func _on_exit_clicked(exit_id: String) -> void:
 func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.game_state.is_empty():
 		return
+	pending_exit_id = ""
 	if _world_click_blocked():
 		return
 	if GameBridge.pending_action == "ability":
@@ -2279,7 +2319,10 @@ func _build_dialogue_stage() -> void:
 	leave_dialog.ok_button_text = "Leave"
 	leave_dialog.cancel_button_text = "Stay"
 	leave_dialog.confirmed.connect(_end_conversation)
+	UIStyle.style_dialog(leave_dialog)
 	add_child(leave_dialog)
+	# Leaving is asked only from the ✕ in the corner or Escape, never from a stray click in the world.
+	dialogue_stage.close_requested.connect(_ask_leave_conversation)
 
 
 func _place_dialogue_stage() -> void:
@@ -2296,11 +2339,14 @@ func _refresh_chronicle_arrow() -> void:
 	dm_collapse_btn.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if chronicle_unread else UIStyle.TEXT_PARCHMENT)
 
 
-## Clicks in the world dismiss narration; in a conversation they ask before walking away.
+func _ask_leave_conversation() -> void:
+	if dialogue_stage.is_conversation() and not leave_dialog.visible:
+		leave_dialog.popup_centered(Vector2i(360, 130))
+
+
+## Clicks in the world dismiss narration; in a conversation they do nothing (leave with ✕ or Escape).
 func _world_click_blocked() -> bool:
 	if dialogue_stage.is_conversation():
-		if not leave_dialog.visible:
-			leave_dialog.popup_centered(Vector2i(340, 120))
 		return true
 	if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
 		dialogue_stage.hide_now()
@@ -2614,6 +2660,34 @@ func _run_autotest_sequence() -> void:
 	await _capture_shot("autotest_02_playing.png")
 	await _shoot_exits()
 	if OS.has_environment("IW_EXIT_ONLY"):
+		# Visual check of a stair flight: raise a 3x3 platform beside the leader with stairs up to it.
+		var st_state: Dictionary = GameBridge.game_state.duplicate(true)
+		var sc: Dictionary = st_state.get("scene", {})
+		var sw := int(sc.get("width", 0))
+		var hl: Dictionary = st_state.entities.get(GameBridge.active_entity_id, {})
+		if sw > 0 and not hl.is_empty():
+			var hts: Array = sc.get("heights", []) if typeof(sc.get("heights")) == TYPE_ARRAY else []
+			var sd := int(sc.get("depth", sc.get("height", 0)))
+			if hts.size() != sw * sd:
+				hts = []
+				hts.resize(sw * sd)
+				hts.fill(0)
+			var bx := clampi(int(hl.x) + 2, 0, sw - 4)
+			var bz := clampi(int(hl.z) - 1, 0, sd - 3)
+			for zz in range(bz, bz + 3):
+				for xx in range(bx + 1, bx + 4):
+					hts[zz * sw + xx] = 2
+			sc["heights"] = hts
+			var obs: Array = sc.get("obstacles", [])
+			obs.append({"type": "stairs", "x": bx, "z": bz + 1, "w": 1, "d": 1})
+			sc["obstacles"] = obs
+			scene_builder.apply_game_state(st_state, {}, GameBridge.active_entity_id)
+			await get_tree().create_timer(0.8).timeout
+			tactical_cam.follow_target = null
+			tactical_cam.snap_world_point(Vector3((bx + 1.5) * scene_builder.tile_size, 0, (bz + 1.5) * scene_builder.tile_size))
+			await get_tree().create_timer(0.6).timeout
+			await _capture_shot("autotest_02v_stairs.png")
+			scene_builder.apply_game_state(GameBridge.game_state, {}, GameBridge.active_entity_id)
 		# Visual check of the Bestiary page with a fixture entry (not part of the real game state).
 		GameBridge.game_state["bestiary"] = {"gnoll_hunter": {"name": "Gnoll Hunter", "description": "A hyena-headed raider with a longbow.", "defeated": 3, "notes": "Pack Tactics: advantage when an ally is beside you\nCalls for help when badly hurt (reinforcements arrive a round later)", "firstScene": "Ashen Hollow"}}
 		modals_overlay.current_journal_tab = "bestiary"
@@ -3302,8 +3376,14 @@ func _test_dm_presentation() -> bool:
 	print("[IWAutoTest] DIALOGUE Speaker=%s Choices=%d Cinematic=%s HudHidden=%s Letterbox=%s/%s" % [npc_id, conv_choices, str(tactical_cam.cinematic), str(not bottom_action_bar.visible), str(dialogue_stage.bar_top.get_global_rect()), str(dialogue_stage.bar_bottom.get_global_rect())])
 	if not dialogue_stage.is_conversation() or conv_choices != 3 or bottom_action_bar.visible:
 		return false
-	if not _world_click_blocked() or not leave_dialog.visible:
-		push_error("Clicking the world during a conversation should ask to leave")
+	if not _world_click_blocked() or leave_dialog.visible:
+		push_error("Clicking the world during a conversation should be ignored, not ask to leave")
+		return false
+	_ask_leave_conversation()
+	await get_tree().create_timer(0.3).timeout
+	await _capture_shot("autotest_05b_leave_prompt.png")
+	if not leave_dialog.visible:
+		push_error("The ✕ or Escape should ask before leaving a conversation")
 		return false
 	leave_dialog.hide()
 	# Tight shot: ask for a camera on the far side of the nearest map edge; it must find a clear angle instead.
@@ -3554,6 +3634,7 @@ func _process(_delta: float) -> void:
 	_update_thinking_pill()
 	if not is_instance_valid(scene_builder) or not is_instance_valid(game_hud):
 		return
+	_check_pending_exit()
 	# BG3-style: hold Alt (Option) to light up everything you can interact with or travel through.
 	var reveal := reveal_hold_for_test or game_hud.visible and Input.is_key_pressed(KEY_ALT) and not (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit)
 	# Re-apply now and then while held, so props from a scene rebuild light up too.
