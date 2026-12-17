@@ -1,6 +1,7 @@
 // Plays whole campaigns through the rules engine with no AI: explore, fight every fight to the end,
 // loot, take exits into freshly generated areas, camp, rest, level up. Checks the state after every
 // step and reports anything broken. Usage: npx tsx scripts/playthrough.ts [campaigns=6] [areas=5] [seed]
+import { writeFileSync } from 'node:fs'
 import { executeGameAction } from '../server/gameEngine.js'
 import { createStarterGameState, applyEffect, rationsHeld } from '../shared/state.js'
 import { generateScene, sanitizeSpec } from '../shared/sceneBuilder.js'
@@ -44,6 +45,7 @@ function check(s: any, ctx: Omit<Problem, 'what'>) {
     if (e.x < 0 || e.z < 0 || e.x >= sc.width || e.z >= sc.depth) add(`${e.name} off the map at ${e.x},${e.z}`)
     if (e.hp > 0) {
       const key = `${e.x},${e.z}`
+      if (occupied.has(key) && process.env.SHOW_OVERLAP && !(globalThis as any).__shown) { (globalThis as any).__shown = 1; console.log('OVERLAP ' + e.name + ' / ' + occupied.get(key) + ' at ' + key + ' after ' + lastAct + ':\n' + s.log.slice(-10).map((l: any) => '  ' + String(l.text).slice(0, 200)).join('\n')) }
       if (occupied.has(key)) add(`${e.name} and ${occupied.get(key)} share a cell after ${lastAct} (${e.faction}/${(s.entities[Object.keys(s.entities).find((k) => s.entities[k].name === occupied.get(key)) || '']?.faction)}) in ${sc.isCamp ? 'camp' : sc.theme}`)
       occupied.set(key, e.name)
     }
@@ -149,6 +151,7 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
     if (same > 12) {
       problems.push({ ...ctx, what: `combat stuck: round ${s.combat.round}, turn of ${s.entities[order[s.combat.turnIndex]]?.name}; last log: ${s.log.slice(-2).map((l: any) => l.text).join(' | ').slice(0, 200)}` })
       stats.stuck++
+    if (process.env.DUMP_STUCK) writeFileSync(process.env.DUMP_STUCK, JSON.stringify(s))
       break
     }
   }
@@ -226,7 +229,10 @@ for (let c = 0; c < CAMPAIGNS; c++) {
       for (const it of (s.scene.interactables || []).filter((i: any) => ['chest', 'corpse'].includes(i.type) && i.state !== 'open' && !i.hidden)) {
         const hero = party(s).find((p: any) => p.hp > 0)
         const before = (s.inventory || []).length + s.gold
-        s = act(s, { action: 'interact', actorId: hero.id, interactableId: it.id, interactMode: 'loot' }).state
+        for (let tries = 0; tries < 3 && s.scene.interactables.find((x: any) => x.id === it.id)?.state !== 'open' && !s.combat?.active; tries++) {
+          s = act(s, { action: 'interact', actorId: hero.id, interactableId: it.id }).state
+        }
+        if (s.combat?.active) s = fight(s, ctx)
         if ((s.inventory || []).length + s.gold !== before) stats.loots++
         check(s, ctx)
       }

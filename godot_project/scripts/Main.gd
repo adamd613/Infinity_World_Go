@@ -1775,6 +1775,10 @@ func _on_context_menu_requested(screen_pos: Vector2, eid: String, it_id: String)
 			quick_context_menu.add_icon_item(IconSet.texture("coin", "utility", 0.75), "Trade with %s" % ename, 6)
 	elif not it_id.is_empty():
 		quick_context_menu.add_icon_item(IconSet.texture("hand", "utility", 0.75), "Interact / Examine", 4)
+		for itd in GameBridge.game_state.get("scene", {}).get("interactables", []):
+			if typeof(itd) == TYPE_DICTIONARY and str(itd.get("id", "")) == it_id and str(itd.get("type", "")) == "chest" and str(itd.get("state", "")) == "locked":
+				quick_context_menu.add_icon_item(IconSet.texture("key", "utility", 0.75), "Pick the lock (Agility DC 13, needs lockpicks)", 7)
+				quick_context_menu.add_icon_item(IconSet.texture("hammer", "physical", 0.75), "Force it open (Might DC 15, loud)", 8)
 		quick_context_menu.add_icon_item(IconSet.texture("magnify", "guard", 0.75), "Inspect Closely (AI DM)", 5)
 	if quick_context_menu.item_count > 0:
 		quick_context_menu.position = Vector2i(screen_pos)
@@ -1797,6 +1801,10 @@ func _on_context_menu_selected(id: int) -> void:
 			GameBridge.send_dm_chat("Inspect the object %s closely." % context_target_it, "action")
 		6:
 			modals_overlay.open_trade(context_target_eid)
+		7:
+			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "lockpick"}, true)
+		8:
+			GameBridge.send_action("interact", {"interactableId": context_target_it, "interactMode": "force"}, true)
 
 
 func _split_choices(text: String) -> Dictionary:

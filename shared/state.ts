@@ -768,6 +768,10 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   const grid = buildGrid(activeScene)
   const taken = new Set<number>()
   if (arrivalAnchor) taken.add(idx(grid, arrivalAnchor.x, arrivalAnchor.z))
+  // The area's creatures are placed after the party, at fixed spots: keep those spots free.
+  for (const c of [...(activeScene.enemies || []), ...(activeScene.npcs || [])]) {
+    if (typeof c.x === 'number' && typeof c.z === 'number') taken.add(idx(grid, c.x, c.z))
+  }
   members.forEach((m, i) => {
     const s = arrivalAnchor ?? activeScene.partySpawns[i] ?? activeScene.partySpawns[0] ?? { x: 1, z: 1 }
     const p = nearestFree(grid, s.x, s.z, taken) ?? s

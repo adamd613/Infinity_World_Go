@@ -1417,6 +1417,10 @@ function moveActorWithPath(
   return { moved: true, interrupted }
 }
 
+function hasLockpicks(state: GameState): boolean {
+  return (state.inventory || []).some((i) => /lockpick|thieves.? tools/i.test(i.name) && (i.quantity || 1) > 0)
+}
+
 /** Concentration saves and breaks show in the combat log (other effect lines are already narrated). */
 function logConcentration(state: GameState, events: EventSink, lines: string[]): void {
   for (const l of lines) if (l.startsWith('🔮')) pushCombatLog(state, events, l)
@@ -1424,7 +1428,7 @@ function logConcentration(state: GameState, events: EventSink, lines: string[]):
 
 /** Chests and packs often hold food: a chance of Rations on top of the found item. */
 function withProvisions(loot: Item[]): Item[] {
-  if (Math.random() < 0.55) loot.push({ name: 'Rations', quantity: 1 + Math.floor(Math.random() * 2), kind: 'misc', description: RATIONS_DESC })
+  if (Math.random() < 0.35) loot.push({ name: 'Rations', quantity: 1 + Math.floor(Math.random() * 2), kind: 'misc', description: RATIONS_DESC })
   return loot
 }
 
@@ -2044,7 +2048,7 @@ export interface GameActionPayload {
   itemName?: string
   npcId?: string
   interactableId?: string
-  interactMode?: 'lockpick' | 'disarm' | 'loot' | 'fire_ballista' | 'inspect'
+  interactMode?: 'lockpick' | 'force' | 'disarm' | 'loot' | 'fire_ballista' | 'inspect'
   skill?: string
   actionTemplate?: string
   destination?: 'camp' | 'previous_scene'
@@ -2423,7 +2427,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   } else if (action === 'interact' && payload.interactableId && state.scene) {
     const actor = currentActor(state, payload.actorId) || state.entities[state.leaderId]
     const it = state.scene.interactables.find((i) => i.id === payload.interactableId)
-    const mode = payload.interactMode
+    // A plain click on a locked chest picks the lock if the party has lockpicks, else forces it.
+    const mode = payload.interactMode || (it?.type === 'chest' && it.state === 'locked' ? (hasLockpicks(state) ? 'lockpick' : 'force') : undefined)
     if (!actor || !it) {
       pushSystemLog(state, events, 'Target object is no longer reachable.')
     } else if (mode === 'fire_ballista' || it.type === 'siege_ballista') {
@@ -2447,9 +2452,29 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         }
         pushCombatLog(state, events, bRes.message, bRes.roll)
       }
-    } else if (mode === 'lockpick' && it.type === 'chest' && it.state === 'locked') {
-      const roll = rollCheck(actor, 'agility', 13, 'Lockpick (Sleight of Hand)')
+    } else if ((mode === 'lockpick' || mode === 'force') && it.type === 'chest' && it.state === 'locked' && mode === 'lockpick' && !hasLockpicks(state)) {
+      pushSystemLog(state, events, `Nobody has lockpicks. Buy a set from a curio dealer, or force ${it.name} open with brute strength.`)
+    } else if ((mode === 'lockpick' || mode === 'force') && it.type === 'chest' && it.state === 'locked') {
+      // Picking is quiet and nimble (Agility DC 13; a failure may snap a pick). Forcing is loud (Might DC 15).
+      const forcing = mode === 'force'
+      const roll = forcing ? rollCheck(actor, 'might', 15, 'Force open (Athletics)') : rollCheck(actor, 'agility', 13, 'Lockpick (Sleight of Hand)')
       events.rolls.push(roll)
+      if (forcing) {
+        events.actionAnims.push({ entityId: actor.id, actionType: 'attack', targetX: it.x, targetZ: it.z })
+        addSfx(events, 'SFX_HitImpact')
+        const listeners = hostiles(state).filter((e) => e.hp > 0 && chebyshev(e, it) <= 8)
+        if (listeners.length && !state.combat.active) {
+          pushCombatLog(state, events, `The crash of splintering wood echoes. ${listeners[0].name} heard it!`)
+          for (const l of listeners) events.floatingTexts.push({ x: l.x, z: l.z, text: 'HEARD!', color: '#ef4444' })
+          startCombat(state, events, undefined, undefined, { enemyName: listeners[0].name, heroName: actor.name })
+        }
+      } else if (!roll.success && Math.random() < 0.5) {
+        const pick = state.inventory.find((i) => /lockpick|thieves.? tools/i.test(i.name))
+        if (pick) {
+          applyEffect(state, { type: 'remove_item', itemName: pick.name, quantity: 1 })
+          pushSystemLog(state, events, `A pick snaps in the lock.${hasLockpicks(state) ? '' : ' That was the last one.'}`)
+        }
+      }
       if (roll.success) {
         it.state = 'open'
         addSfx(events, 'SFX_DiceSuccess')
@@ -2464,11 +2489,11 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           applyEffect(state, { type: 'give_item', item })
           events.floatingTexts.push({ x: it.x, z: it.z, text: item.name, color: '#fbbf24' })
         }
-        pushSystemLog(state, events, `${actor.name} picks the lock on ${it.name} (Rolled ${roll.total} vs DC 13) and recovers ${gold} gp + ${loot.map((l) => l.name).join(', ')}!`)
+        pushSystemLog(state, events, `${actor.name} ${forcing ? 'smashes open' : 'picks the lock on'} ${it.name} (Rolled ${roll.total} vs DC ${forcing ? 15 : 13}) and recovers ${gold} gp + ${loot.map((l) => l.name).join(', ')}!`)
       } else {
         addSfx(events, 'SFX_DiceFail')
         events.floatingTexts.push({ x: it.x, z: it.z, text: 'LOCKED!', color: '#ef4444' })
-        pushSystemLog(state, events, `${actor.name} fails to pick the lock on ${it.name} (Rolled ${roll.total} vs DC 13).`)
+        pushSystemLog(state, events, `${actor.name} fails to ${forcing ? 'force' : 'pick the lock on'} ${it.name} (Rolled ${roll.total} vs DC ${forcing ? 15 : 13}).`)
       }
     } else if (mode === 'disarm' || (it.trapDC && !it.triggered && it.state !== 'used')) {
       const disarmRes = disarmTrap(state.scene, actor, it.id)

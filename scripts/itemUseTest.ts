@@ -58,3 +58,37 @@ test('in a fight a potion takes the bonus action, and only on your turn', () => 
   const second = executeGameAction({ action: 'use_item', state: first.state, actorId: a, itemName: 'Healing Draught' } as any)
   assert.ok(second.systemMessages.some((m: string) => /bonus action/.test(m)), second.systemMessages.join(' | '))
 })
+
+function lockedChestState(withPicks: boolean): any {
+  const s: any = createStarterGameState()
+  s.inventory = s.inventory.filter((i: any) => !/lockpick|thieves/i.test(i.name))
+  if (withPicks) s.inventory.push({ name: 'Lockpicks', quantity: 3, kind: 'misc' })
+  for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+  const hero = s.entities[s.partyIds[0]]
+  s.scene.interactables.push({ id: 'lc', type: 'chest', name: 'Iron Strongbox', x: hero.x + 1, z: hero.z, state: 'locked' })
+  return s
+}
+
+test('a locked chest without lockpicks gets forced, never stuck', () => {
+  let s = lockedChestState(false)
+  const hero = s.partyIds[0]
+  let opened = false
+  for (let i = 0; i < 40 && !opened; i++) {
+    const out = executeGameAction({ action: 'interact', state: s, actorId: hero, interactableId: 'lc' } as any)
+    s = out.state
+    opened = s.scene.interactables.find((x: any) => x.id === 'lc').state === 'open'
+    if (i === 0) assert.ok(out.rolls.some((r: any) => /Force/.test(r.label)), 'first try forces it')
+  }
+  assert.ok(opened)
+})
+
+test('picking needs lockpicks, and a failed pick can snap one', () => {
+  const s = lockedChestState(false)
+  const out = executeGameAction({ action: 'interact', state: s, actorId: s.partyIds[0], interactableId: 'lc', interactMode: 'lockpick' } as any)
+  assert.ok(out.systemMessages.some((m: string) => /Nobody has lockpicks/.test(m)))
+  let t = lockedChestState(true)
+  for (let i = 0; i < 30 && t.scene.interactables.find((x: any) => x.id === 'lc').state === 'locked'; i++) {
+    t = executeGameAction({ action: 'interact', state: t, actorId: t.partyIds[0], interactableId: 'lc' } as any).state
+  }
+  assert.equal(t.scene.interactables.find((x: any) => x.id === 'lc').state, 'open')
+})
