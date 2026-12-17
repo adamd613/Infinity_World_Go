@@ -433,6 +433,12 @@ func _show_choices() -> void:
 		var is_check := "DC" in tag
 		var tag_txt := "" if tag in ["Dialogue", "Choice", "Action", "Freeform Action"] else "[%s] " % tag
 		btn.text = "%d.  %s%s" % [n, tag_txt, desc]
+		if is_check:
+			# BG3-style: who rolls, with what bonus, and the odds, before committing.
+			var pv := GameBridge.check_preview(tag)
+			if not pv.is_empty():
+				btn.text += "   (%+d%s · %d%%)" % [int(pv.bonus), "+d4" if pv.guided else "", roundi(float(pv.chance) * 100.0)]
+				btn.tooltip_text = "%s rolls d20 %+d%s against DC %d: about %d%% to succeed." % [pv.name, int(pv.bonus), " + Guidance d4" if pv.guided else "", int(pv.dc), roundi(float(pv.chance) * 100.0)]
 		var normal := StyleBoxFlat.new()
 		normal.bg_color = Color(0, 0, 0, 0)
 		normal.content_margin_left = 6

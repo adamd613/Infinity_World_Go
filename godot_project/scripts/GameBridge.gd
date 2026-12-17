@@ -505,6 +505,47 @@ func check_bonus(ent: Dictionary, attr: String) -> int:
 	return bonus
 
 
+const SKILL_ATTR := {
+	"arcana": "intellect", "history": "intellect", "investigation": "intellect", "religion": "intellect",
+	"nature": "awareness", "perception": "awareness", "insight": "awareness", "medicine": "awareness", "survival": "awareness",
+	"athletics": "might", "acrobatics": "agility", "sleight of hand": "agility", "stealth": "agility",
+	"persuasion": "presence", "deception": "presence", "intimidation": "presence", "performance": "presence",
+}
+
+
+## For a choice tag like "Insight • DC 12": who rolls it (the active hero), their bonus and the
+## chance to succeed, as the server will resolve it. Empty when the tag is not a check it can read.
+func check_preview(tag: String) -> Dictionary:
+	var low := tag.to_lower()
+	var m := RegEx.create_from_string("\\bdc\\s*(\\d{1,2})\\b").search(low)
+	if m == null:
+		return {}
+	var attr := ""
+	for sk: String in SKILL_ATTR:
+		if sk in low:
+			attr = SKILL_ATTR[sk]
+			break
+	if attr.is_empty():
+		for a in ["might", "agility", "resilience", "intellect", "awareness", "presence"]:
+			if a in low:
+				attr = a
+				break
+	var ent: Dictionary = game_state.get("entities", {}).get(active_entity_id, {})
+	if attr.is_empty() or ent.is_empty():
+		return {}
+	var dc := int(m.get_string(1))
+	var bonus := check_bonus(ent, attr)
+	var guided := has_condition(ent, "guided")
+	# A natural 20 always passes, a natural 1 always fails; Guidance averages over its d4.
+	var p := 0.0
+	var extras: Array = [1, 2, 3, 4] if guided else [0]
+	for g in extras:
+		var need := dc - bonus - int(g)
+		p += clampf((21.0 - float(clampi(need, 2, 20))) / 20.0, 0.05, 0.95)
+	p /= float(extras.size())
+	return {"name": str(ent.get("name", "")), "bonus": bonus, "guided": guided, "chance": p, "dc": dc}
+
+
 func has_condition(ent: Dictionary, cid: String) -> bool:
 	for c in ent.get("conditions", []):
 		if (str(c.get("id", "")) if typeof(c) == TYPE_DICTIONARY else str(c)) == cid:
