@@ -199,12 +199,16 @@ export type ConditionId =
   | 'shadow_clone'
   | 'sanctified'
   | 'call_of_the_wild'
+  | 'concentrating'
 
 export interface Condition {
   id: ConditionId
   name: string
   /** Remaining turns. -1 = until removed. */
   turns: number
+  /** Concentration: the caster holding this effect up, and which casting it came from. */
+  sourceId?: string
+  castId?: string
 }
 
 export type AbilityCost = 'action' | 'bonus' | 'reaction'
@@ -212,6 +216,8 @@ export type AbilityKind = 'attack' | 'save' | 'heal' | 'buff' | 'utility'
 export type AbilityTarget = 'enemy' | 'ally' | 'self' | 'any' | 'tile'
 
 export interface Ability {
+  /** 5e concentration: one at a time, and taking damage can break it. */
+  concentration?: boolean
   id: string
   name: string
   icon: string

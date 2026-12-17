@@ -123,6 +123,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   iron_bulwark: { name: 'Iron Bulwark', icon: '🛡️', description: '+3 Defense.' },
   shadow_clone: { name: 'Shadow Clone', icon: '👥', description: '+3 Defense from illusory decoys.' },
   sanctified: { name: 'Sanctuary Field', icon: '🕊️', description: '+3 Defense and regenerates 3 HP at the start of each turn.' },
+  concentrating: { name: 'Concentrating', icon: '🔮', description: 'Holding a spell in place. Only one at a time; taking damage calls for a Resilience save (DC 10 or half the damage) or the spell ends.' },
   call_of_the_wild: { name: 'Call of the Wild', icon: '🦅', description: '+3 Speed and +2 to attack rolls and saving throws.' },
 }
 
@@ -390,6 +391,15 @@ export const ABILITIES: Record<string, Ability> = {
   kraken_slam: A({ id: 'kraken_slam', name: 'Kraken Tentacle Slam', icon: '🦑', cost: 'action', kind: 'attack', target: 'enemy', range: 3, attribute: 'might', dice: '3d8+4', damageType: 'bludgeoning', applies: makeCondition('prone', 1), description: 'Crash a colossal, barnacle-encrusted tentacle down upon the deck.' }),
   maelstrom_vortex: A({ id: 'maelstrom_vortex', name: 'Abyssal Maelstrom', icon: '🌀', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'intellect', dice: '3d10+4', damageType: 'force', description: 'Unleash a churning maelstrom of oceanic fury that crushes ships and flesh alike.' }),
   tidal_breath: A({ id: 'tidal_breath', name: 'Scalding Tidal Breath', icon: '🐉', cost: 'action', kind: 'attack', target: 'enemy', range: 6, attribute: 'resilience', dice: '3d8+3', damageType: 'cold', description: 'Exhale a torrential cone of superheated brine and sea-spray.' }),
+}
+
+/** Spells that need concentration (as in 5e): one at a time, and damage can break them. */
+export const CONCENTRATION_ABILITIES = ['hunters_mark', 'hex', 'benediction', 'temporal_haste', 'time_dilation', 'hypnotic_pattern', 'sanctuary_field', 'holy_brand', 'death_mark', 'heroic_ballad']
+for (const id of CONCENTRATION_ABILITIES) {
+  const ab = ABILITIES[id]
+  if (!ab) continue
+  ab.concentration = true
+  if (!/Concentration/.test(ab.description)) ab.description = `${ab.description} Concentration.`
 }
 
 // ─────────────────────────────────────────── Archetypes (player classes)
@@ -3256,6 +3266,24 @@ export interface AbilityContext {
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
 export function resolveAbility(actor: Entity, ability: Ability, targets: Entity[], ctx: AbilityContext = {}): AbilityOutcome {
+  const out = resolveAbilityCore(actor, ability, targets, ctx)
+  // Concentration: tag what this casting put on its targets, and mark the caster as holding it.
+  if (ability.concentration && ability.applies) {
+    const tagged = out.effects.filter((fx) => fx.type === 'condition' && fx.condition.id === ability.applies!.id)
+    if (tagged.length) {
+      const castId = `${actor.id}:${ability.id}:${Math.floor((ctx.rng ?? Math.random)() * 1e9).toString(36)}`
+      for (const fx of tagged) if (fx.type === 'condition') fx.condition = { ...fx.condition, sourceId: actor.id, castId }
+      out.effects.push({
+        type: 'condition',
+        targetId: actor.id,
+        condition: { id: 'concentrating', name: `Concentrating: ${ability.name}`, turns: ability.applies.turns, sourceId: actor.id, castId },
+      })
+    }
+  }
+  return out
+}
+
+function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], ctx: AbilityContext = {}): AbilityOutcome {
   const rng = ctx.rng ?? Math.random
   const out = emptyOutcome()
   const merge = (o: AbilityOutcome) => {

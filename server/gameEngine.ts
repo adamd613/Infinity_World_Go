@@ -482,7 +482,7 @@ function applyOutcomeWithFeedback(
   const impactedTargets = new Set<string>()
   for (const fx of outcome.effects) {
     const prevHp = fx.type === 'damage' ? (state.entities[fx.targetId]?.hp ?? 0) : 0
-    applyEffect(state, fx)
+    logConcentration(state, events, applyEffect(state, fx))
     if (fx.type === 'damage') {
       const hitEnt = state.entities[fx.targetId]
       const px = hitEnt ? hitEnt.x : centerPos.x
@@ -780,7 +780,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
                 heroRes.reactionAvailable = false
                 const oppRes = resolveOpportunityAttack(hero, enemy, { scene: state.scene || undefined })
                 for (const fx of oppRes.outcome.effects) {
-                  applyEffect(state, fx)
+                  logConcentration(state, events, applyEffect(state, fx))
                   if (fx.type === 'damage') {
                     events.actionAnims.push({ entityId: hero.id, actionType: 'attack', targetX: currentPt.x, targetZ: currentPt.z })
                     events.actionAnims.push({ entityId: enemyId, actionType: enemy.hp <= 0 ? 'death' : 'hit', targetX: hero.x, targetZ: hero.z })
@@ -1366,7 +1366,7 @@ function moveActorWithPath(
           foeRes.reactionAvailable = false
           const oppRes = resolveOpportunityAttack(foe, actor, { scene: state.scene || undefined })
           for (const fx of oppRes.outcome.effects) {
-            applyEffect(state, fx)
+            logConcentration(state, events, applyEffect(state, fx))
             if (fx.type === 'damage') {
               events.actionAnims.push({ entityId: foe.id, actionType: 'attack', targetX: currentPt.x, targetZ: currentPt.z })
               events.actionAnims.push({ entityId: actor.id, actionType: actor.hp <= 0 ? 'death' : 'hit', targetX: foe.x, targetZ: foe.z })
@@ -1414,6 +1414,11 @@ function moveActorWithPath(
   }
 
   return { moved: true, interrupted }
+}
+
+/** Concentration saves and breaks show in the combat log (other effect lines are already narrated). */
+function logConcentration(state: GameState, events: EventSink, lines: string[]): void {
+  for (const l of lines) if (l.startsWith('🔮')) pushCombatLog(state, events, l)
 }
 
 /** Chests and packs often hold food: a chance of Rations on top of the found item. */

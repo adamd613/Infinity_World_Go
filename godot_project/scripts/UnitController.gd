@@ -1245,6 +1245,10 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		if typeof(raw_list) == TYPE_ARRAY:
 			for c_item: Variant in raw_list:
 				var c_str := str(c_item.get("name", c_item.get("id", "")) if typeof(c_item) == TYPE_DICTIONARY else c_item).strip_edges()
+				# "Concentrating: Hex" reads as "HOLDING HEX" and goes first, so the caster's spell is never hidden.
+				if c_str.begins_with("Concentrating: "):
+					cond_tags.insert(0, "HOLDING " + c_str.substr(15).to_upper())
+					continue
 				if not c_str.is_empty():
 					var upper_c := c_str.to_upper()
 					if not (upper_c in cond_tags) and cond_tags.size() < 2:

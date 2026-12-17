@@ -1174,6 +1174,27 @@ function registerHostileIntoActiveCombat(state: GameState, entity: Entity): void
 }
 
 /** Apply a single effect. Returns human-readable log lines. Combat/turn effects are left to the caller. */
+/** End a held concentration spell: its effects leave every creature it touched. */
+export function breakConcentration(state: GameState, caster: Entity, why: string): string[] {
+  const held = caster.conditions.find((c) => c.id === 'concentrating')
+  if (!held) return []
+  for (const e of Object.values(state.entities)) {
+    if (e?.conditions) e.conditions = e.conditions.filter((c) => !(c.castId && c.castId === held.castId))
+  }
+  return [`🔮 ${caster.name} ${why} and loses concentration on ${held.name.replace(/^Concentrating: /, '')}.`]
+}
+
+/** Taking damage while concentrating: a Resilience save, DC 10 or half the damage; dropping to 0 ends it. */
+function concentrationCheck(state: GameState, t: Entity, damage: number): string[] {
+  if (damage <= 0 || !t.conditions?.some((c) => c.id === 'concentrating')) return []
+  if (t.hp <= 0) return breakConcentration(state, t, 'falls')
+  const dc = Math.max(10, Math.floor(damage / 2))
+  const roll = Math.floor(Math.random() * 20) + 1
+  const total = roll + attrMod(t.attributes?.resilience ?? 10)
+  if (total >= dc) return [`🔮 ${t.name} holds concentration (${total} vs DC ${dc}).`]
+  return breakConcentration(state, t, `is struck (${total} vs DC ${dc})`)
+}
+
 export function applyEffect(state: GameState, fx: Effect): string[] {
   const lines: string[] = []
   switch (fx.type) {
@@ -1187,6 +1208,7 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         remainingDmg -= absorbed
       }
       t.hp = Math.max(0, t.hp - remainingDmg)
+      lines.push(...concentrationCheck(state, t, remainingDmg))
       if (t.hp === 0) {
         if (t.faction === 'party') {
           t.deathSaves = { successes: 0, failures: 0, stabilized: false, dead: false }
@@ -1235,6 +1257,11 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
       ) {
         lines.push(`🛡️ **Iron Plate**: ${t.name} stands firm and cannot be knocked Prone!`)
         break
+      }
+      // Starting a new concentration spell drops the one being held.
+      if (fx.condition.id === 'concentrating') {
+        const held = t.conditions.find((c) => c.id === 'concentrating')
+        if (held && held.castId !== fx.condition.castId) lines.push(...breakConcentration(state, t, `starts ${fx.condition.name.replace(/^Concentrating: /, '')}`))
       }
       t.conditions = t.conditions.filter((c) => c.id !== fx.condition.id)
       t.conditions.push({ ...fx.condition })
