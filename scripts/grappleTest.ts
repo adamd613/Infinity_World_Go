@@ -1,0 +1,50 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createStarterGameState } from '../shared/state.js'
+import { createEnemy, effectiveSpeed, ABILITIES, resolveAbility } from '../shared/rules.js'
+import { executeGameAction } from '../server/gameEngine.js'
+
+function setup() {
+  const s: any = createStarterGameState()
+  const h = s.entities[s.partyIds[0]]
+  const foe: any = createEnemy('gnarlkin_raider' as any, 'foe', undefined, h.x + 1, h.z, 1)
+  foe.disposition = 'hostile'
+  s.entities.foe = foe
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [h.id, ...s.partyIds.slice(1), 'foe'], combatantResources: {} }
+  return { s, h }
+}
+
+test('Grapple: every hero can grapple; a held foe has no movement', () => {
+  const { s, h } = setup()
+  assert.ok(h.abilities.includes('grapple'))
+  const realRandom = Math.random
+  Math.random = () => 0.01 // the foe fails its save
+  try {
+    const st = executeGameAction({ action: 'ability', state: s, actorId: h.id, abilityId: 'grapple', targetId: 'foe' } as any).state
+    const foe = st.entities.foe
+    const hold = foe.conditions.find((c: any) => c.id === 'grappled')
+    assert.ok(hold, st.log.slice(-4).map((l: any) => l.text).join(' | '))
+    assert.equal(hold.sourceId, h.id)
+    assert.equal(effectiveSpeed(foe), 0)
+  } finally {
+    Math.random = realRandom
+  }
+})
+
+test('Grapple ends when the grappler is no longer beside the victim', () => {
+  const { s, h } = setup()
+  s.entities.foe.conditions.push({ id: 'grappled', name: 'Grappled', turns: -1, sourceId: h.id })
+  s.entities.foe.x += 3
+  const st = executeGameAction({ action: 'end_turn', state: s, actorId: h.id } as any).state
+  assert.ok(!st.entities.foe.conditions.some((c: any) => c.id === 'grappled'))
+})
+
+test('A grappled hero gets Escape Grapple, and a good roll frees them', () => {
+  const { s, h } = setup()
+  h.conditions.push({ id: 'grappled', name: 'Stuck', turns: -1, sourceId: 'foe' })
+  const st = executeGameAction({ action: 'end_turn', state: s, actorId: 'nobody' } as any).state
+  const hero = st.entities[h.id]
+  assert.ok(hero.abilities.includes('escape_grapple'))
+  const out = resolveAbility(hero, ABILITIES.escape_grapple, [hero], { others: Object.values(st.entities) as any, rng: () => 0.99 } as any)
+  assert.ok(out.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'grappled'))
+})

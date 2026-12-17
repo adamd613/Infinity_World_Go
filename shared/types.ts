@@ -195,6 +195,7 @@ export type ConditionId =
   | 'hasted'
   | 'slowed'
   | 'rooted'
+  | 'grappled'
   | 'raged'
   | 'dipped'
   | 'iron_bulwark'

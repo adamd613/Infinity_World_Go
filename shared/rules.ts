@@ -120,6 +120,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   hasted: { name: 'Temporal Haste', icon: '⌛', description: '+1 Action, +3 Speed, and +2 to attacks and saving throws.' },
   slowed: { name: 'Time Dilation', icon: '⏳', description: 'Movement speed is halved and Bonus Actions / Reactions are unavailable.' },
   rooted: { name: 'Pinned', icon: '🎯', description: 'Cannot move on its next turn (0 movement).' },
+  grappled: { name: 'Grappled', icon: '🤼', description: 'Held fast: 0 movement until it breaks free (Escape Grapple) or the grappler lets go, falls or is stunned.' },
   raged: { name: 'Blood Rage', icon: '🩸', description: '+3 melee damage, Advantage on melee attacks, and 50% physical damage resistance.' },
   dipped: { name: 'Coated Weapon', icon: '🗡️🔥', description: 'Melee weapon attacks deal +1d4 bonus elemental damage.' },
   iron_bulwark: { name: 'Iron Bulwark', icon: '🛡️', description: '+3 Defense.' },
@@ -166,6 +167,8 @@ export const ABILITIES: Record<string, Ability> = {
   hamstring_shot: A({ id: 'hamstring_shot', name: 'Hamstring Shot', icon: '🏹', cost: 'action', kind: 'attack', target: 'enemy', range: 12, attribute: 'agility', dice: '1d8', damageType: 'piercing', applies: { id: 'rooted', name: 'Hamstrung', turns: 2 }, uses: 1, recharge: 'short_rest', description: 'Weapon action (bows): an arrow to the leg for 1d8 piercing; the foe cannot move for 2 turns (1/Short Rest).' }),
 
   dash: A({ id: 'dash', name: 'Dash', icon: '💨', cost: 'action', kind: 'utility', target: 'self', range: 0, attribute: 'agility', description: 'Double your remaining movement this turn (Action).' }),
+  grapple: A({ id: 'grapple', name: 'Grapple', icon: '🤼', cost: 'action', kind: 'save', target: 'enemy', range: 1, attribute: 'might', saveAttribute: 'might', applies: { id: 'grappled', name: 'Grappled', turns: -1 }, description: 'Seize an adjacent foe (Action, Might save): it cannot move while you hold it. Shove it prone too and it cannot stand. Ends if you move away, fall or are stunned.' }),
+  escape_grapple: A({ id: 'escape_grapple', name: 'Escape Grapple', icon: '🔓', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'might', description: "Wrench free of a grapple (Action): your Might or Agility check against the grappler's DC." }),
   shove: A({ id: 'shove', name: 'Shove', icon: '✋', cost: 'bonus', kind: 'save', target: 'enemy', range: 1, attribute: 'might', saveAttribute: 'might', applies: makeCondition('prone', 1), description: 'Knock an adjacent foe prone and shove them back (Bonus Action, Might save).' }),
   jump: A({ id: 'jump', name: 'Jump', icon: '🦘', cost: 'bonus', kind: 'utility', target: 'tile', range: 5, attribute: 'might', description: 'Leap across the battlefield (up to 25 ft / 5 cells), clearing difficult terrain, ground hazards, and reaching elevated platforms (Bonus Action).' }),
   dodge: A({ id: 'dodge', name: 'Dodge', icon: '🌀', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dodging', 1), description: 'Focus entirely on defense: attacks against you have disadvantage until your next turn (Action).' }),
@@ -391,7 +394,7 @@ export const ABILITIES: Record<string, Ability> = {
   displacement_blur: A({ id: 'displacement_blur', name: 'Displacement Blur', icon: '🌀', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('warded', 2), description: 'Project an optical illusion several feet away, making attacks miss cleanly.' }),
   bone_strike: A({ id: 'bone_strike', name: 'Rusted Broadsword', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8+1', damageType: 'slashing', description: 'A chipped iron sword swung by cold skeletal fingers.' }),
   bone_arrow: A({ id: 'bone_arrow', name: 'Skeletal Bowshot', icon: '🏹', cost: 'action', kind: 'attack', target: 'enemy', range: 9, attribute: 'agility', dice: '1d8', damageType: 'piercing', description: 'Loose an ancient black-fletched arrow with pinpoint accuracy.' }),
-  mimic_bite: A({ id: 'mimic_bite', name: 'Adhesive Maw', icon: '📦', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+2', damageType: 'piercing', applies: makeCondition('prone', 1), description: 'Slam a jagged wooden-toothed lid down, trapping the victim in caustic slime.' }),
+  mimic_bite: A({ id: 'mimic_bite', name: 'Adhesive Maw', icon: '📦', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+2', damageType: 'piercing', applies: { id: 'grappled', name: 'Stuck to the Mimic', turns: -1 }, description: 'Slam a jagged wooden-toothed lid down; the victim sticks fast to its adhesive hide (grappled).' }),
   psychic_shred: A({ id: 'psychic_shred', name: 'Psychic Shred', icon: '🧠', cost: 'action', kind: 'attack', target: 'enemy', range: 4, attribute: 'intellect', dice: '2d6+2', damageType: 'psychic', applies: makeCondition('stunned', 1), description: 'Send a piercing psionic shock directly into the cognitive centers of the victim brain.' }),
   silver_greatsword: A({ id: 'silver_greatsword', name: 'Githyanki Silver Greatsword', icon: '🗡️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+3', damageType: 'force', description: 'A massive astral greatsword forged to sever minds and armor alike.' }),
   crushing_hammer: A({ id: 'crushing_hammer', name: 'Warlord Warhammer', icon: '🔨', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '2d8+2', damageType: 'bludgeoning', applies: makeCondition('prone', 1), description: 'Bring a brutal spiked iron warhammer smashing into the enemy line.' }),
@@ -2312,7 +2315,7 @@ export function effectiveDefense(e: Entity, allies?: Entity[]): number {
 }
 
 export function effectiveSpeed(e: Entity, round = 1, hasVisibleHostiles = false): number {
-  if (hasCondition(e, 'frozen') || hasCondition(e, 'rooted')) return 0
+  if (hasCondition(e, 'frozen') || hasCondition(e, 'rooted') || hasCondition(e, 'grappled')) return 0
   let spd = e.speed || 6
   if (hasCondition(e, 'hasted') || hasNamedCondition(e, 'temporal haste')) spd += 3
   if (hasCondition(e, 'call_of_the_wild') || hasNamedCondition(e, 'call of the wild')) spd += 3
@@ -3016,7 +3019,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     critical: crit,
   })
   out.effects.push({ type: 'damage', targetId: target.id, amount, damageType: o.damageType })
-  if (o.applies) out.effects.push({ type: 'condition', targetId: target.id, condition: { ...o.applies } })
+  if (o.applies) out.effects.push({ type: 'condition', targetId: target.id, condition: { ...o.applies, ...(o.applies.id === 'grappled' ? { sourceId: attacker.id } : {}) } })
   out.lines.push(`${crit ? 'CRITICAL! ' : ''}${isExecuteTrigger ? '💀 MERCILESS EXECUTE! ' : ''}${attacker.name}'s ${o.label} hits ${target.name} for ${amount}${o.damageType ? ` ${o.damageType}` : ''} damage.`)
 
   // Templar Holy Brand: Allies recover 4 HP when striking a branded foe
@@ -3430,7 +3433,7 @@ export function resolveSaveAbility(
   } else {
     out.lines.push(`${target.name} ${saved ? 'resists' : 'succumbs to'} ${caster.name}'s ${ability.name}.`)
   }
-  if (!saved && ability.applies) out.effects.push({ type: 'condition', targetId: target.id, condition: { ...ability.applies } })
+  if (!saved && ability.applies) out.effects.push({ type: 'condition', targetId: target.id, condition: { ...ability.applies, ...(ability.applies.id === 'grappled' ? { sourceId: caster.id } : {}) } })
   if (!saved && ability.id === 'sunburst_slam') {
     out.effects.push({ type: 'condition', targetId: target.id, condition: makeCondition('prone', 1) })
   }
@@ -3476,7 +3479,7 @@ export function wearsHeavyArmor(e: Entity): boolean {
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
 /** The BG3-style toolkit every hero has. */
-export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
+export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'grapple', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
 
 /** Heroes from older saves pick up common actions added since. */
 export function ensureCommonTactics(e: Entity): void {
@@ -3938,6 +3941,25 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
       if (ability.id === 'disengage' || ability.id === 'cunning_disengage') {
         out.effects.push({ type: 'condition', targetId: actor.id, condition: makeCondition('disengaged', 1) })
         out.lines.push(`🏃💨 **${actor.name}** focuses on defense and Disengages! Moving will not provoke opportunity attacks for the rest of this turn!`)
+        break
+      }
+      if (ability.id === 'escape_grapple') {
+        const hold = actor.conditions.find((c) => c.id === 'grappled')
+        const grappler = hold?.sourceId ? ctx.others?.find((o) => o.id === hold.sourceId) : undefined
+        if (!hold) {
+          out.lines.push(`${actor.name} is not grappled.`)
+          break
+        }
+        const dc = grappler ? saveDC(grappler, 'might') : 10
+        const best: Attribute = attrMod(actor.attributes.agility ?? 10) > attrMod(actor.attributes.might ?? 10) ? 'agility' : 'might'
+        const r = rollSavingThrow(actor, best, dc, `Escape Grapple (${best === 'agility' ? 'Agility' : 'Might'})`, 'none', ctx.rng)
+        out.rolls.push(r)
+        if (r.success) {
+          out.effects.push({ type: 'remove_condition', targetId: actor.id, conditionId: 'grappled' })
+          out.lines.push(`🔓 ${actor.name} wrenches free of ${grappler?.name ?? 'the grapple'}!`)
+        } else {
+          out.lines.push(`${actor.name} strains against ${grappler?.name ?? 'the grapple'} but stays held.`)
+        }
         break
       }
       if (ability.id === 'step_of_the_wind') {

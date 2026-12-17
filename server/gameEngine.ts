@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  saveDC,
   NIMBLE_ESCAPE,
   ensureCommonTactics,
   damageAffinity,
@@ -693,6 +694,31 @@ export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventS
 }
 
 /**
+ * A grapple holds only while the grappler is up, free to act and beside its victim. Heroes who are held get an
+ * Escape Grapple action on their bar for as long as the hold lasts.
+ */
+function releaseBrokenGrapples(state: GameState, events: EventSink): void {
+  for (const e of Object.values(state.entities)) {
+    const hold = e.conditions?.find((c) => c.id === 'grappled')
+    if (hold) {
+      const g = hold.sourceId ? state.entities[hold.sourceId] : undefined
+      const broken = !g || g.hp <= 0 || e.hp <= 0 || chebyshev(g, e) > 1
+        || hasCondition(g, 'stunned') || hasCondition(g, 'frozen') || hasCondition(g, 'turned') || hasCondition(g, 'surrendered')
+      if (broken) {
+        e.conditions = e.conditions.filter((c) => c.id !== 'grappled')
+        if (e.hp > 0) pushCombatLog(state, events, `${e.name} is no longer grappled.`)
+      }
+    }
+    if (e.faction === 'party' && Array.isArray(e.abilities)) {
+      const held = e.conditions?.some((c) => c.id === 'grappled')
+      const has = e.abilities.includes('escape_grapple')
+      if (held && !has) e.abilities.push('escape_grapple')
+      if (!held && has) e.abilities = e.abilities.filter((a) => a !== 'escape_grapple')
+    }
+  }
+}
+
+/**
  * Legendary Actions: after a hero ends their turn, a boss may lash out with a quick at-will attack, twice a round,
  * as 5e bosses do. No movement, and not while it is stunned, frozen or Turned.
  */
@@ -798,6 +824,21 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
+
+  // A held archer or caster spends its action wrenching free before it does anything else.
+  const hold = enemy.conditions.find((c) => c.id === 'grappled')
+  if (hold && tacticalPlan?.role === 'ranged') {
+    const g = hold.sourceId ? state.entities[hold.sourceId] : undefined
+    const dc = g ? saveDC(g, 'might') : 10
+    const best = attrMod(enemy.attributes?.agility ?? 10) > attrMod(enemy.attributes?.might ?? 10) ? 'agility' : 'might'
+    const r = rollSavingThrow(enemy, best, dc, `${enemy.name} escapes the grapple`)
+    if (r.success) {
+      enemy.conditions = enemy.conditions.filter((c) => c.id !== 'grappled')
+      pushCombatLog(state, events, `🔓 ${enemy.name} wrenches free of ${g?.name ?? 'the grapple'}!`)
+    } else {
+      pushCombatLog(state, events, `${enemy.name} struggles against ${g?.name ?? 'the grapple'} and stays held.`)
+    }
+  }
 
   // Nimble Escape: gnarlkin slip away as a bonus action. An archer caught in melee disengages before repositioning.
   if (NIMBLE_ESCAPE.has(enemy.template || '') && tacticalPlan?.role === 'ranged' && livingParty.some((p) => chebyshev(p, enemy) <= 1)
@@ -1088,6 +1129,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
       return
     }
 
+    releaseBrokenGrapples(state, events)
     // Nobody left standing (down, dying or stable all count): the fight is lost.
     if (!party(state).some((p) => p.hp > 0)) {
       state.combat.active = false
@@ -3048,6 +3090,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   } else if (payload.state && state.scene?.id !== payload.state.scene?.id && !state.combat.active) {
     addBanter(state, events, 'scene_enter')
   }
+  releaseBrokenGrapples(state, events)
   // However the last hero fell (a trap, a fall, their own blast, a parting blow as the last foe dies),
   // a party with nobody standing has lost, in or out of combat.
   const partyNow = party(state)
