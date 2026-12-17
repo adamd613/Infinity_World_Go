@@ -353,6 +353,8 @@ export interface Entity {
   relentlessUsed?: boolean
   /** Tenacious Spirit spent since the last Long Rest. */
   tenaciousUsed?: boolean
+  /** A foe's Counterspell, spent for this fight. */
+  counterspellUsed?: boolean
   /** Extra range on some of a hero's abilities from feats and traits, by ability id. */
   rangeBonus?: Record<string, number>
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */

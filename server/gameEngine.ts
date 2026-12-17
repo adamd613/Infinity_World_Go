@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  FOE_COUNTERSPELL,
   hasTrait,
   STENCH,
   POUNCE,
@@ -1874,6 +1875,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
   if (target.isBoss) parts.push('Lair actions: each round its lair erupts around one hero (Agility save)')
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
+  if (target.template && FOE_COUNTERSPELL.has(target.template)) parts.push(target.counterspellUsed ? 'Counterspell: spent this fight' : 'Counterspell: will snuff out one of your big spells (once a fight)')
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
   if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
@@ -2282,6 +2284,25 @@ function executeAbilityAction(
       syncTopLevelCombatResources(state, actor.id)
     }
     processSlainEnemies(state, actor, Object.values(state.entities), events)
+    return
+  }
+  // Enemy Counterspell: a lich, hag or inquisitor within 12 cells can snuff out one of a hero's big spells,
+  // once a fight. The spell slot and the action are still spent.
+  const isBigSpell = actor.faction === 'party' && ab.uses && (ab.kind === 'attack' || ab.kind === 'save' || ab.kind === 'heal') && ['intellect', 'awareness', 'presence'].includes(ab.attribute)
+  const counterer = wasInCombat && isBigSpell
+    ? Object.values(state.entities).find((e) => e.faction === 'enemy' && e.hp > 0 && e.template && FOE_COUNTERSPELL.has(e.template) && !e.counterspellUsed
+      && chebyshev(e, actor) <= 12 && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surprised'))
+    : undefined
+  if (counterer) {
+    counterer.counterspellUsed = true
+    events.actionAnims.push({ entityId: counterer.id, actionType: 'cast', targetX: actor.x, targetZ: actor.z })
+    events.floatingTexts.push({ x: actor.x, z: actor.z, text: 'COUNTERSPELLED', color: '#a78bfa' })
+    pushCombatLog(state, events, `🚫 REACTION: ${counterer.name} casts Counterspell! ${actor.name}'s ${ab.name} unravels before it takes shape.`)
+    if (!actor.abilityUses) actor.abilityUses = initialUses(actor.abilities || [])
+    actor.abilityUses[ab.id] = Math.max(0, (actor.abilityUses[ab.id] ?? ab.uses!) - 1)
+    const res = ensureCombatantResource(state, actor)
+    spendActionWithExtraAttack(state, actor, res, ab, events)
+    syncTopLevelCombatResources(state, actor.id)
     return
   }
   const aoeTargets = gatherAoETargets(state, actor, ab, target)

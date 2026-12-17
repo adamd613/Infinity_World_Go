@@ -509,3 +509,34 @@ test('Lair actions: from round 2 a boss lair erupts around a hero', async () => 
     Math.random = realRandom
   }
 })
+
+test('Foe Counterspell: a mire hag snuffs out one big hero spell per fight', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.x = 2; a.z = 2; b.x = 2; b.z = 4
+    a.abilities = [...a.abilities, 'fireball']
+    a.abilityUses = { ...(a.abilityUses || {}), fireball: 2 }
+    const hag = createEnemy('mire_hag' as any, 'hag', undefined, 8, 2, 3)
+    hag.disposition = 'hostile'
+    hag.hp = hag.maxHp = 300
+    s.entities.hag = hag
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'hag'], combatantResources: {} }
+    const r1 = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'fireball', targetId: 'hag' } as any)
+    assert.ok(r1.state.log.some((l: any) => /casts Counterspell/.test(l.text)))
+    assert.equal(r1.state.entities.hag.hp, 300)
+    assert.equal(r1.state.entities[a.id].abilityUses.fireball, 1)
+    r1.state.combat.combatantResources[a.id].actionAvailable = true
+    const r2 = executeGameAction({ action: 'ability', state: r1.state, actorId: a.id, abilityId: 'fireball', targetId: 'hag' } as any)
+    assert.ok(r2.state.entities.hag.hp < 300)
+  } finally {
+    Math.random = realRandom
+  }
+})

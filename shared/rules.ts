@@ -3967,6 +3967,9 @@ export function hasTrait(e: Entity, traitId: string): boolean {
   return Boolean(name && e.passives?.includes(name))
 }
 
+/** Spellcasting foes who can Counterspell a hero's limited-use spell, once a fight. */
+export const FOE_COUNTERSPELL: ReadonlySet<string> = new Set(['sepulcher_lich', 'mire_hag', 'high_inquisitor', 'ulitharid', 'mind_flayer'])
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 
