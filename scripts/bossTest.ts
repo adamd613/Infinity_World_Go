@@ -639,3 +639,39 @@ test('Summons: a warlock calls a pact imp that fights on its own and fades when 
     Math.random = realRandom
   }
 })
+
+test('Boss wind-up: a big area attack is marked first and misses heroes who get clear', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.3
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = []
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.race = 'human'; b.race = 'human'
+    a.hp = a.maxHp = 300; b.hp = b.maxHp = 300
+    a.x = 4; a.z = 4; b.x = 5; b.z = 4
+    const boss = createEnemy('infernal_pyrolord' as any, 'boss', undefined, 4, 9, 5)
+    boss.disposition = 'hostile'
+    boss.hp = boss.maxHp = 500
+    boss.abilities = ['calamity_eruption']
+    s.entities.boss = boss
+    s.combat = { active: true, round: 3, turnIndex: 0, order: [a.id, b.id, 'boss'], combatantResources: {} }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const tg = st.combat.telegraphs || []
+    assert.equal(tg.length, 1, st.log.slice(-4).map((l: any) => l.text).join(' | '))
+    assert.ok(/gathers power/.test(st.log.map((l: any) => l.text).join(' ')))
+    // Both heroes step well clear, then the blow lands on empty ground.
+    st.entities[a.id].x = 15; st.entities[a.id].z = 15; st.entities[b.id].x = 16; st.entities[b.id].z = 15
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/got clear/.test(text), text.slice(-600))
+    assert.equal((st.combat.telegraphs || []).length, 0)
+  } finally {
+    Math.random = realRandom
+  }
+})

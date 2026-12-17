@@ -563,6 +563,38 @@ function weatherTick(state: GameState, events: EventSink): void {
   }
 }
 
+/** A boss's marked area attack lands: everyone still inside takes it, with three-quarters more dice. */
+function releaseTelegraph(state: GameState, enemy: Entity, events: EventSink): boolean {
+  const t = (state.combat.telegraphs || []).find((x) => x.casterId === enemy.id)
+  if (!t) return false
+  state.combat.telegraphs = (state.combat.telegraphs || []).filter((x) => x !== t)
+  const base = ABILITIES[t.abilityId]
+  if (!base) return false
+  const empowered = (base.dice || '').replace(/^(\d+)d/, (_m, n) => `${Math.ceil(parseInt(n, 10) * 1.75)}d`)
+  const ab: Ability = { ...base, dice: empowered || base.dice, name: `Empowered ${base.name}` }
+  if (base.uses) {
+    if (!enemy.abilityUses) enemy.abilityUses = initialUses(enemy.abilities || [])
+    enemy.abilityUses[base.id] = Math.max(0, (enemy.abilityUses[base.id] ?? base.uses) - 1)
+  }
+  if (isRechargeAbility(base) && (enemy.abilities || []).some((id) => id !== base.id && ABILITIES[id]?.kind === 'attack' && !isRechargeAbility(ABILITIES[id]))) {
+    enemy.recharging = [...(enemy.recharging || []).filter((id) => id !== base.id), base.id]
+  }
+  const caught = Object.values(state.entities).filter((e) => e.hp > 0 && chebyshev(t, e) <= t.radius
+    && (e.faction === 'party' || e.summonerId || (areaHitsAllies(base) && !hasSculptSpells(enemy) && e.faction === 'enemy' && e.id !== enemy.id)))
+  events.actionAnims.push({ entityId: enemy.id, actionType: 'cast', targetX: t.x, targetZ: t.z })
+  addSfx(events, 'SFX_SpellCast')
+  if (!caught.length) {
+    pushCombatLog(state, events, `💥 ${enemy.name} unleashes ${ab.name}, but everyone got clear!`)
+    events.floatingTexts.push({ x: t.x, z: t.z, text: 'DODGED!', color: '#22c55e' })
+    return true
+  }
+  pushCombatLog(state, events, `💥 ${enemy.name} unleashes ${ab.name} on the marked area!`)
+  const outcome = resolveAbility(enemy, ab, caught, { others: Object.values(state.entities), scene: state.scene || undefined, center: { x: t.x, z: t.z }, combatantResources: state.combat?.combatantResources })
+  applyOutcomeWithFeedback(state, enemy, ab, { x: t.x, z: t.z }, caught, outcome, events)
+  processSlainEnemies(state, enemy, caught, events)
+  return true
+}
+
 /** Call a summoned ally into the fight beside its summoner. It acts at the end of the round order. */
 function summonAlly(state: GameState, summoner: Entity, abilityId: string, events: EventSink): void {
   const def = SUMMONS[abilityId]
@@ -611,8 +643,11 @@ function dismissSummon(state: GameState, s: Entity, events: EventSink, why: stri
   pushCombatLog(state, events, `${s.name} ${why}.`)
 }
 
-/** Summons leave when they drop or when the fight is over. */
+/** Summons leave when they drop or when the fight is over; a fallen boss's wind-up fizzles. */
 function cleanupSummons(state: GameState, events: EventSink): void {
+  if (state.combat.telegraphs?.length) {
+    state.combat.telegraphs = state.combat.active ? state.combat.telegraphs.filter((t) => (state.entities[t.casterId]?.hp ?? 0) > 0) : []
+  }
   for (const s of Object.values(state.entities).filter((e) => e.summonerId)) {
     const summoner = state.entities[s.summonerId!]
     if (s.hp <= 0) dismissSummon(state, s, events, 'is destroyed and fades away')
@@ -1026,6 +1061,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     executeSummonTurn(state, enemy, events)
     return
   }
+  if (releaseTelegraph(state, enemy, events)) return
   if (enemy.faction !== 'enemy' && enemy.disposition !== 'hostile') return
 
   const livingParty = party(state).filter((p) => p.hp > 0)
@@ -1235,6 +1271,19 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       return true
     })
 
+  // A self-buff that costs only a bonus action goes up first, and the foe still gets its main attack.
+  const bonusBuffIdx = availableAbilities.findIndex((a) => a.cost === 'bonus' && a.target === 'self' && a.kind === 'buff' && a.applies && !hasCondition(enemy, a.applies.id))
+  if (bonusBuffIdx >= 0 && availableAbilities.some((a, i) => i !== bonusBuffIdx && a.target !== 'self')) {
+    const buff = availableAbilities.splice(bonusBuffIdx, 1)[0]
+    events.actionAnims.push({ entityId: enemy.id, actionType: 'cast', targetX: enemy.x, targetZ: enemy.z })
+    const bo = resolveAbility(enemy, buff, [enemy], { others: Object.values(state.entities), scene: state.scene || undefined })
+    applyOutcomeWithFeedback(state, enemy, buff, { x: enemy.x, z: enemy.z }, [enemy], bo, events)
+    if (buff.uses) {
+      if (!enemy.abilityUses) enemy.abilityUses = initialUses(enemy.abilities || [])
+      enemy.abilityUses[buff.id] = Math.max(0, (enemy.abilityUses[buff.id] ?? buff.uses) - 1)
+    }
+  }
+
   const pickBestEnemyAbility = (fromPos: GridPoint, primaryTarget: Entity): Ability => {
     if (availableAbilities.length === 0) return ABILITIES['rusty_scimitar'] || ABILITIES['cleaving_strike']
     const dToTarget = chebyshev(fromPos, primaryTarget)
@@ -1399,6 +1448,22 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       targetZ: targetPos.z,
     })
     addSfx(events, ab.kind === 'heal' ? 'SFX_HealChime' : isSpellOrHeal ? 'SFX_SpellCast' : 'SFX_SwordSwing')
+
+    // Boss wind-up: a boss's signature area attack is marked on the ground first and lands on its next
+    // turn, harder for the wait. Heroes who get clear take nothing.
+    if ((enemy.isBoss || enemy.tier === 'boss') && !canCastSelf && (ab.uses || isRechargeAbility(ab)) && (ab.radius || 0) >= 2 && (ab.kind === 'attack' || ab.kind === 'save')
+      && !(state.combat.telegraphs || []).some((t) => t.casterId === enemy.id)) {
+      if (!state.combat.telegraphs) state.combat.telegraphs = []
+      // Gathered power spreads one cell wider than the ordinary blast.
+      state.combat.telegraphs.push({ casterId: enemy.id, abilityId: ab.id, x: targetPos.x, z: targetPos.z, radius: (ab.radius || 2) + 1 })
+      events.floatingTexts.push({ x: targetPos.x, z: targetPos.z, text: `${ab.name.toUpperCase()} INCOMING`, color: '#ef4444' })
+      pushCombatLog(state, events, `⚠️ ${enemy.name} gathers power for ${ab.name}! It will strike the marked area on its next turn, harder for the wait. Get clear!`)
+      // Gathering power is a bonus action: it still makes an ordinary attack this turn if one reaches.
+      const fallback = availableAbilities.find((a) => a.id !== ab.id && a.target !== 'self' && !(a.radius && a.radius >= 2) && !isRechargeAbility(a)
+        && a.kind === 'attack' && isWithinAbilityRange({ x: curX, z: curZ }, attackTarget, a))
+      if (!fallback) return
+      ab = fallback
+    }
 
     const affectedTargets = canCastSelf
       ? (ab.radius && ab.radius > 0 && ab.kind !== 'buff' && ab.kind !== 'heal'
@@ -2061,6 +2126,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
   if (target.template && FOE_COUNTERSPELL.has(target.template)) parts.push(target.counterspellUsed ? 'Counterspell: spent this fight' : 'Counterspell: will snuff out one of your big spells (once a fight)')
   if (target.template && CALLS_FOR_HELP[target.template]) parts.push(target.calledForHelp ? 'Has already called for help' : 'Calls for help when badly hurt (reinforcements arrive a round later)')
+  if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push('Winds up its big area attacks a turn ahead: get out of the red area')
   if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
   if (target.template && STENCH.has(target.template)) parts.push('Stench: heroes beside it may be Poisoned (Resilience save)')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')

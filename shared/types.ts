@@ -1591,6 +1591,8 @@ export interface CombatState {
   /** Per-combatant turn resources for BG3-style shared initiative and independent character budgets */
   combatantResources?: Record<string, CombatantResource>
   /** Help a foe called for, arriving at the top of the given round. */
+  /** Boss wind-ups: a big area attack marked on the ground, released on the caster's next turn. */
+  telegraphs?: { casterId: string; abilityId: string; x: number; z: number; radius: number }[]
   /** A foe has already called for help this fight (one call per fight). */
   helpCalled?: boolean
   reinforcements?: { template: string; count: number; round: number; x: number; z: number; caller: string }[]

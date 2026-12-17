@@ -35,6 +35,9 @@ const VISION_NEAR_HIDDEN := 1.5
 var static_scene_container: Node3D
 var light_container: Node3D
 var surface_container: Node3D
+## Red danger zones of boss wind-ups.
+var telegraph_container: Node3D
+var telegraph_signature := 0
 var env_node: WorldEnvironment
 var sun_light: DirectionalLight3D
 var vfx_manager: VfxManager
@@ -149,6 +152,10 @@ func _ready() -> void:
 	surface_container = Node3D.new()
 	surface_container.name = "Surfaces"
 	add_child(surface_container)
+
+	telegraph_container = Node3D.new()
+	telegraph_container.name = "Telegraphs"
+	add_child(telegraph_container)
 
 	unit_scene_container = Node3D.new()
 	unit_scene_container.name = "Units"
@@ -375,6 +382,9 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 	var scene: Dictionary = state.get("scene", {})
 	if scene.is_empty():
 		return
+	var combat_v: Variant = state.get("combat", {})
+	var tgs: Array = (combat_v as Dictionary).get("telegraphs", []) if typeof(combat_v) == TYPE_DICTIONARY else []
+	_render_telegraphs(tgs)
 
 	var sid := str(scene.get("id", ""))
 	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
@@ -1654,3 +1664,51 @@ func show_aoe_template(cx: int, cz: int, radius: int, in_range: bool) -> void:
 	_aoe_node.mesh = st.commit()
 	_aoe_node.visible = true
 
+
+## Boss wind-ups: every cell the blow will land on glows red and pulses, so heroes can get clear.
+func _render_telegraphs(tgs: Array) -> void:
+	var sig := hash(tgs)
+	if sig == telegraph_signature:
+		return
+	telegraph_signature = sig
+	_clear_children(telegraph_container)
+	for t_v: Variant in tgs:
+		if typeof(t_v) != TYPE_DICTIONARY:
+			continue
+		var t: Dictionary = t_v
+		var cx := int(t.get("x", 0))
+		var cz := int(t.get("z", 0))
+		var r := int(t.get("radius", 2))
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.12, 0.08, 0.3)
+		mat.no_depth_test = false
+		for dx in range(-r, r + 1):
+			for dz in range(-r, r + 1):
+				var gx := cx + dx
+				var gz := cz + dz
+				if gx < 0 or gz < 0 or gx >= scene_width or gz >= scene_depth:
+					continue
+				var tile := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(tile_size * 0.94, 0.03, tile_size * 0.94)
+				bm.material = mat
+				tile.mesh = bm
+				tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				tile.position = Vector3((gx + 0.5) * tile_size, ground_y(gx, gz) + 0.06, (gz + 0.5) * tile_size)
+				telegraph_container.add_child(tile)
+		var lbl := Label3D.new()
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
+		lbl.text = "⚠ INCOMING: get clear"
+		lbl.font_size = 52
+		lbl.pixel_size = 0.0048
+		lbl.outline_size = 10
+		lbl.modulate = Color(1.0, 0.45, 0.35)
+		lbl.position = Vector3((cx + 0.5) * tile_size, ground_y(cx, cz) + 1.2, (cz + 0.5) * tile_size)
+		telegraph_container.add_child(lbl)
+		# Bound to the label, so the pulse stops when the zone is cleared.
+		var pulse := lbl.create_tween().set_loops()
+		pulse.tween_property(mat, "albedo_color:a", 0.5, 0.55).set_trans(Tween.TRANS_SINE)
+		pulse.tween_property(mat, "albedo_color:a", 0.18, 0.55).set_trans(Tween.TRANS_SINE)

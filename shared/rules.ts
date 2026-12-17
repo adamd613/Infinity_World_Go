@@ -2240,8 +2240,8 @@ export const DIFFICULTY_TUNING: Record<'explorer' | 'balanced' | 'tactician', { 
 export function applyDifficulty(e: Entity, mode: 'explorer' | 'balanced' | 'tactician' = 'balanced'): Entity {
   if (e.difficultyMod || e.faction === 'party') return e
   const t = DIFFICULTY_TUNING[mode] || DIFFICULTY_TUNING.balanced
-  // Bosses already carry their own legendary traits: only half the HP change applies to them.
-  const hpMult = e.isBoss || e.tier === 'boss' ? 1 + (t.hp - 1) / 2 : t.hp
+  // Bosses get the full HP change too: their wind-ups give heroes a turn to get clear.
+  const hpMult = t.hp
   e.maxHp = Math.max(1, Math.round(e.maxHp * hpMult))
   e.hp = Math.max(1, Math.round(e.hp * hpMult))
   e.difficultyMod = { hit: t.hit, dmg: t.dmg }

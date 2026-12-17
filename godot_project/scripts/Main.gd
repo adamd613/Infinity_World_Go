@@ -3688,3 +3688,10 @@ func _shoot_exits() -> void:
 	await _capture_shot("autotest_02y_reveal.png")
 	reveal_hold_for_test = false
 	print("[IWAutoTest] REVEAL_SHOT interactables=%d exits=%d" % [scene_builder.interactables_by_id.size(), scene_builder.exit_labels.size()])
+	# A boss wind-up zone, drawn as the client would for state.combat.telegraphs.
+	if not hero.is_empty():
+		scene_builder._render_telegraphs([{"casterId": "fixture", "abilityId": "fixture", "x": int(hero.get("x", 0)) + 1, "z": int(hero.get("z", 0)) - 2, "radius": 2}])
+		await get_tree().create_timer(0.4).timeout
+		await _capture_shot("autotest_02z_windup.png")
+		scene_builder._render_telegraphs([])
+		print("[IWAutoTest] WINDUP_SHOT")
