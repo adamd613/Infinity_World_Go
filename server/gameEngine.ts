@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  hasSunlightSensitivity,
   areaHitsAllies,
   hasSculptSpells,
   RAMPAGE,
@@ -1784,6 +1785,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
   if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
+  if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
   if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')
   if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')

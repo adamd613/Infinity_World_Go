@@ -4,7 +4,7 @@
  * Core roll:  d20 + attribute modifier + proficiency  ≥  target Defense / Difficulty
  * Attributes: Might, Agility, Resilience, Intellect, Awareness, Presence
  */
-import { DARK, sceneLightAt, seenLight } from './light.js'
+import { BRIGHT, DARK, sceneLightAt, seenLight } from './light.js'
 import type {
   Ability,
   Appearance,
@@ -2719,6 +2719,11 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       terrainDisadv = true
       coverTag += ` [${terrain.obscuredReason} - Disadv]`
     }
+    // Sunlight Sensitivity: creatures of the dark fight badly in bright light.
+    if (hasSunlightSensitivity(attacker) && sceneLightAt(o.scene, attacker.x, attacker.z) === BRIGHT) {
+      terrainDisadv = true
+      coverTag += ' [Sunlight - Disadv]'
+    }
   }
   // Creatures give half cover (5e): a ranged shot past someone standing in the way meets +2 Defense,
   // unless terrain cover already applies or the shooter is a Sharpshooter.
@@ -3724,6 +3729,12 @@ export function areaHitsAllies(ab: Ability): boolean {
 /** Evokers (Sculpt Spells) keep allies safe from their own area spells. */
 export function hasSculptSpells(e: Entity): boolean {
   return e.subclass?.toLowerCase() === 'evoker' || Boolean(e.passives?.includes('Sculpt Spells'))
+}
+
+/** Creatures of the dark that attack at disadvantage while standing in bright light (5e Sunlight Sensitivity). */
+export function hasSunlightSensitivity(e: Entity): boolean {
+  if (e.faction === 'party') return false
+  return e.template === 'vampire_spawn' || /drow|duergar|kobold|grimlock|vampire/i.test(`${e.template || ''} ${e.name || ''}`)
 }
 
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */

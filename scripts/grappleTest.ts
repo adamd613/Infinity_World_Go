@@ -194,7 +194,11 @@ test('Friendly fire: a Fireball catches allies in the blast unless the caster is
       caster.abilityUses = { ...(caster.abilityUses || {}), fireball: 3 }
       caster.subclass = evoker ? 'evoker' : undefined
       caster.passives = (caster.passives || []).filter((p: string) => p !== 'Sculpt Spells')
-      const foe = createEnemy('skeleton_warrior' as any, 'f', undefined, caster.x + 5, caster.z, 1)
+      // A clear, flat field so line of sight never depends on the random starter map.
+      for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+      if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+      caster.x = 2; caster.z = 2
+      const foe = createEnemy('skeleton_warrior' as any, 'f', undefined, 7, 2, 1)
       foe.disposition = 'hostile'
       foe.hp = foe.maxHp = 200
       s.entities.f = foe
@@ -221,4 +225,15 @@ test('Basilisk gaze: a failed save starts turning a hero to stone; failing again
   h.conditions = [c1.condition]
   const second = resolveSaveAbility(b, h, ABILITIES.petrifying_gaze, () => 0.01, { others: [b, h] })
   assert.ok(second.effects.some((e: any) => e.type === 'condition' && e.condition.name === 'Petrified'))
+})
+
+test('Sunlight Sensitivity: a vampire spawn attacks at disadvantage in bright light, not in the dark', async () => {
+  const { createEnemy } = await import('../shared/rules.js')
+  const v: any = createEnemy('vampire_spawn' as any, 'v', undefined, 1, 1, 3)
+  const h: any = { id: 'p', name: 'Hero', faction: 'party', level: 3, hp: 30, maxHp: 30, defense: 12, x: 2, z: 1, conditions: [], attributes: {} }
+  const scene: any = { width: 4, depth: 4, theme: 'meadow', obstacles: [], surfaces: [], interactables: [] }
+  const lit = resolveAttack(v, h, { label: 'Bite', attribute: 'might', dice: '1d6', melee: true, scene, others: [v, h], rng: () => 0.5 } as any)
+  assert.ok(/Sunlight/.test(lit.rolls[0].label), lit.rolls[0].label)
+  const dark = resolveAttack(v, h, { label: 'Bite', attribute: 'might', dice: '1d6', melee: true, scene: { ...scene, lightMap: '0000000000000000' }, others: [v, h], rng: () => 0.5 } as any)
+  assert.ok(!/Sunlight/.test(dark.rolls[0].label))
 })
