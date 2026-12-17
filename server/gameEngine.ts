@@ -997,9 +997,12 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   )
 
   if (ab.target !== 'self' && (dist > maxRange || needsReposition) && state.scene) {
-    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemyId] })
+    // Foes may move through each other's spaces (as in 5e), just never stop on one: a pack in a corridor no longer jams.
+    const packmates = Object.values(state.entities).filter((o) => o.id !== enemyId && o.hp > 0 && o.faction === enemy.faction).map((o) => o.id)
+    const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemyId], passThrough: packmates })
     const field = flood(grid, { x: curX, z: curZ }, 100)
     let bestCell: GridPoint | null = tacticalPlan?.preferredMoveCell ?? null
+    if (bestCell && grid.noStop?.has(idx(grid, bestCell.x, bestCell.z))) bestCell = null
     let bestScore = Infinity
     let foundInRange = false
 
@@ -1008,7 +1011,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
         for (let cx = 0; cx < grid.w; cx++) {
           const ci = idx(grid, cx, cz)
           const walkDist = field.dist[ci]
-          if (!Number.isFinite(walkDist)) continue
+          if (!Number.isFinite(walkDist) || grid.noStop?.has(ci)) continue
           const dTarget = chebyshev({ x: cx, z: cz }, target)
           const inRange = dTarget <= maxRange
           if (inRange) {
@@ -1030,6 +1033,8 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       if (fullPath && fullPath.length > 0) {
         const maxSpeed = state.combat.combatantResources?.[enemyId]?.movementLeft ?? effectiveSpeed(enemy, state.combat.round, true)
         const stepPath = fullPath.slice(0, maxSpeed)
+        // Out of movement on a packmate's square: stop short instead.
+        while (stepPath.length && grid.noStop?.has(idx(grid, stepPath[stepPath.length - 1].x, stepPath[stepPath.length - 1].z))) stepPath.pop()
         let currentPt = { x: curX, z: curZ }
         const walkedEnemyPath: GridPoint[] = [{ ...currentPt }]
         let enemyInterrupted = false

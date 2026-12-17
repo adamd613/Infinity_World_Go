@@ -40,7 +40,7 @@ import type {
 } from './types.js'
 import { OBSTACLE_HEIGHT } from './types.js'
 import { Rng, hashString, mulberry32 } from './dice.js'
-import { ENEMY_TEMPLATES, ENEMY_TEMPLATE_IDS, getScaledEnemyStats } from './rules.js'
+import { ABILITIES, ENEMY_TEMPLATES, ENEMY_TEMPLATE_IDS, getScaledEnemyStats } from './rules.js'
 import { PARTY_LEVEL_THRESHOLDS, getEncounterMultiplier, getPartyThresholds, calculateEncounterRating, formatCr, xpToCr } from './combatRating.js'
 import { buildGrid, flood, idx, inBounds, mainRegion, nearestFree } from './grid.js'
 import { generateScenePuzzle } from './puzzles.js'
@@ -10580,6 +10580,22 @@ function keepSpawnsReachable(scene: SceneBlueprint): void {
     taken.add(idx(g, ok.x, ok.z))
     return ok
   })
+  // Foes too: one walled into a nook (a cube behind a wall of racks) could never be reached or come out.
+  for (const e of scene.enemies) {
+    const i = idx(g, e.x, e.z)
+    // Archers and casters may keep a perch out of reach: they can still shoot, and be shot.
+    const shooter = (ENEMY_TEMPLATES[e.template]?.abilities || []).some((a) => (ABILITIES[a]?.range || 1) >= 4)
+    if ((region[i] || shooter) && !taken.has(i)) {
+      taken.add(i)
+      continue
+    }
+    const spot = nearestFree(g, e.x, e.z, taken)
+    if (spot) {
+      e.x = spot.x
+      e.z = spot.z
+    }
+    taken.add(idx(g, e.x, e.z))
+  }
 }
 
 export interface CampThemeConfig {
