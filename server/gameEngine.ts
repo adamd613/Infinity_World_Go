@@ -43,6 +43,7 @@ import {
   maxHpFor,
   resolveAbility,
   adjustForAffinity,
+  syncWeaponAction,
   damageAffinity,
   rollDeathSave,
   resolveOpportunityAttack,
@@ -1029,6 +1030,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
           pushCombatLog(state, events, `${ent.name} takes ${burnDmg} fire damage from Burning.`)
           events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${burnDmg} Fire`, color: '#f97316' })
         }
+        if (ent.hp > 0) tickBleeding(state, ent, events)
         if (ent.hp > 0 && hasCondition(ent, 'sanctified') && ent.hp < ent.maxHp) {
           applyEffect(state, { type: 'heal', targetId: ent.id, amount: 3 })
           pushCombatLog(state, events, `${ent.name} regenerates +3 HP from Sanctified aura.`)
@@ -1095,6 +1097,10 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
           processSlainEnemies(state, undefined, [livingActor], events)
           skipTurn = true
         }
+      }
+      if (!skipTurn && livingActor.hp > 0 && tickBleeding(state, livingActor, events)) {
+        processSlainEnemies(state, undefined, [livingActor], events)
+        skipTurn = true
       }
       if (!skipTurn && livingActor.hp > 0 && hasCondition(livingActor, 'sanctified') && livingActor.hp < livingActor.maxHp) {
         applyEffect(state, { type: 'heal', targetId: livingActor.id, amount: 3 })
@@ -1434,6 +1440,17 @@ function affinityNote(target: Entity, damageType?: string): string {
   ].filter(Boolean)
   if (known.length) parts.push(known.join(' · '))
   return parts.join('\n')
+}
+
+/** Bleeding: 1d4 slashing at the start of the turn. Returns true if it was fatal. */
+function tickBleeding(state: GameState, ent: Entity, events: EventSink): boolean {
+  if (!hasCondition(ent, 'bleeding')) return false
+  const raw = Math.floor(Math.random() * 4) + 1
+  const dmg = adjustForAffinity(ent, raw, 'slashing').amount
+  applyEffect(state, { type: 'damage', targetId: ent.id, amount: dmg, damageType: 'slashing' })
+  pushCombatLog(state, events, `🩸 ${ent.name} bleeds for ${dmg} damage.`)
+  events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${dmg} Bleed`, color: '#dc2626' })
+  return ent.hp <= 0
 }
 
 function hasLockpicks(state: GameState): boolean {
@@ -2595,6 +2612,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         pushSystemLog(state, events, res.message)
       }
       annotateGear(state)
+      for (const m of Object.values(state.entities)) syncWeaponAction(m)
       ensureFacings(state)
       const stock = ensureShopStock(state, npc)
       shop = {
@@ -2776,6 +2794,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   annotateGear(state)
+  for (const m of Object.values(state.entities)) syncWeaponAction(m)
   ensureFacings(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
 

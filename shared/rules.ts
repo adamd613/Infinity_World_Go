@@ -123,6 +123,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   iron_bulwark: { name: 'Iron Bulwark', icon: '🛡️', description: '+3 Defense.' },
   shadow_clone: { name: 'Shadow Clone', icon: '👥', description: '+3 Defense from illusory decoys.' },
   sanctified: { name: 'Sanctuary Field', icon: '🕊️', description: '+3 Defense and regenerates 3 HP at the start of each turn.' },
+  bleeding: { name: 'Bleeding', icon: '🩸', description: 'Takes 1d4 slashing damage at the start of each turn.' },
   concentrating: { name: 'Concentrating', icon: '🔮', description: 'Holding a spell in place. Only one at a time; taking damage calls for a Resilience save (DC 10 or half the damage) or the spell ends.' },
   call_of_the_wild: { name: 'Call of the Wild', icon: '🦅', description: '+3 Speed and +2 to attack rolls and saving throws.' },
 }
@@ -154,6 +155,13 @@ const A = (a: Ability) => a
 
 export const ABILITIES: Record<string, Ability> = {
   // Common (BG3 Standard Tactical Toolkit)
+  // Weapon actions: granted by the weapon in hand (see WEAPON_ACTION_BY_FAMILY), once per short rest.
+  concussive_smash: A({ id: 'concussive_smash', name: 'Concussive Smash', icon: '🔨', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8', damageType: 'bludgeoning', applies: { id: 'viciously_mocked', name: 'Dazed', turns: 2 }, uses: 1, recharge: 'short_rest', description: 'Weapon action (maces, hammers, flails): a ringing blow for 1d8 bludgeoning that leaves the foe Dazed, attacking with disadvantage for 2 turns (1/Short Rest).' }),
+  lacerate: A({ id: 'lacerate', name: 'Lacerate', icon: '🩸', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d8', damageType: 'slashing', applies: { id: 'bleeding', name: 'Bleeding', turns: 3 }, uses: 1, recharge: 'short_rest', description: 'Weapon action (swords, axes): a deep cut for 1d8 slashing that leaves the foe Bleeding for 1d4 a turn, 3 turns (1/Short Rest).' }),
+  piercing_lunge: A({ id: 'piercing_lunge', name: 'Piercing Lunge', icon: '🗡️', cost: 'action', kind: 'attack', target: 'enemy', range: 2, attribute: 'agility', dice: '1d10', damageType: 'piercing', uses: 1, recharge: 'short_rest', description: 'Weapon action (daggers, rapiers, spears): lunge 10 ft for 1d10 piercing (1/Short Rest).' }),
+  topple: A({ id: 'topple', name: 'Topple', icon: '🌀', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d6', damageType: 'bludgeoning', applies: makeCondition('prone', 1), uses: 1, recharge: 'short_rest', description: 'Weapon action (staves): sweep the legs for 1d6 bludgeoning and knock the foe Prone (1/Short Rest).' }),
+  hamstring_shot: A({ id: 'hamstring_shot', name: 'Hamstring Shot', icon: '🏹', cost: 'action', kind: 'attack', target: 'enemy', range: 12, attribute: 'agility', dice: '1d8', damageType: 'piercing', applies: { id: 'rooted', name: 'Hamstrung', turns: 2 }, uses: 1, recharge: 'short_rest', description: 'Weapon action (bows): an arrow to the leg for 1d8 piercing; the foe cannot move for 2 turns (1/Short Rest).' }),
+
   dash: A({ id: 'dash', name: 'Dash', icon: '💨', cost: 'action', kind: 'utility', target: 'self', range: 0, attribute: 'agility', description: 'Double your remaining movement this turn (Action).' }),
   shove: A({ id: 'shove', name: 'Shove', icon: '✋', cost: 'bonus', kind: 'save', target: 'enemy', range: 1, attribute: 'might', saveAttribute: 'might', applies: makeCondition('prone', 1), description: 'Knock an adjacent foe prone and shove them back (Bonus Action, Might save).' }),
   jump: A({ id: 'jump', name: 'Jump', icon: '🦘', cost: 'bonus', kind: 'utility', target: 'tile', range: 5, attribute: 'might', description: 'Leap across the battlefield (up to 25 ft / 5 cells), clearing difficult terrain, ground hazards, and reaching elevated platforms (Bonus Action).' }),
@@ -3288,6 +3296,44 @@ export interface AbilityContext {
 }
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
+export type WeaponFamily = 'bludgeon' | 'blade' | 'point' | 'staff' | 'bow'
+export const WEAPON_ACTION_BY_FAMILY: Record<WeaponFamily, string> = {
+  bludgeon: 'concussive_smash',
+  blade: 'lacerate',
+  point: 'piercing_lunge',
+  staff: 'topple',
+  bow: 'hamstring_shot',
+}
+const WEAPON_ACTION_IDS = new Set(Object.values(WEAPON_ACTION_BY_FAMILY))
+
+/** What kind of weapon an item is, from its name: wands, orbs and lutes have none. */
+export function weaponFamily(item?: { name?: string; description?: string }): WeaponFamily | undefined {
+  if (!item?.name) return undefined
+  const n = item.name.toLowerCase()
+  if (/\b(wand|rod|orb|lute|tome|grimoire|focus|holy symbol|chalice|ledger|spyglass)\b/.test(n)) return undefined
+  if (/\b(bow|longbow|shortbow|crossbow|sling)\b/.test(n)) return 'bow'
+  if (/\b(staff|quarterstaff|stave)\b/.test(n)) return 'staff'
+  if (/\b(mace|hammer|warhammer|maul|flail|club|morningstar|cudgel|knuckle|gauntlet)/.test(n)) return 'bludgeon'
+  if (/\b(dagger|daggers|rapier|spear|pike|athame|stiletto|trident|lance|glaive|halberd|kris)/.test(n)) return 'point'
+  if (/\b(sword|broadsword|longsword|greatsword|blade|axe|hatchet|scimitar|cutlass|sabre|saber|falchion|katana|cleaver|sickle)/.test(n)) return 'blade'
+  return undefined
+}
+
+/** Gives a hero the weapon action of the weapon in their main hand, and takes away any other. */
+export function syncWeaponAction(e: Entity): void {
+  if (e.faction !== 'party') return
+  const fam = weaponFamily(e.equipment?.mainHand)
+  const want = fam ? WEAPON_ACTION_BY_FAMILY[fam] : undefined
+  const have = (e.abilities || []).filter((id) => WEAPON_ACTION_IDS.has(id))
+  if (have.length === (want ? 1 : 0) && (!want || have[0] === want)) return
+  e.abilities = (e.abilities || []).filter((id) => !WEAPON_ACTION_IDS.has(id))
+  if (want) {
+    e.abilities.push(want)
+    if (!e.abilityUses) e.abilityUses = {}
+    if (e.abilityUses[want] === undefined) e.abilityUses[want] = ABILITIES[want].uses ?? 1
+  }
+}
+
 export interface DamageAffinity {
   resist?: string[]
   vulnerable?: string[]

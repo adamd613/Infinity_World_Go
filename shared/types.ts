@@ -200,6 +200,7 @@ export type ConditionId =
   | 'sanctified'
   | 'call_of_the_wild'
   | 'concentrating'
+  | 'bleeding'
 
 export interface Condition {
   id: ConditionId
