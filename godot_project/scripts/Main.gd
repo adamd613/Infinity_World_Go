@@ -2773,6 +2773,14 @@ func _run_autotest_sequence() -> void:
 			await get_tree().create_timer(0.6).timeout
 			await _capture_shot("autotest_02t_kit_props.png")
 			scene_builder.apply_game_state(GameBridge.game_state, {}, GameBridge.active_entity_id)
+		# Visual check of the subtitle reveal: words fill in place, rows never shift.
+		var long_txt := "The wind drops all at once. Somewhere below the ridge a bell rings three times, slow and cracked, and every bird in the pines goes quiet. Old Brand sets down his ale, wipes his beard with the back of a scarred hand, and looks at each of you in turn as if he is counting heads. When he finally speaks his voice is low and careful, the way men talk near a sleeping animal. The last company that went up that path came back with one fewer man and would not say why."
+		dialogue_stage.present(long_txt, [], "narration", "")
+		await get_tree().create_timer(1.6).timeout
+		await _capture_shot("autotest_02s_reveal_a.png")
+		await get_tree().create_timer(2.2).timeout
+		await _capture_shot("autotest_02s_reveal_b.png")
+		dialogue_stage.hide_now()
 		# Visual check of the Bestiary page with a fixture entry (not part of the real game state).
 		GameBridge.game_state["bestiary"] = {"gnoll_hunter": {"name": "Gnoll Hunter", "description": "A hyena-headed raider with a longbow.", "defeated": 3, "notes": "Pack Tactics: advantage when an ally is beside you\nCalls for help when badly hurt (reinforcements arrive a round later)", "firstScene": "Ashen Hollow"}}
 		modals_overlay.current_journal_tab = "bestiary"

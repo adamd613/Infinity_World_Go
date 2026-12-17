@@ -232,9 +232,10 @@ func stream_text(text: String, tag: Dictionary, in_combat: bool) -> void:
 		_clear_choices()
 		input_row.visible = false
 		hint_lbl.text = ""
-	var bb := _md_to_bbcode(text)
-	body_lbl.text = "[center]%s[/center]" % bb
-	body_lbl.visible_characters = int(_stream_shown)
+	# Hold the words until the whole reply is in: then they are laid out once, in their final
+	# place, and fill in word by word. Streaming them in made rows appear and push the text up.
+	body_lbl.text = ""
+	hint_lbl.text = "…"
 	_layout.call_deferred()
 
 
@@ -261,16 +262,45 @@ func _on_narrator_started(seconds: float, spoken_chars: int) -> void:
 		_start_reveal(_serial, seconds, spoken_chars)
 
 
-func _process(delta: float) -> void:
-	if _streaming and _voice_sync():
-		# Hold the words back while the reply streams in: they'll appear with the voice.
-		body_lbl.visible_characters = 0
-		hint_lbl.text = "…"
+## Long narration stays a subtitle: at most this many lines show, scrolling on as the words come.
+const MAX_BODY_LINES := 4
+var _body_clamped := false
+var _page_top := -1
+
+
+func _clamp_body() -> void:
+	if not panel.visible:
 		return
-	if _streaming:
-		var total := body_lbl.get_total_character_count()
-		_stream_shown = minf(float(total), _stream_shown + delta * READ_CHARS_PER_SEC * 1.3)
-		body_lbl.visible_characters = int(_stream_shown)
+	var lines := body_lbl.get_line_count()
+	if lines <= MAX_BODY_LINES:
+		if _body_clamped:
+			_body_clamped = false
+			body_lbl.fit_content = true
+			body_lbl.scroll_active = false
+			body_lbl.custom_minimum_size.y = 0
+		return
+	var line_h := float(body_lbl.get_content_height()) / maxf(1.0, float(lines))
+	if not _body_clamped:
+		_body_clamped = true
+		body_lbl.fit_content = false
+		body_lbl.scroll_active = true
+		body_lbl.custom_minimum_size.y = ceilf(line_h * MAX_BODY_LINES) + 4.0
+		body_lbl.get_v_scroll_bar().modulate.a = 0.0  # wheel-scrollable, no bar
+		_layout.call_deferred()
+	# Turn the page when the words reach the end of it: whole pages, never a creeping scroll.
+	if body_lbl.visible_ratio < 1.0:
+		var shown := body_lbl.visible_characters
+		if shown < 0:
+			shown = body_lbl.get_total_character_count()
+		var cur := body_lbl.get_character_line(maxi(0, shown - 1))
+		var page_top := (cur / MAX_BODY_LINES) * MAX_BODY_LINES
+		if page_top != _page_top:
+			_page_top = page_top
+			body_lbl.scroll_to_line(page_top)
+
+
+func _process(_delta: float) -> void:
+	_clamp_body()
 
 
 ## Shows one DM reply. `options` come from Main._split_choices (tag, desc).
@@ -291,6 +321,8 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	head.visible = not speaker.is_empty() or is_conversation()
 	var bb := _md_to_bbcode(body)
 	body_lbl.text = "[center]%s[/center]" % bb
+	_page_top = -1
+	body_lbl.scroll_to_line(0)
 	_feed.clear()
 	_pending_options = options.duplicate()
 	if is_conversation() and not _has_leave(_pending_options):
