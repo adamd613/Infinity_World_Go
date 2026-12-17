@@ -50,6 +50,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  weatherNote,
   CALLS_FOR_HELP,
   reactionOn,
   TOGGLEABLE_REACTIONS,
@@ -535,6 +536,23 @@ function arriveReinforcements(state: GameState, round: number, events: EventSink
     }
     pushCombatLog(state, events, `⚔️ Reinforcements answer ${r.caller}'s call: ${r.count > 1 ? `${r.count} more foes join` : 'another foe joins'} the fight!`)
     events.floatingTexts.push({ x: r.x, z: r.z, text: 'REINFORCEMENTS', color: '#ef4444' })
+  }
+}
+
+/** Rain and storms put out the fight's fires at the top of each round. */
+function weatherTick(state: GameState, events: EventSink): void {
+  const w = state.scene?.ambient?.weather
+  if (!state.scene || (w !== 'rain' && w !== 'heavy_storm')) return
+  const fires = (state.scene.surfaces || []).filter((s) => s.type === 'fire')
+  if (fires.length) {
+    state.scene.surfaces = (state.scene.surfaces || []).filter((s) => s.type !== 'fire')
+    pushCombatLog(state, events, `🌧️ The ${w === 'rain' ? 'rain' : 'storm'} hisses on the flames and puts them out.`)
+  }
+  for (const e of Object.values(state.entities)) {
+    if (e.hp > 0 && hasCondition(e, 'burning')) {
+      e.conditions = e.conditions.filter((c) => c.id !== 'burning')
+      events.floatingTexts.push({ x: e.x, z: e.z, text: 'DOUSED', color: '#60a5fa' })
+    }
   }
 }
 
@@ -1409,6 +1427,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
       }
       lairAction(state, targetRound, events)
       arriveReinforcements(state, targetRound, events)
+      weatherTick(state, events)
     }
     let curIdx = targetIdx % state.combat.order.length
     let curRound = targetRound
@@ -1695,6 +1714,8 @@ function startCombat(
     ? `Hostile Spotted You! ${spotterInfo.enemyName} caught sight of ${spotterInfo.heroName}! Threat: ${encRating.difficultyLabel.toUpperCase()} (${encRating.encounterCr}, +${encRating.rawXp} XP).`
     : `Initiative Rolled! Threat: ${encRating.difficultyLabel.toUpperCase()} (${encRating.encounterCr}, +${encRating.rawXp} XP). Order: ${order.map((id) => state.entities[id]?.name).join(' -> ')}`
   pushCombatLog(state, events, alertText)
+  const wNote = weatherNote(state.scene?.ambient?.weather)
+  if (wNote) pushCombatLog(state, events, `🌦️ ${wNote}`)
   events.combatAlert = `${encRating.difficultyLabel.toUpperCase()} ENCOUNTER · ${encRating.encounterCr} (+${encRating.rawXp} XP)`
   addSfx(events, 'SFX_SwordSwing')
 

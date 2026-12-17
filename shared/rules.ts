@@ -2697,6 +2697,12 @@ export function checkAttackTerrain(
     obscured = true
     obscuredReason = 'Obscured by Distance & Mist'
   }
+  // Weather: storms, sand and snow swallow long shots.
+  const weatherRange = WEATHER_RANGE[scene.ambient?.weather || 'none']
+  if (!obscured && weatherRange && dist > weatherRange.range) {
+    obscured = true
+    obscuredReason = weatherRange.reason
+  }
 
   // Darkness: a target standing in a cell the attacker can't see into is heavily obscured.
   if (!obscured && scene.lightMap && seenLight(attacker, sceneLightAt(scene, target.x, target.z)) === DARK) {
@@ -4031,6 +4037,24 @@ export const CALLS_FOR_HELP: Record<string, { call: string; answer: string; coun
   sahuagin_raider: { call: 'clicks a shrill call into the water', answer: 'sahuagin_raider', count: 1 },
   harpy: { call: 'shrieks to the flock', answer: 'harpy', count: 1 },
   crypt_wight: { call: 'raises a hand, and the dead stir', answer: 'skeleton_warrior', count: 2 },
+}
+
+/** Weather that hides long shots: ranged attacks beyond `range` cells have disadvantage. */
+export const WEATHER_RANGE: Partial<Record<string, { range: number; reason: string }>> = {
+  heavy_storm: { range: 6, reason: 'Lashing storm' },
+  sandstorm: { range: 4, reason: 'Blinding sand' },
+  snow: { range: 8, reason: 'Driving snow' },
+}
+
+/** What the weather does in a fight, for the log and hover notes. */
+export function weatherNote(weather?: string): string | undefined {
+  switch (weather) {
+    case 'rain': return 'Rain: flames gutter out (fire surfaces fade, Burning ends at the top of each round).'
+    case 'heavy_storm': return 'Storm: ranged attacks beyond 6 cells have disadvantage; the rain puts out fires and Burning.'
+    case 'sandstorm': return 'Sandstorm: ranged attacks beyond 4 cells have disadvantage.'
+    case 'snow': return 'Snow: ranged attacks beyond 8 cells have disadvantage.'
+    default: return undefined
+  }
 }
 
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */

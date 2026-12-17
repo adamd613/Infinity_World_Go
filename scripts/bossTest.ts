@@ -572,3 +572,31 @@ test('Call for Help: a hurt gnoll howls, and another gnoll arrives the next roun
     Math.random = realRandom
   }
 })
+
+test('Weather: storms hide long shots and rain puts out fires', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy, checkAttackTerrain } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+  s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = []; s.scene.lightMap = undefined
+  s.scene.ambient = { ...(s.scene.ambient || {}), fogLevel: 'none', weather: 'heavy_storm' }
+  const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+  a.x = 1; a.z = 1; b.x = 1; b.z = 2
+  const far = createEnemy('gnarlkin_archer' as any, 'far', undefined, 9, 1, 1)
+  const near = createEnemy('gnarlkin_archer' as any, 'near', undefined, 5, 1, 1)
+  assert.equal(checkAttackTerrain(a, far, s.scene).obscured, true)
+  assert.equal(checkAttackTerrain(a, near, s.scene).obscured, false)
+  s.scene.ambient.weather = 'none'
+  assert.equal(checkAttackTerrain(a, far, s.scene).obscured, false)
+  s.scene.ambient.weather = 'rain'
+  far.disposition = 'hostile'
+  s.entities.far = far
+  a.conditions = [{ id: 'burning', name: 'Burning', turns: 3 }]
+  s.scene.surfaces = [{ x: 4, z: 4, type: 'fire', turns: 5 }]
+  s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'far'], combatantResources: {} }
+  let st = s
+  for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+  assert.ok(!st.scene.surfaces.some((x: any) => x.type === 'fire'))
+  assert.ok(!st.entities[a.id].conditions.some((c: any) => c.id === 'burning'))
+})
