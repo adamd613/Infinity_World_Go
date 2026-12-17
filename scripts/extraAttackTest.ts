@@ -65,3 +65,21 @@ test('Action Surge gives a level 2 vanguard a second Action, once per short rest
   const again = executeGameAction({ action: 'ability', state: two.state, actorId: s.partyIds[0], abilityId: 'action_surge', targetId: s.partyIds[0] } as any)
   assert.ok(again.systemMessages.some((m: string) => /no uses/.test(m)), again.systemMessages.join(' | '))
 })
+
+test('a blade in each hand grants an Off-Hand Strike; a shield does not', async () => {
+  const { syncWeaponAction } = await import('../shared/rules.js')
+  const hero: any = { faction: 'party', abilities: ['dash'], equipment: { mainHand: { name: 'Longsword', kind: 'weapon' }, offHand: { name: 'Parrying Stiletto', kind: 'weapon' } } }
+  syncWeaponAction(hero)
+  assert.ok(hero.abilities.includes('offhand_strike'))
+  hero.equipment.offHand = { name: 'Oak Round Shield', kind: 'armor' }
+  syncWeaponAction(hero)
+  assert.ok(!hero.abilities.includes('offhand_strike'))
+  const s = setup('shadowblade', 3)
+  const h = s.entities[s.partyIds[0]]
+  h.equipment = { mainHand: { name: 'Dagger', kind: 'weapon' }, offHand: { name: 'Dagger', kind: 'weapon' } }
+  syncWeaponAction(h)
+  const one = swing(s)
+  const jab = executeGameAction({ action: 'ability', state: one.state, actorId: h.id, abilityId: 'offhand_strike', targetId: 'foe' } as any)
+  assert.ok(!jab.systemMessages.some((m: string) => /already spent/.test(m)), jab.systemMessages.join(' | '))
+  assert.ok(jab.combatLines.some((l: string) => /Off-Hand/i.test(l)), jab.combatLines.join(' | '))
+})

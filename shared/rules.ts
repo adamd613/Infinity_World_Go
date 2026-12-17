@@ -234,6 +234,7 @@ export const ABILITIES: Record<string, Ability> = {
   meteor_strike: A({ id: 'meteor_strike', name: 'Meteor Strike', icon: '☄️', cost: 'action', kind: 'save', target: 'any', range: 12, radius: 3, attribute: 'intellect', saveAttribute: 'agility', dice: '5d8', damageType: 'fire', applies: makeCondition('burning', 2), uses: 1, recharge: 'long_rest', description: 'Call down a celestial meteor in radius 3: 5d8 fire damage (Agility save for half) and Burning for 2 turns on fail (1/Long Rest).' }),
 
   // Subclass: Chronoturge
+  offhand_strike: A({ id: 'offhand_strike', name: 'Off-Hand Strike', icon: '🗡️', cost: 'bonus', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d4', damageType: 'piercing', description: 'Two-weapon fighting: a quick jab with your off-hand blade for 1d4 + Agility piercing (Bonus Action).' }),
   action_surge: A({ id: 'action_surge', name: 'Action Surge', icon: '💢', cost: 'bonus', kind: 'utility', target: 'self', range: 0, attribute: 'might', uses: 1, recharge: 'short_rest', description: 'Push past your limits: gain one extra Action this turn. Costs no Action or Bonus Action (1/Short Rest).' }),
   temporal_haste: A({ id: 'temporal_haste', name: 'Temporal Haste', icon: '⌛', cost: 'bonus', kind: 'buff', target: 'ally', range: 6, attribute: 'intellect', applies: makeCondition('hasted', 2), uses: 2, recharge: 'long_rest', description: 'Accelerate an ally for 2 turns: +1 Action, +3 Speed, and +2 to attacks and saving throws (2/Long Rest).' }),
   time_dilation: A({ id: 'time_dilation', name: 'Time Dilation', icon: '⏳', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('slowed', 2), uses: 2, recharge: 'long_rest', description: 'Warp time around a hostile (Resilience save): halves movement speed and prevents Bonus Actions & Reactions for 2 turns (2/Long Rest).' }),
@@ -3404,8 +3405,20 @@ export function weaponFamily(item?: { name?: string; description?: string }): We
 }
 
 /** Gives a hero the weapon action of the weapon in their main hand, and takes away any other. */
+/** A light blade carried in the off hand (dagger, stiletto, short sword...), not a shield or focus. */
+export function hasOffhandWeapon(e: Entity): boolean {
+  const off = e.equipment?.offHand
+  if (!off || !e.equipment?.mainHand) return false
+  if (/great|maul|halberd|pike|glaive|bow|staff|lance|two-handed/i.test(off.name)) return false
+  return off.kind === 'weapon' || /dagger|stiletto|dirk|knife|short ?sword|scimitar|sickle|hand ?axe|kukri/i.test(off.name)
+}
+
 export function syncWeaponAction(e: Entity): void {
   if (e.faction !== 'party') return
+  // Two-weapon fighting: a blade in each hand grants an Off-Hand Strike.
+  const dual = hasOffhandWeapon(e)
+  if (dual && !(e.abilities || []).includes('offhand_strike')) e.abilities = [...(e.abilities || []), 'offhand_strike']
+  if (!dual && (e.abilities || []).includes('offhand_strike')) e.abilities = (e.abilities || []).filter((id) => id !== 'offhand_strike')
   const fam = weaponFamily(e.equipment?.mainHand)
   const want = fam ? WEAPON_ACTION_BY_FAMILY[fam] : undefined
   const have = (e.abilities || []).filter((id) => WEAPON_ACTION_IDS.has(id))
