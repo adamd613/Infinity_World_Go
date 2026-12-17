@@ -141,3 +141,11 @@ test('Creatures give half cover: a shot past someone in the way meets +2 Defense
   const clear = resolveAttack(archer, mage, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, others: [archer, tank, mage], rng: () => 0.5 } as any)
   assert.ok(!/Half Cover/.test(clear.rolls[0].label))
 })
+
+test("Hexblade's Curse: a Void Blade warlock's weapon attacks crit on 19", () => {
+  const w: any = { id: 'w', name: 'Hex', faction: 'party', subclass: 'void_blade', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { might: 14, presence: 16 } }
+  const foe: any = { id: 'f', name: 'Foe', faction: 'enemy', level: 1, hp: 50, maxHp: 50, defense: 12, x: 1, z: 0, conditions: [], attributes: {} }
+  const nineteen = () => 0.92 // d20 = 19
+  assert.equal(resolveAttack(w, foe, { label: 'Blade', attribute: 'might', dice: '1d8', melee: true, rng: nineteen } as any).rolls[0].critical, true)
+  assert.equal(resolveAttack(w, foe, { label: 'Blast', attribute: 'presence', dice: '1d10', melee: false, rng: nineteen } as any).rolls[0].critical, false)
+})

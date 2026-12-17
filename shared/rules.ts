@@ -2771,6 +2771,8 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const def = effectiveDefense(target, o.others) + defBonus
   const critThreshold =
     attacker.subclass?.toLowerCase() === 'hexblade' ||
+    // Hexblade's Curse (Void Blade warlocks): weapon attacks crit on 19-20.
+    ((attacker.subclass?.toLowerCase() === 'void_blade' || Boolean(attacker.passives?.includes("Hexblade's Curse"))) && (o.attribute === 'might' || o.attribute === 'agility')) ||
     (!o.melee && attacker.feats?.includes('spell_sniper')) ||
     Boolean(attacker.passives?.some((p) => p.includes('19–20') || p.includes('19-20')))
       ? 19
