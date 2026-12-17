@@ -127,6 +127,8 @@ import {
   togglePartyGroupAll,
   updateZoneSummary,
   useInventoryItem,
+  advanceClock,
+  sleepUntilMorning,
 } from '../shared/state.js'
 import {
   checkPassivePerception,
@@ -3260,6 +3262,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           const ent = state.entities[mid]
           if (ent && amt > 0) events.floatingTexts.push({ x: ent.x, z: ent.z, text: `+${amt} HP (Rest)`, color: '#38bdf8' })
         }
+        advanceClock(state, 1)
         pushSystemLog(state, events, res.message || 'The party finishes a Short Rest, recovering health and abilities.')
       }
     }
@@ -3274,6 +3277,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         pushSystemLog(state, events, res.message)
       } else {
         addSfx(events, 'SFX_RestCampfire')
+        sleepUntilMorning(state)
         for (const pid of state.partyIds) {
           const ent = state.entities[pid]
           if (ent) events.floatingTexts.push({ x: ent.x, z: ent.z, text: res.partial ? `+${res.healed[pid] || 0} HP (hungry)` : 'FULL HP RESTORED', color: res.partial ? '#f59e0b' : '#c084fc' })

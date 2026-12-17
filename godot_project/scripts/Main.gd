@@ -916,7 +916,8 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	var insp := int(state.get("inspiration", 0))
 	var loc_name := str(scene.get("name", "Unknown Realm")).to_upper()
 	var theme := str(scene.get("theme", "crypt")).to_upper()
-	location_lbl.text = "%s · %s   |   %d GP · ★ %d Insp" % [loc_name, theme, gold, insp]
+	var hour := int(state.get("hour", 9))
+	location_lbl.text = "%s · %s   |   DAY %d · %s   |   %d GP · ★ %d Insp" % [loc_name, theme, int(state.get("day", 1)), GameBridge.time_of_day(hour).to_upper(), gold, insp]
 	location_pill_panel.call_deferred("reset_size")
 	camp_btn.tooltip_text = "Leave camp" if is_camp else "Go to camp"
 	camp_btn.accessibility_name = camp_btn.tooltip_text
@@ -2775,6 +2776,18 @@ func _run_autotest_sequence() -> void:
 			tactical_cam.snap_world_point(Vector3((int(hl.x) - 1.0) * scene_builder.tile_size, 0, (int(hl.z) - 4.5) * scene_builder.tile_size))
 			await get_tree().create_timer(0.6).timeout
 			await _capture_shot("autotest_02t_kit_props.png")
+			# The world clock lights open-air areas: the same forest at noon, dusk and night.
+			var fst: Dictionary = st_state.duplicate(true)
+			fst.scene["theme"] = "forest"
+			fst.scene["isCamp"] = false
+			var keep_hour: Variant = GameBridge.game_state.get("hour", 9)
+			for hr in [13, 18, 23]:
+				GameBridge.game_state["hour"] = hr
+				scene_builder._rebuild_static_world(fst.scene)
+				await get_tree().create_timer(0.5).timeout
+				await _capture_shot("autotest_02q_hour_%d.png" % hr)
+			GameBridge.game_state["hour"] = keep_hour
+			scene_builder._rebuild_static_world(GameBridge.game_state.get("scene", {}))
 			# A sleeping unit (Sleep spell): little z's drift above it.
 			var sleeper: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
 			if is_instance_valid(sleeper):

@@ -2,7 +2,7 @@ import type { GameState, LogEntry } from './types.js'
 import { ARCHETYPES, RACES, attributeLine, describeEntityShort } from './rules.js'
 import { getOrigin } from './origins.js'
 import { calculateEncounterRating, getPartyThresholds } from './combatRating.js'
-import { isLogForScene } from './state.js'
+import { isLogForScene, timeOfDay } from './state.js'
 import { formatWorldBibleForPrompt } from './worldBible.js'
 
 export const DM_SYSTEM_PROMPT = `You are the AI Game Master (Dungeon Master) for Infinity World, an immersive fantasy & sci-fi tabletop RPG with tactical 3D combat.
@@ -413,6 +413,7 @@ export function buildStateContext(state?: GameState | null, actorId?: string): s
       : ''
   const sceneInfo = state.scene
     ? `Current Scene: "${state.scene.name}" (${state.scene.theme}, layout: ${state.scene.layout ?? 'open'})
+Time: Day ${state.day ?? 1}, ${timeOfDay(state.hour ?? 9)} (${String(state.hour ?? 9).padStart(2, '0')}:00). Let the hour colour the narration: light, who is about, what is open.
 Description: ${state.scene.description}
 Dimensions: ${state.scene.width}x${state.scene.depth} grid${recentLayoutsNote}
 Active Surfaces/Hazards: ${activeSurfacesSummary}${notableHazardProps ? `\nReactive Props/Hazards: ${notableHazardProps}` : ''}

@@ -1038,3 +1038,17 @@ test('Sleep puts foes to sleep until hurt; bosses are immune', async () => {
   applyEffect(s, { type: 'condition', targetId: 'f1', condition: makeCondition('asleep', 2) } as any)
   assert.ok(!s.entities.f1.conditions.some((c: any) => c.id === 'asleep'), 'bosses are immune')
 })
+
+// World clock: travel costs an hour, a short rest an hour, a long rest wakes the party next morning.
+test('World clock moves with travel and rests', async () => {
+  const { createStarterGameState, advanceClock, sleepUntilMorning, timeOfDay, enterScene } = await import('../shared/state.js')
+  const s: any = createStarterGameState({ character: { name: 'A', archetype: 'vanguard', race: 'human' } as any })
+  const d0 = s.day ?? 1, h0 = s.hour ?? 9
+  enterScene(s, { ...s.scene, id: 'elsewhere', name: 'Elsewhere' })
+  assert.equal(s.hour, h0 + 1)
+  advanceClock(s, 20)
+  assert.equal(s.day, d0 + 1)
+  sleepUntilMorning(s)
+  assert.equal(s.day, d0 + 2); assert.equal(s.hour, 8)
+  assert.equal(timeOfDay(23), 'night'); assert.equal(timeOfDay(18), 'dusk'); assert.equal(timeOfDay(8), 'morning')
+})

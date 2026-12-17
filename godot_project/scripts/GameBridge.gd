@@ -505,6 +505,16 @@ func check_bonus(ent: Dictionary, attr: String) -> int:
 	return bonus
 
 
+## Mirrors shared/state.ts timeOfDay.
+func time_of_day(hour: int) -> String:
+	if hour >= 5 and hour < 7: return "dawn"
+	if hour >= 7 and hour < 12: return "morning"
+	if hour >= 12 and hour < 17: return "afternoon"
+	if hour >= 17 and hour < 19: return "dusk"
+	if hour >= 19 and hour < 22: return "evening"
+	return "night"
+
+
 const SKILL_ATTR := {
 	"arcana": "intellect", "history": "intellect", "investigation": "intellect", "religion": "intellect",
 	"nature": "awareness", "perception": "awareness", "insight": "awareness", "medicine": "awareness", "survival": "awareness",

@@ -539,13 +539,31 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	var is_camp := bool(scene.get("isCamp", false))
 
 	var pal := _palette_for_theme(theme, is_camp)
+	# The hour of the world clock lights open-air areas: warm at dawn and dusk, moonlit at night.
+	var sun_energy := 0.7 if is_camp else 1.15
+	var outdoors := not is_camp and RegEx.create_from_string("crypt|cave|cavern|sewer|dungeon|catacomb|tomb|mine|abyss|vault|underdark|barrow|tavern|temple|castle|astral|space").search(theme) == null
+	if outdoors:
+		var tod := GameBridge.time_of_day(int(GameBridge.game_state.get("hour", 9)))
+		if tod == "night" or tod == "evening":
+			var moon := Color(0.55, 0.66, 0.95)
+			pal.sun = pal.sun.lerp(moon, 0.7)
+			pal.ambient = pal.ambient.lerp(Color(0.16, 0.2, 0.34), 0.6)
+			pal.sky = pal.sky.lerp(Color(0.02, 0.03, 0.07), 0.7)
+			pal.fog = pal.fog.lerp(Color(0.04, 0.05, 0.1), 0.6)
+			sun_energy = 0.55 if tod == "night" else 0.75
+		elif tod == "dawn" or tod == "dusk":
+			var ember := Color(1.0, 0.62, 0.38)
+			pal.sun = pal.sun.lerp(ember, 0.55)
+			pal.ambient = pal.ambient.lerp(Color(0.36, 0.26, 0.26), 0.35)
+			pal.sky = pal.sky.lerp(Color(0.2, 0.09, 0.07), 0.5)
+			sun_energy = 0.9
 	env_node.environment.fog_density = 0.011
 	env_node.environment.background_color = pal["sky"]
 	env_node.environment.ambient_light_color = pal["ambient"]
 	env_node.environment.fog_light_color = pal["fog"]
 	env_node.environment.volumetric_fog_albedo = pal["fog"].lightened(0.25)
 	sun_light.light_color = pal["sun"]
-	sun_light.light_energy = 0.7 if is_camp else 1.15
+	sun_light.light_energy = sun_energy
 
 	# Pick Poly Haven PBR material for floor & wall
 	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"]).duplicate()

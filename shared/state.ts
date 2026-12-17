@@ -667,8 +667,34 @@ export function pruneCampFromWorldAtlas(state: GameState): void {
 }
 
 /** Move into a new scene: party at the entry, scene enemies/NPCs spawned, combat cleared. Retains all created areas for future returns. */
+/** Hours of the world clock pass (travel, rests). */
+export function advanceClock(state: GameState, hours: number): void {
+  let h = (state.hour ?? 9) + hours
+  let d = state.day ?? 1
+  while (h >= 24) { h -= 24; d += 1 }
+  state.hour = h
+  state.day = d
+}
+
+export function timeOfDay(hour: number): 'dawn' | 'morning' | 'afternoon' | 'dusk' | 'evening' | 'night' {
+  if (hour >= 5 && hour < 7) return 'dawn'
+  if (hour >= 7 && hour < 12) return 'morning'
+  if (hour >= 12 && hour < 17) return 'afternoon'
+  if (hour >= 17 && hour < 19) return 'dusk'
+  if (hour >= 19 && hour < 22) return 'evening'
+  return 'night'
+}
+
+/** A long night's rest: the party wakes the next morning at eight. */
+export function sleepUntilMorning(state: GameState): void {
+  state.day = (state.day ?? 1) + 1
+  state.hour = 8
+}
+
 export function enterScene(state: GameState, scene: SceneBlueprint): void {
   if (!state.scenes) state.scenes = {}
+  // Getting somewhere takes time: each move to a new area costs an hour on the road.
+  if (state.scene && state.scene.id !== scene.id) advanceClock(state, 1)
 
   // 1. Strict Active Party Cap Enforcement (Max 4):
   // Guarantee active party never exceeds 4 heroes! Any excess beyond 4 MUST stay at camp!

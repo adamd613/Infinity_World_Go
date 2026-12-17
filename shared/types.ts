@@ -1724,6 +1724,9 @@ export interface CompanionApproval {
 export type DifficultyMode = 'explorer' | 'balanced' | 'tactician'
 
 export interface GameState {
+  /** World clock: day of the journey (from 1) and hour (0-23). Travel and rests move it on. Missing means day 1, 9:00. */
+  day?: number
+  hour?: number
   /** Like BG3: Explorer is gentler, Tactician is brutal. Missing means Balanced. */
   difficulty?: DifficultyMode
   /** BG3's Karmic Dice: after two misses in a row a hero's next missed attack is rerolled once. On unless false. */
