@@ -960,6 +960,23 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       enemy.abilityUses[ab.id] = Math.max(0, curUses - 1)
     }
 
+    // Counterspell: an Arcanist with a reaction left unravels a foe's big spell (one with limited uses) in the casting.
+    const isBigSpell = Boolean(ab.uses) && ['intellect', 'awareness', 'presence'].includes(ab.attribute) && ab.kind !== 'heal' && ab.kind !== 'buff'
+    if (isBigSpell) {
+      const counter = party(state).find((p) => p.hp > 0 && p.abilities?.includes('counterspell') && (p.abilityUses?.counterspell ?? 1) > 0
+        && chebyshev(p, enemy) <= 12 && (state.combat.combatantResources?.[p.id]?.reactionAvailable ?? true)
+        && !hasCondition(p, 'stunned') && !hasCondition(p, 'frozen') && !hasCondition(p, 'surprised'))
+      if (counter) {
+        if (!counter.abilityUses) counter.abilityUses = initialUses(counter.abilities || [])
+        counter.abilityUses.counterspell = (counter.abilityUses.counterspell ?? 1) - 1
+        ensureCombatantResource(state, counter).reactionAvailable = false
+        events.actionAnims.push({ entityId: counter.id, actionType: 'cast', targetX: enemy.x, targetZ: enemy.z })
+        events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'COUNTERSPELLED', color: '#a78bfa' })
+        pushCombatLog(state, events, `🚫 REACTION: ${counter.name} casts Counterspell! ${enemy.name}'s ${ab.name} unravels before it takes shape.`)
+        return
+      }
+    }
+
     const outcome = resolveAbility(enemy, ab, affectedTargets, {
       others: Object.values(state.entities),
       scene: state.scene || undefined,

@@ -184,3 +184,23 @@ test('set_difficulty switches the mode', async () => {
   const out = executeGameAction({ action: 'set_difficulty', state: createStarterGameState(), mode: 'tactician' } as any)
   assert.equal(out.state.difficulty, 'tactician')
 })
+
+test('a level 5 arcanist counterspells a foe\'s fireball once', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    const mage = s.entities[s.partyIds[0]]
+    mage.archetype = 'arcanist'; mage.level = 5; mage.abilities = ['ember_bolt', 'counterspell']; mage.abilityUses = { counterspell: 1 }
+    s.entities.cult = { id: 'cult', name: 'Cultist', faction: 'enemy', disposition: 'hostile', level: 5, hp: 40, maxHp: 40, defense: 12, speed: 0, x: mage.x + 3, z: mage.z, conditions: [], abilities: ['fireball'], abilityUses: { fireball: 2 }, attributes: { intellect: 16 } }
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'cult'], combatantResources: {} }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.ok(st.log.some((l: any) => /Counterspell/.test(l.text)), st.log.slice(-6).map((l: any) => l.text).join(' | '))
+    assert.equal(st.entities[mage.id].abilityUses.counterspell, 0)
+  } finally {
+    Math.random = realRandom
+  }
+})
