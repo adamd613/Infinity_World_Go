@@ -961,3 +961,19 @@ test('searching a corpse gives coins once', async () => {
   const r2 = executeGameAction({ action: 'interact', state: r.state, actorId: a.id, interactableId: 'body' } as any)
   assert.equal(r2.state.gold, gold0 + 7)
 })
+
+// Guidance cantrip: +1d4 on the next ability check, then spent.
+test('Guidance adds 1d4 to the next check and is used up', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState({ character: { name: 'W', archetype: 'warden', race: 'human' } as any })
+  s.scene.obstacles = []; s.scene.surfaces = []
+  const a = s.entities[s.leaderId]
+  assert.ok(a.abilities.includes('guidance'))
+  const r = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'guidance', targetId: a.id } as any)
+  assert.ok(r.state.entities[a.id].conditions.some((c: any) => c.id === 'guided'), 'guided after casting')
+  const r2 = executeGameAction({ action: 'skill_check', state: r.state, actorId: a.id, skill: 'persuasion', rollDc: 10 } as any)
+  const roll = r2.events?.rolls?.[0] ?? (r2 as any).rolls?.[0]
+  assert.ok(String(roll?.label || '').includes('Guidance'), JSON.stringify(roll))
+  assert.ok(!r2.state.entities[a.id].conditions.some((c: any) => c.id === 'guided'), 'spent')
+})

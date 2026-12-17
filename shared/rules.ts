@@ -108,6 +108,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   warded: { name: 'Warded', icon: '🛡️', description: '+2 Defense.' },
   stunned: { name: 'Stunned', icon: '💫', description: 'Loses its next turn.' },
   blessed: { name: 'Blessed', icon: '✨', description: '+2 to attack rolls and saving throws.' },
+  guided: { name: 'Guided', icon: '🙏', description: '+1d4 on the next ability check (Guidance).' },
   frozen: { name: 'Frozen', icon: '❄️', description: 'Cannot move on its next turn.' },
   surprised: { name: 'Surprised', icon: '😮', description: 'Caught off-guard by an ambush. Cannot move or take actions on its first turn.' },
   disengaged: { name: 'Disengaged', icon: '🏃💨', description: 'Moving does not provoke opportunity attacks for the rest of this turn.' },
@@ -278,6 +279,7 @@ export const ABILITIES: Record<string, Ability> = {
 
   // ─────────────────────────────────────────── Bard Abilities
   vicious_mockery: A({ id: 'vicious_mockery', name: 'Vicious Mockery', icon: '🎭', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'awareness', dice: '1d4+2', damageType: 'psychic', applies: makeCondition('viciously_mocked', 1), description: 'Psychic mockery (Awareness save): 1d4+2 psychic damage (half on save) and Rattled (Disadvantage on attacks for 1 turn).' }),
+  guidance: A({ id: 'guidance', name: 'Guidance', icon: '🙏', cost: 'action', kind: 'buff', target: 'ally', range: 2, attribute: 'awareness', applies: makeCondition('guided', 10), description: 'Cantrip: touch an ally (or yourself). Their next ability check gets +1d4, BG3-style. Cast it before a dialogue roll or a lock.' }),
   bardic_inspiration: A({ id: 'bardic_inspiration', name: 'Bardic Inspiration', icon: '🎵', cost: 'bonus', kind: 'buff', target: 'ally', range: 8, attribute: 'presence', applies: makeCondition('blessed', 3), uses: 3, recharge: 'short_rest', description: 'Inspire a companion with an uplifting melody: +2 to attacks and saving throws for 3 turns (3/Short Rest).' }),
   dissonant_whispers: A({ id: 'dissonant_whispers', name: 'Dissonant Whispers', icon: '🎶', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'presence', dice: '2d6', damageType: 'psychic', description: 'Whisper a discordant melody, dealing 2d6 + Presence psychic damage.' }),
   extra_strike: A({ id: 'extra_strike', name: 'Battle Flourish', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d8+2', damageType: 'slashing', description: 'A flamboyant dueling strike dealing 1d8+2 + Agility slashing damage.' }),
@@ -542,7 +544,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hpPerLevel: 6,
     defense: 15,
     speed: 5,
-    abilities: ['sanctified_mace', 'searing_light', 'radiant_mend', 'benediction', 'dash', 'healing_draught'],
+    abilities: ['sanctified_mace', 'searing_light', 'radiant_mend', 'benediction', 'guidance', 'dash', 'healing_draught'],
     color: '#f1c40f',
     companionName: 'Oswin Thale',
   },
@@ -568,7 +570,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hpPerLevel: 5,
     defense: 13,
     speed: 6,
-    abilities: ['vicious_mockery', 'bardic_inspiration', 'dissonant_whispers', 'dash', 'healing_draught'],
+    abilities: ['vicious_mockery', 'bardic_inspiration', 'dissonant_whispers', 'guidance', 'dash', 'healing_draught'],
     color: '#a855f7',
     companionName: 'Lyra Featherquill',
   },
@@ -3367,7 +3369,14 @@ export function rollCheck(actor: Entity, attribute: Attribute, dc: number, label
   }
   const reliable = actor.faction === 'party' && actor.archetype === 'shadowblade' && (actor.level || 1) >= 7 && d20.kept < 10
   if (reliable) d20 = { ...d20, kept: 10 }
+  // Guidance: +1d4 on this one check, then it is spent.
+  let guidance = 0
+  if (hasCondition(actor, 'guided')) {
+    guidance = 1 + Math.floor(rng() * 4)
+    actor.conditions = actor.conditions.filter((c) => c.id !== 'guided')
+  }
   const modifier =
+    guidance +
     attrMod(actor.attributes[attribute] ?? 10) +
     (actor.faction === 'party' ? proficiency(actor.level || 1) * (expertise ? 2 : 1) : 0) +
     (hasCondition(actor, 'blessed') ? 2 : 0) +
@@ -3375,7 +3384,7 @@ export function rollCheck(actor: Entity, attribute: Attribute, dc: number, label
   const total = d20.kept + modifier
   return {
     kind: 'check',
-    label: `${label} (${attribute[0].toUpperCase()}${attribute.slice(1)})${advantage !== 'none' ? ` [${advantage}]` : ''}${hasLucky ? ' [Lucky]' : ''}${expertise ? ' [Expertise]' : ''}${reliable ? ' [Reliable Talent]' : ''}`,
+    label: `${label} (${attribute[0].toUpperCase()}${attribute.slice(1)})${advantage !== 'none' ? ` [${advantage}]` : ''}${hasLucky ? ' [Lucky]' : ''}${expertise ? ' [Expertise]' : ''}${reliable ? ' [Reliable Talent]' : ''}${guidance ? ` [Guidance +${guidance}]` : ''}`,
     actorName: actor.name,
     dice: d20.dice,
     sides: 20,
@@ -3857,6 +3866,8 @@ export function heroBowAbility(e: Entity): Ability | undefined {
 export function ensureCommonTactics(e: Entity): void {
   if (e.faction !== 'party' || !e.abilities) return
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+  // Wardens and Bards know the Guidance cantrip (older heroes learn it here).
+  if ((e.archetype === 'warden' || e.archetype === 'bard') && !e.abilities.includes('guidance')) e.abilities.push('guidance')
   // Anyone with a bow can loose special arrows.
   if (heroBowAbility(e) && !e.abilities.includes('special_arrow')) e.abilities.push('special_arrow')
   // Summons: Beast Wardens call their spirit wolf; warlocks from level 3 bind a pact imp.
