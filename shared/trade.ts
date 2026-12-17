@@ -58,6 +58,10 @@ const WARES: Record<MerchantKind, Ware[]> = {
   arms: [
     { name: 'Steel Longsword', kind: 'weapon', slot: 'mainHand', bonuses: { might: 1 }, rarity: 'common', description: 'A well-balanced blade from the forge.' },
     { name: 'Hunting Shortbow', kind: 'weapon', slot: 'mainHand', bonuses: { agility: 1 }, rarity: 'common', description: 'Light yew bow with a waxed string.' },
+    { name: 'Arrow of Fire', kind: 'misc', qty: 3, rarity: 'common', description: 'A bow shot that bursts into flame: +2d4 fire and a fire surface where it lands.' },
+    { name: 'Arrow of Ice', kind: 'misc', qty: 3, rarity: 'common', description: 'A bow shot that freezes the ground: +1d6 cold and an ice surface where it lands.' },
+    { name: 'Arrow of Acid', kind: 'misc', qty: 2, rarity: 'uncommon', description: 'A bow shot that splashes acid: +2d4 acid and a toxic surface.', minLevel: 2 },
+    { name: 'Arrow of Roaring Thunder', kind: 'misc', qty: 2, rarity: 'uncommon', description: 'A bow shot that booms: +2d6 force and knocks the target back 2 squares.', minLevel: 2 },
     { name: 'Kite Shield', kind: 'armor', slot: 'offHand', bonuses: { defense: 2 }, rarity: 'common', description: 'Banded oak shield.' },
     { name: 'Chain Hauberk', kind: 'armor', slot: 'armor', bonuses: { defense: 2 }, rarity: 'common', description: 'Riveted mail shirt.' },
     { name: 'Iron Helm', kind: 'armor', slot: 'head', bonuses: { defense: 1 }, rarity: 'common', description: 'A plain open-faced helm.' },

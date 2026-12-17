@@ -2758,6 +2758,7 @@ export function itemUse(item: Item): ItemUse {
   const n = item.name.toLowerCase()
   const d = (item.description || '').toLowerCase()
   if (/alchemist|oil flask|water jug|flask of|bomb|grenade|acid vial|holy water/.test(n) || /throwable/.test(d)) return { kind: 'throw', cost: 'action' }
+  if (/\barrow of\b|\b(fire|ice|frost|acid|thunder) arrow/.test(n)) return { kind: 'none', cost: 'none', why: `Loose ${item.name} from a bow: pick Special Arrow on the action bar.` }
   if (/revivify/.test(n)) return { kind: 'revivify', cost: 'action' }
   if (/antitoxin|antidote/.test(n)) return { kind: 'cure_poison', cost: 'bonus' }
   if (/scroll of shield/.test(n)) return { kind: 'shield', cost: 'action' }

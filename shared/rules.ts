@@ -181,6 +181,7 @@ export const ABILITIES: Record<string, Ability> = {
   healing_draught: A({ id: 'healing_draught', name: 'Healing Draught', icon: '🧪', cost: 'bonus', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', dice: '2d4+2', description: 'Drink or administer a Healing Draught from the party pack.' }),
   disengage: A({ id: 'disengage', name: 'Disengage', icon: '🏃💨', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('disengaged', 1), description: 'Focus on defensive positioning (Action). Moving does not provoke opportunity attacks for the rest of this turn.' }),
   cunning_disengage: A({ id: 'cunning_disengage', name: 'Cunning Disengage', icon: '👟💨', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('disengaged', 1), description: 'Use rogue agility to slip away as a bonus action. Moving does not provoke opportunity attacks for the rest of this turn.' }),
+  special_arrow: A({ id: 'special_arrow', name: 'Special Arrow', icon: '🏹', cost: 'action', kind: 'attack', target: 'tile', range: 12, radius: 1, attribute: 'agility', dice: '1d6', damageType: 'piercing', description: 'Loose a special arrow from your pack (fire, ice, acid or thunder): a bow shot plus its element, and it leaves a surface where it lands.' }),
   throw_item: A({ id: 'throw_item', name: 'Throw', icon: '☄️', cost: 'action', kind: 'utility', target: 'tile', range: 6, radius: 1, attribute: 'might', description: 'Hurl a flask, healing potion, or improvised stone up to 30 ft (6 cells). Splash Healing Draughts to revive downed allies or shatter Oil/Alchemist\'s Fire to trigger elemental chains!' }),
 
   // Iconic Reactions (D&D 5e / BG3 Reaction System)
@@ -3796,10 +3797,31 @@ export function wearsHeavyArmor(e: Entity): boolean {
 /** The BG3-style toolkit every hero has. */
 export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'grapple', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
 
+/** BG3's special arrows: a bow shot with an elemental kick, leaving a surface where it lands. */
+export const SPECIAL_ARROWS: { match: RegExp; name: string; dice: string; damageType: string; surface?: SurfaceType; push?: number; condition?: ConditionId }[] = [
+  { match: /arrow of fire|fire arrow/i, name: 'Arrow of Fire', dice: '2d4', damageType: 'fire', surface: 'fire', condition: 'burning' },
+  { match: /arrow of ice|ice arrow|frost arrow/i, name: 'Arrow of Ice', dice: '1d6', damageType: 'cold', surface: 'ice' },
+  { match: /arrow of acid|acid arrow/i, name: 'Arrow of Acid', dice: '2d4', damageType: 'poison', surface: 'poison' },
+  { match: /arrow of (roaring )?thunder|thunder arrow/i, name: 'Arrow of Roaring Thunder', dice: '2d6', damageType: 'force', push: 2 },
+]
+export function specialArrowSpec(itemName: string) {
+  return SPECIAL_ARROWS.find((a) => a.match.test(itemName))
+}
+/** The bow a hero shoots special arrows with: their first ranged Agility weapon attack. */
+export function heroBowAbility(e: Entity): Ability | undefined {
+  for (const id of e.abilities || []) {
+    const ab = ABILITIES[id]
+    if (ab && ab.kind === 'attack' && ab.target === 'enemy' && ab.attribute === 'agility' && (ab.range || 0) >= 8 && /bow|shot|arrow/i.test(`${ab.id} ${ab.name}`)) return ab
+  }
+  return undefined
+}
+
 /** Heroes from older saves pick up common actions added since. */
 export function ensureCommonTactics(e: Entity): void {
   if (e.faction !== 'party' || !e.abilities) return
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+  // Anyone with a bow can loose special arrows.
+  if (heroBowAbility(e) && !e.abilities.includes('special_arrow')) e.abilities.push('special_arrow')
   // Summons: Beast Wardens call their spirit wolf; warlocks from level 3 bind a pact imp.
   const summon = e.subclass === 'beast_warden' ? 'call_beast_companion' : e.archetype === 'warlock' && (e.level || 1) >= 3 ? 'find_familiar' : undefined
   if (summon && !e.abilities.includes(summon)) {

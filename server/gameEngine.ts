@@ -52,6 +52,9 @@ import {
   hasUndeadFortitude,
   resolveThrowItem,
   listPartyThrowables,
+  specialArrowSpec,
+  heroBowAbility,
+  makeCondition,
   createEnemy,
   SUMMONS,
   weatherNote,
@@ -139,6 +142,8 @@ import {
   inferItemSlot,
   isItemEquipable,
 } from '../shared/equipment.js'
+import { rollDice } from '../shared/dice.js'
+import { resolveSurfaceAlchemy } from '../shared/surfaceAlchemy.js'
 import { adjacentReachable, backOffAllies, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
 import { calculateEncounterRating } from '../shared/combatRating.js'
 import { attrMod, rollD20 } from '../shared/dice.js'
@@ -2358,6 +2363,86 @@ function throwItem(state: GameState, actor: Entity, ab: Ability, targetId: strin
   }
 }
 
+/** A special arrow: a normal bow shot at whoever stands there, plus the arrow's element, and its surface where it lands. */
+function shootSpecialArrow(state: GameState, actor: Entity, targetId: string | undefined, targetX: number | undefined, targetZ: number | undefined, itemName: string | undefined, events: EventSink) {
+  const bow = heroBowAbility(actor)
+  if (!bow) {
+    pushSystemLog(state, events, `${actor.name} needs a bow to loose special arrows.`)
+    return
+  }
+  const arrows = state.inventory.filter((i) => i.quantity > 0 && specialArrowSpec(i.name))
+  const item = itemName ? arrows.find((i) => i.name.toLowerCase() === itemName.toLowerCase()) : arrows[0]
+  const spec = item && specialArrowSpec(item.name)
+  if (!item || !spec) {
+    pushSystemLog(state, events, itemName ? `The party has no ${itemName} left.` : 'The party has no special arrows. Merchants who sell arms stock them.')
+    return
+  }
+  const aimed = targetId ? state.entities[targetId] : undefined
+  const dest = aimed ? { x: aimed.x, z: aimed.z } : targetX !== undefined && targetZ !== undefined ? { x: targetX, z: targetZ } : null
+  if (!dest) {
+    pushSystemLog(state, events, 'Pick a spot or a creature to shoot at.')
+    return
+  }
+  const reach = (bow.range || 12) + (actor.rangeBonus?.[bow.id] || 0)
+  if (chebyshev(actor, dest) > reach) {
+    pushSystemLog(state, events, `Out of range: ${actor.name}'s ${bow.name} reaches ${reach} squares.`)
+    return
+  }
+  const target = aimed || Object.values(state.entities).find((e) => e.hp > 0 && e.id !== actor.id && e.x === dest.x && e.z === dest.z)
+  const wasInCombat = state.combat.active
+  applyEffect(state, { type: 'remove_item', itemName: item.name, quantity: 1 })
+  if (wasInCombat) {
+    const res = ensureCombatantResource(state, actor)
+    consumeCombatResource(res, 'action')
+    syncTopLevelCombatResources(state, actor.id)
+  }
+  const shot: Ability = { ...bow, name: `${bow.name} (${spec.name})` }
+  const outcome = target
+    ? resolveAbility(actor, shot, [target], { others: Object.values(state.entities), scene: state.scene || undefined, combatantResources: state.combat?.combatantResources })
+    : { effects: [], rolls: [], lines: [`🏹 ${actor.name} looses ${spec.name} at (${dest.x}, ${dest.z}).`] } as any
+  const landed = Boolean(target && outcome.rolls.some((r: RollRecord) => r.kind === 'attack' && r.success))
+  if (target && landed) {
+    const extra = rollDice(spec.dice)
+    outcome.effects.push({ type: 'damage', targetId: target.id, amount: extra.total, damageType: spec.damageType })
+    outcome.lines.push(`✨ ${spec.name} bursts on ${target.name} for ${extra.total} ${spec.damageType === 'poison' ? 'acid' : spec.damageType} damage!`)
+    if (spec.condition) outcome.effects.push({ type: 'condition', targetId: target.id, condition: makeCondition(spec.condition, 2) })
+    if (spec.push && state.scene && !target.isBoss) {
+      const g = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [target.id] })
+      const sx = Math.sign(target.x - actor.x), sz = Math.sign(target.z - actor.z)
+      let to = { x: target.x, z: target.z }
+      for (let i = 0; i < spec.push; i++) {
+        const nx = to.x + sx, nz = to.z + sz
+        if (!isWalkable(g, nx, nz)) break
+        to = { x: nx, z: nz }
+      }
+      if (to.x !== target.x || to.z !== target.z) {
+        outcome.effects.push({ type: 'move', targetId: target.id, x: to.x, z: to.z })
+        outcome.lines.push(`💨 The thunderclap hurls ${target.name} back!`)
+      }
+    }
+  }
+  events.actionAnims.push({ entityId: actor.id, actionType: 'attack', targetX: dest.x, targetZ: dest.z })
+  for (const r of outcome.rolls) events.rolls.push(r)
+  // A missed arrow still bursts where it lands.
+  const burst = landed && target ? { x: target.x, z: target.z } : dest
+  if (spec.surface && state.scene) {
+    const alchemy = resolveSurfaceAlchemy(state.scene, burst.x, burst.z, spec.surface, 1, state.entities)
+    for (const dmg of alchemy.chainDamage) {
+      outcome.effects.push({ type: 'damage', targetId: dmg.targetId, amount: dmg.amount, damageType: dmg.damageType })
+      if (dmg.condition) outcome.effects.push({ type: 'condition', targetId: dmg.targetId, condition: dmg.condition })
+    }
+    outcome.lines.push(...alchemy.messages)
+  }
+  applyOutcomeWithFeedback(state, actor, shot, dest, target ? [target] : [], { ...outcome, rolls: [] }, events)
+  const hit = target ? [target] : []
+  processSlainEnemies(state, actor, hit, events)
+  if (!wasInCombat && target && (target.faction === 'enemy' || target.disposition === 'hostile')
+    && Object.values(state.entities).some((e) => (e.faction === 'enemy' || e.disposition === 'hostile') && e.hp > 0)) {
+    pushCombatLog(state, events, `${target.name} and their allies are alerted by the shot!`)
+    startCombat(state, events, actor.id, 'action')
+  }
+}
+
 function executeAbilityAction(
   state: GameState,
   actorId: string | undefined,
@@ -2432,6 +2517,10 @@ function executeAbilityAction(
   // Throw: hurl a flask, a potion or a stone at a spot (BG3). The flask breaks there, hitting everyone around it.
   if (ab.id === 'throw_item') {
     throwItem(state, actor, ab, targetId, targetX, targetZ, itemName, events)
+    return
+  }
+  if (ab.id === 'special_arrow') {
+    shootSpecialArrow(state, actor, targetId, targetX, targetZ, itemName, events)
     return
   }
 

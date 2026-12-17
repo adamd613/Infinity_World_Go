@@ -782,3 +782,44 @@ test('Throw: a hero hurls the chosen flask at a spot, it breaks there and is use
     Math.random = realRandom
   }
 })
+
+test('Special arrows: a bow hero shoots an Arrow of Fire, it burns the target and the ground; Thunder knocks back', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { createEnemy, createPartyMember } = await import('../shared/rules.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.95 // hits
+    const s: any = createStarterGameState()
+    s.scene.obstacles = []; s.scene.interactables = []; s.scene.surfaces = []; s.scene.heights = undefined
+    const a = s.entities[s.leaderId]
+    const rogue = createPartyMember('shadowblade', 'Bowyer', a.x, a.z, 1)
+    rogue.race = 'human'
+    s.entities[rogue.id] = rogue
+    s.partyIds = [rogue.id]; s.leaderId = rogue.id
+    delete s.entities[a.id]
+    const foe = createEnemy('gnarlkin_archer' as any, 'foe', undefined, rogue.x + 4, rogue.z, 1)
+    foe.hp = foe.maxHp = 80
+    s.entities.foe = foe
+    s.inventory.push({ id: 'af', name: 'Arrow of Fire', quantity: 2, kind: 'misc', description: '' })
+    s.inventory.push({ id: 'at', name: 'Arrow of Roaring Thunder', quantity: 1, kind: 'misc', description: '' })
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [rogue.id, 'foe'], combatantResources: {} }
+    let r = executeGameAction({ action: 'end_turn', state: s, actorId: 'nobody' } as any) // let ensureCommonTactics run
+    r.state.combat.active = true
+    r.state.combat.order = [rogue.id, 'foe']; r.state.combat.turnIndex = 0; r.state.combat.combatantResources = {}
+    assert.ok(r.state.entities[rogue.id].abilities.includes('special_arrow'))
+    r = executeGameAction({ action: 'ability', state: r.state, actorId: rogue.id, abilityId: 'special_arrow', targetId: 'foe', itemName: 'Arrow of Fire' } as any)
+    const f = r.state.entities.foe
+    assert.ok(f.hp < 80, r.state.log.slice(-4).map((l: any) => l.text).join(' | '))
+    assert.ok(r.state.log.some((l: any) => /Arrow of Fire bursts/.test(l.text)))
+    assert.ok(r.state.scene.surfaces.some((x: any) => x.type === 'fire'))
+    assert.equal(r.state.inventory.find((i: any) => i.name === 'Arrow of Fire').quantity, 1)
+    r.state.combat.combatantResources[rogue.id].actionAvailable = true
+    const x0 = f.x
+    r = executeGameAction({ action: 'ability', state: r.state, actorId: rogue.id, abilityId: 'special_arrow', targetId: 'foe', itemName: 'Arrow of Roaring Thunder' } as any)
+    assert.ok(r.state.entities.foe.x > x0, r.state.log.slice(-4).map((l: any) => l.text).join(' | '))
+    assert.ok(!r.state.inventory.some((i: any) => i.name === 'Arrow of Roaring Thunder' && i.quantity > 0))
+  } finally {
+    Math.random = realRandom
+  }
+})
