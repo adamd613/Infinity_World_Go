@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  isRechargeAbility,
   saveDC,
   NIMBLE_ESCAPE,
   ensureCommonTactics,
@@ -803,6 +804,16 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
   if (regen) enemy.regenBlocked = false
   if (enemy.displacementBroken) enemy.displacementBroken = false
+  // Recharge 5-6: each spent breath weapon or big blast comes back on a d6 roll of 5 or 6.
+  if (enemy.recharging?.length) {
+    const back: string[] = []
+    enemy.recharging = enemy.recharging.filter((id) => {
+      const d6 = Math.floor(Math.random() * 6) + 1
+      if (d6 >= 5) back.push(ABILITIES[id]?.name || id)
+      return d6 < 5
+    })
+    if (back.length) pushCombatLog(state, events, `⚡ ${enemy.name}'s ${back.join(' and ')} recharges!`)
+  }
   // One Legendary Action a round against low-level parties, two from party level 5.
   if (enemy.isBoss || enemy.tier === 'boss') enemy.legendaryActions = Math.max(1, ...party(state).map((p) => p.level || 1)) >= 5 ? 2 : 1
 
@@ -888,6 +899,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       if (!a) return false
       if (a.cost === 'reaction') return false
       if (a.uses && enemy.abilityUses && enemy.abilityUses[a.id] !== undefined && enemy.abilityUses[a.id] <= 0) return false
+      if (enemy.recharging?.includes(a.id)) return false
       return true
     })
 
@@ -1054,6 +1066,10 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
         ? (ab.kind === 'buff' || ab.kind === 'heal' ? livingNow : notDead(party(state))).filter((p) => chebyshev(targetPos, p) <= (ab.radius || 0))
         : [attackTarget]
 
+    // Spend a Recharge 5-6 ability, if the foe has a fallback attack to use meanwhile.
+    if (isRechargeAbility(ab) && (enemy.abilities || []).some((id) => id !== ab.id && ABILITIES[id]?.kind === 'attack' && !isRechargeAbility(ABILITIES[id]))) {
+      enemy.recharging = [...(enemy.recharging || []).filter((id) => id !== ab.id), ab.id]
+    }
     if (ab.uses) {
       if (!enemy.abilityUses) enemy.abilityUses = initialUses(enemy.abilities || [])
       const curUses = enemy.abilityUses[ab.id] !== undefined ? enemy.abilityUses[ab.id] : ab.uses
@@ -1665,6 +1681,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && PACK_TACTICS.has(target.template)) parts.push('Pack Tactics: advantage when an ally is beside you')
   if (hasMagicResistance(target)) parts.push('Magic Resistance: advantage on saves against spells')
   if (hasUndeadFortitude(target)) parts.push('Undead Fortitude: may get back up unless the blow is radiant')
+  if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
   if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')
   if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')
   if ((target.isBoss || target.tier === 'boss') && target.faction !== 'party') parts.push(`Legendary Resistance: ${target.legendaryResistances ?? 3} left`)

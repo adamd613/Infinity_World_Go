@@ -2009,8 +2009,8 @@ export function buildEncounter(theme: Theme, difficulty: Difficulty, partyLevel:
     const bossTh = getPartyThresholds(Array.from({ length: 4 }, () => ({ level: lvl })))
     // Bosses bring Legendary Resistance, Legendary Actions and a Bloodied roar, so their XP budget sits at Deadly,
     // not above it.
-    const bossTarget = bossTh.deadly * 0.9
-    const bossCap = bossTh.deadly * 1.2
+    const bossTarget = bossTh.deadly * 0.95
+    const bossCap = bossTh.deadly * 1.25
     const picked: EnemyTemplateId[] = [bossId]
     const adjOf = (list: EnemyTemplateId[]) => list.reduce((acc, id) => acc + sx(id), 0) * getEncounterMultiplier(list.length, 4)
     let guard = 0

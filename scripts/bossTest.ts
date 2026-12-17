@@ -309,3 +309,29 @@ test('a boss takes two Legendary Actions a round, after heroes end their turns',
     Math.random = realRandom
   }
 })
+
+test('Recharge 5-6: a drake breathes once, then bites until a 5 or 6 brings the breath back', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.3 // d6 rolls of 2: no recharge
+  try {
+    const s: any = createStarterGameState()
+    const ids = s.partyIds
+    for (const id of ids) { s.entities[id].hp = s.entities[id].maxHp = 300 }
+    const h = s.entities[ids[0]]
+    const d = createEnemy('fire_drake' as any, 'drake', undefined, h.x + 1, h.z, 4)
+    d.disposition = 'hostile'
+    s.entities.drake = d
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...ids, 'drake'], combatantResources: {} }
+    let st = s
+    const breaths = () => st.log.map((l: any) => l.text).join('\n').split('Turn of Infernal Fire Drake').filter((turn: string) => /Fire Breath (hits|misses)/.test(turn)).length
+    for (let round = 0; round < 3; round++) for (const id of ids) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.ok(breaths() <= 1, st.log.slice(-20).map((l: any) => l.text).join(' | '))
+    if (breaths() >= 1) assert.deepEqual(st.entities.drake.recharging, ['fire_breath'])
+    assert.ok(st.log.some((l: any) => /Drake Bite/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})

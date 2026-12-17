@@ -2188,7 +2188,7 @@ export function createEnemy(template: EnemyTemplateId, id: string, name: string 
     z,
     hp: scaledHp,
     maxHp: scaledHp,
-    ...(scaled.levelDiff < 0 ? { damageScale: Math.max(0.4, 1 + scaled.levelDiff * 0.12) } : {}),
+    ...(scaled.levelDiff < 0 ? { damageScale: Math.max(0.45, 1 + scaled.levelDiff * 0.1) } : {}),
     defense: t.defense + scaled.defenseBonus,
     speed: t.speed,
     attributes: scaledAttrs,
@@ -3569,6 +3569,19 @@ export function hasPackTactics(attacker: Entity, target: Entity, others?: Entity
 /** A displacer beast seems to stand a little to one side: attacks have disadvantage until it is hit, each round. */
 export function hasDisplacement(e: Entity): boolean {
   return e.template === 'displacer_beast' && e.hp > 0 && !e.displacementBroken && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen')
+}
+
+/**
+ * Monster breath weapons and big area blasts are "Recharge 5-6", as in 5e: once used, each turn a d6 of 5 or 6
+ * brings it back. Only for foes that also have something else to do while they wait.
+ */
+export function isRechargeAbility(ab: Ability | undefined): boolean {
+  if (!ab || ab.uses || (ab.kind !== 'attack' && ab.kind !== 'save')) return false
+  if (!(ab.radius && ab.radius >= 1) && !/breath/i.test(ab.id)) return false
+  const m = (ab.dice || '').match(/(\d*)d(\d+)([+-]\d+)?/)
+  if (!m) return false
+  const avg = parseInt(m[1] || '1', 10) * (parseInt(m[2], 10) + 1) / 2 + (m[3] ? parseInt(m[3], 10) : 0)
+  return avg >= 9
 }
 
 /** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */
@@ -5115,6 +5128,7 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
     .filter((a): a is Ability => {
       if (!a || a.cost === 'reaction') return false
       if (a.uses && enemy.abilityUses && enemy.abilityUses[a.id] !== undefined && enemy.abilityUses[a.id] <= 0) return false
+      if (enemy.recharging?.includes(a.id)) return false
       return true
     })
   const abilities = available.length > 0 ? available : [ABILITIES['rusty_scimitar']]

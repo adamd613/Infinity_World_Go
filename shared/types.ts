@@ -351,6 +351,8 @@ export interface Entity {
   legendaryActions?: number
   /** A boss scaled down for an early meeting deals this share of its usual damage. */
   damageScale?: number
+  /** Recharge abilities (breath weapons, big area blasts) spent and waiting on a 5-6. */
+  recharging?: string[]
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
