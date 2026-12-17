@@ -727,3 +727,27 @@ test('Karmic Dice: after two misses a hero rerolls a missed attack once; the opt
   assert.equal(off.rolls[0].success, false)
   assert.equal(hero.missStreak, 3)
 })
+
+test('Campfire talks: after a full Long Rest a companion opens up, once per approval tier', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  let s: any = createStarterGameState()
+  s.combat.active = false
+  s = executeGameAction({ action: 'enter_camp', state: s, actorId: s.leaderId } as any).state
+  assert.equal(s.scene.isCamp, true)
+  s.inventory.push({ id: 'r', name: 'Rations', quantity: 20, kind: 'consumable', description: '' })
+  const comp = s.partyIds.map((id: string) => s.entities[id]).find((e: any) => e.id !== s.leaderId)
+  assert.ok(comp)
+  let r = executeGameAction({ action: 'long_rest', state: s, actorId: s.leaderId } as any)
+  assert.equal(r.needsDmFollowUp, true)
+  assert.match(r.dmFollowUpPrompt || '', /CAMPFIRE TALK/)
+  assert.ok(r.state.log.some((l: any) => /🔥/.test(l.text)))
+  // Same tier the next night: nothing new to say.
+  r = executeGameAction({ action: 'long_rest', state: r.state, actorId: r.state.leaderId } as any)
+  assert.ok(!/CAMPFIRE TALK/.test(r.dmFollowUpPrompt || ''))
+  // Approval rises to Devoted: a new talk, with a personal quest.
+  r.state.companionApproval[comp.id].score = 90
+  r.state.companionApproval[comp.id].tier = 'Devoted'
+  r = executeGameAction({ action: 'long_rest', state: r.state, actorId: r.state.leaderId } as any)
+  assert.match(r.dmFollowUpPrompt || '', new RegExp(`${comp.name}.*manage_quest`))
+})

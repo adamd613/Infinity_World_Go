@@ -678,3 +678,47 @@ export function recordNpcInteraction(
     interactions,
   }
 }
+
+
+/** What a companion opens up about at the campfire, by how they feel about the party (BG3 camp nights). */
+const CAMPFIRE_TOPICS: Partial<Record<ApprovalTier, string>> = {
+  Cold: 'airs a grievance about how the party has been acting, plainly and in character',
+  Neutral: 'shares where they come from and why they took to the road',
+  Warm: 'tells a cherished memory and asks the leader something personal in return',
+  Trusted: 'confides a secret or a fear they have kept from everyone',
+  Devoted: 'asks the party for help with something deeply personal: offer it as a new personal quest',
+}
+
+/**
+ * After a full Long Rest, one companion seeks the party out by the fire, once per approval tier.
+ * Returns the log line and a prompt for the Dungeon Master, or null when nobody has anything new to say.
+ */
+export function pickCampfireTalk(state: GameState): { companionId: string; tier: ApprovalTier; line: string; prompt: string } | null {
+  ensureStoryState(state)
+  if (!state.campfireTalks) state.campfireTalks = {}
+  const options = (state.partyIds || [])
+    .map((id) => state.entities?.[id])
+    .filter((e): e is Entity => Boolean(e) && !e!.isPlayer && e!.id !== state.leaderId && e!.hp > 0 && !e!.deathSaves?.dead)
+    .map((e) => ({ e, a: state.companionApproval![e.id] }))
+    .filter(({ e, a }) => a && CAMPFIRE_TOPICS[a.tier] && !(state.campfireTalks![e.id] || []).includes(a.tier))
+  if (!options.length) return null
+  // The companion who feels most strongly (either way) speaks first.
+  options.sort((x, y) => Math.abs(y.a.score - 10) - Math.abs(x.a.score - 10))
+  const { e, a } = options[0]
+  state.campfireTalks[e.id] = [...(state.campfireTalks[e.id] || []), a.tier]
+  const leader = state.entities?.[state.leaderId]
+  const who = [e.raceName || e.race, e.archetype].filter(Boolean).join(' ')
+  const line = a.tier === 'Cold'
+    ? `🔥 ${e.name} sits apart by the fire, arms crossed, and finally speaks up.`
+    : `🔥 As the fire burns low, ${e.name} sits down beside ${leader?.name || 'the party'}.`
+  const prompt = [
+    `CAMPFIRE TALK (camp, night, after the long rest). Companion ${e.name}${who ? ` (${who})` : ''} ${CAMPFIRE_TOPICS[a.tier]}.`,
+    e.bio ? `Their background: ${e.bio}` : '',
+    `Their approval of the party is ${a.tier} (${a.score})${a.recentReason ? `; lately: ${a.recentReason}` : ''}.`,
+    `Write a short, intimate scene (under 150 words) mostly in ${e.name}'s own voice, grounded in the campaign so far, then offer 3 or 4 reply choices for ${leader?.name || 'the leader'}.`,
+    `When the player answers, call 'update_companion_approval' for ${e.name} according to how the reply lands.`,
+    a.tier === 'Devoted' ? `Also call 'manage_quest' to add their personal quest.` : '',
+    'No combat, no new enemies, no rewards.',
+  ].filter(Boolean).join(' ')
+  return { companionId: e.id, tier: a.tier, line, prompt }
+}

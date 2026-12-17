@@ -1775,6 +1775,8 @@ export interface GameState {
   facts?: string[]
   /** Companion approval scores & tiers keyed by companion entityId. */
   companionApproval?: Record<string, CompanionApproval>
+  /** Campfire talks already had, by companion id: the approval tiers each one has opened up at. */
+  campfireTalks?: Record<string, ApprovalTier[]>
   /** Player/DM map layout & architectural preferences applied to generated scenes and re-rolls. */
   mapDirectives?: {
     layout?: SceneLayout | 'auto'

@@ -2,7 +2,7 @@ import { annotateGear } from '../shared/equipment.js'
 import { baseLight, BRIGHT, computeLightMap, DARK, lightAt, torchbearerOf } from '../shared/light.js'
 import { advanceSentries, ensureFacings, inVision } from '../shared/stealth.js'
 import { buyFromMerchant, buyPriceFor, ensureShopStock, haggleRate, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellPriceFor, sellToMerchant } from '../shared/trade.js'
-import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
+import { pickCampfireTalk, pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
   Attribute,
@@ -3063,6 +3063,13 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           ? 'The fire burns low and bellies stay empty. A hungry night: half your wounds mend, but the deeper powers stay spent until you can eat properly.'
           : 'Long Rest (8 Hours) complete. All Hit Points, spell slots, and tactical abilities are fully replenished!'
         state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
+        // BG3 camp nights: a companion with something new to say seeks the party out by the fire.
+        const talk = res.partial ? null : pickCampfireTalk(state)
+        if (talk) {
+          pushSystemLog(state, events, talk.line)
+          needsDmFollowUp = true
+          dmFollowUpPrompt = talk.prompt
+        }
       }
     }
   } else if (action === 'recover_from_defeat') {
