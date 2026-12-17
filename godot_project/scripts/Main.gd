@@ -1888,6 +1888,28 @@ func _return_camera_after_enemy(u: UnitController, my_seq: int) -> void:
 		tactical_cam.set_follow_target(hero, true)
 
 
+func _unit_hover_lines(eid: String) -> Array[String]:
+	var out: Array[String] = []
+	var ent: Dictionary = GameBridge.game_state.get("entities", {}).get(eid, {})
+	if ent.is_empty():
+		return out
+	var fac := str(ent.get("faction", ""))
+	var hostile := fac == "enemy" or str(ent.get("disposition", "")) == "hostile"
+	var col := "#f87171" if hostile else ("#f3d678" if fac == "party" else "#6ee7b7")
+	var lvl := int(ent.get("level", 0))
+	out.append("[b][color=%s]%s[/color][/b]%s" % [col, str(ent.get("name", "?")), ("  [color=#94a3b8]Lv %d[/color]" % lvl) if lvl > 0 else ""])
+	out.append("[color=#cbd5e1]HP %d/%d · AC %d[/color]" % [int(ent.get("hp", 0)), int(ent.get("maxHp", 0)), int(ent.get("defense", ent.get("ac", 10)))])
+	var conds: Array[String] = []
+	for c: Variant in ent.get("conditions", []):
+		if typeof(c) != TYPE_DICTIONARY or str(c.get("id", "")) in ["elixir"]:
+			continue
+		var t := int(c.get("turns", -1))
+		conds.append("%s%s" % [str(c.get("name", c.get("id", ""))), (" (%d)" % t) if t > 0 and t < 50 else ""])
+	if not conds.is_empty():
+		out.append("[color=#fbbf24]%s[/color]" % ", ".join(conds.slice(0, 4)))
+	return out
+
+
 func _fire_debounced_tactical_query() -> void:
 	if not game_hud.visible or GameBridge.game_state.is_empty() or hovered_cell.x < 0:
 		return
@@ -1917,6 +1939,12 @@ func _fire_debounced_tactical_query() -> void:
 			lines.append("[color=#94a3b8]Move: %d ft[/color]" % dist_ft)
 		if not surf_warn.is_empty():
 			lines.append("[color=#fb923c]⚠ %s[/color]" % surf_warn)
+		# Hovering a creature outside of aiming shows who it is, BG3-style: HP, AC and what ails it.
+		if not has_preview and not hovered_entity_id.is_empty():
+			var unit_lines := _unit_hover_lines(hovered_entity_id)
+			if not unit_lines.is_empty():
+				lines = unit_lines + lines
+				has_preview = true
 		var area_line := _aoe_hits_line()
 		if not area_line.is_empty():
 			lines.append(area_line)
