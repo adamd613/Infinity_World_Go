@@ -161,11 +161,22 @@ const OBSTACLE_ALIASES := {
 	"security_turret": "ballista_turret",
 	"airlock_door": "iron_portcullis",
 	"holo_command_table": "holo_command_table",
+	"palm_tree": "tree_palm",
+	"pine_tree": "tree_pine",
+	"oak_tree": "tree_oak",
+	"street_lantern": "street_light",
+	"wind_turbine_aeolian": "windmill",
+	"coral": "coral_reef",
+	"cauldron": "witch_cauldron",
+	"portcullis": "iron_portcullis",
+	"castle_portcullis": "iron_portcullis",
+	"fence": "split_rail_fence",
+	"ladder": "climbable_ladder",
 }
 
 ## How tall kit props stand (metres), when the obstacle doesn't say.
 const PROP_HEIGHTS := {
-	"wooden_watchtower": 4.2, "ship_mast": 4.0, "windmill": 4.2, "totem_pole": 3.0, "ancient_menhir": 2.8,
+	"wooden_watchtower": 4.2, "ship_mast": 4.0, "palm_tree": 4.2, "pine_tree": 4.4, "oak_tree": 4.0, "street_lantern": 2.8, "street_light": 2.8, "wind_turbine_aeolian": 4.2, "tiki_torch": 1.9, "windmill": 4.2, "totem_pole": 3.0, "ancient_menhir": 2.8,
 	"runic_monolith": 2.8, "obsidian_spire": 3.0, "banner_war_standard": 2.6, "wardrobe": 2.0, "bookshelf": 2.1,
 	"prison_bars": 2.3, "iron_maiden": 2.2, "gibbet_cage": 2.4, "soul_cage": 2.2, "suit_of_armor": 2.0,
 	"server_mainframe": 2.2, "camp_tent_pavilion": 2.4, "merchant_wagon": 1.9, "market_stall": 2.2,
@@ -978,7 +989,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 	holder.position = pos
 	holder.rotation_degrees.y = rot_deg
 
-	var mesh_key: String = INTERACTABLE_MESH_MAP.get(kind, "it_chest_base")
+	var mesh_key: String = INTERACTABLE_MESH_MAP.get(kind, "it_" + kind if prop_mesh_cache.has("it_" + kind) else ("prop_" + kind if prop_mesh_cache.has("prop_" + kind) else "it_chest_base"))
 	var hanging := kind == "hanging_chandelier" and str(it.get("state", "")) != "used"
 	if kind == "hanging_chandelier":
 		_build_chandelier(holder, hanging, str(it.get("state", "")) != "unlit")
