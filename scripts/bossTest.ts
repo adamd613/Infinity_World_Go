@@ -138,3 +138,17 @@ test('a warden turns nearby undead; turned undead flee and recover when hurt', a
   applyEffect(out.state, { type: 'damage', targetId: 'sk', amount: 2, damageType: 'bludgeoning' } as any)
   assert.ok(!out.state.entities.sk.conditions.some((c: any) => c.id === 'turned'))
 })
+
+test('Arcane Recovery restores one spent long-rest spell on a short rest, once per long rest', async () => {
+  const { createStarterGameState, performShortRest } = await import('../shared/state.js')
+  const s: any = createStarterGameState()
+  const m = s.entities[s.partyIds[0]]
+  m.archetype = 'arcanist'; m.level = 3; m.abilities = ['ember_bolt', 'frost_nova', 'fireball']; m.abilityUses = { frost_nova: 0, fireball: 0 }
+  s.combat = { active: false }
+  const r1 = performShortRest(s)
+  assert.ok(r1.success)
+  assert.equal(m.abilityUses.fireball, 1) // the stronger spell comes back first
+  assert.equal(m.abilityUses.frost_nova, 0)
+  performShortRest(s)
+  assert.equal(m.abilityUses.frost_nova, 0)
+})

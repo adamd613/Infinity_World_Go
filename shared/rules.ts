@@ -4162,7 +4162,7 @@ export function expectedValue(actor: Entity, ability: Ability, target: Entity): 
   return avg * 0.75
 }
 
-function rollAverage(expr: string): number {
+export function rollAverage(expr: string): number {
   const m = expr.match(/(\d*)d(\d+)([+-]\d+)?/)
   if (!m) return 0
   const c = parseInt(m[1] || '1', 10)

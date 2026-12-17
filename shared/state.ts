@@ -4,7 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
-import { adjustForAffinity, monsterRegeneration, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
+import { adjustForAffinity, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
 import { buildGrid, idx, isWalkable, lineOfSight, mainRegion, nearestFree } from './grid.js'
@@ -3039,6 +3039,19 @@ export function performShortRest(state: GameState): RestResult {
         }
       }
     }
+    // Arcane Recovery (Arcanist, level 2): once per long rest, a short rest restores one spent long-rest spell,
+    // the strongest one first.
+    if (m.archetype === 'arcanist' && (m.level || 1) >= 2 && !m.arcaneRecoveryUsed) {
+      const spent = (m.abilities || [])
+        .map((aid) => ABILITIES[aid])
+        .filter((ab) => ab?.uses && ab.recharge === 'long_rest' && (m.abilityUses![ab.id] ?? ab.uses) < ab.uses)
+        .sort((a, b) => rollAverage(b.dice || '0') - rollAverage(a.dice || '0'))
+      if (spent[0]) {
+        m.abilityUses[spent[0].id] = (m.abilityUses[spent[0].id] ?? 0) + 1
+        m.arcaneRecoveryUsed = true
+        rechargedForMember.push(`${spent[0].name} (Arcane Recovery)`)
+      }
+    }
     rechargedAbilities[m.id] = rechargedForMember
   }
 
@@ -3140,6 +3153,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
 
     // Recharge all abilities
     m.abilityUses = initialUses(m.abilities || [])
+    m.arcaneRecoveryUsed = false
     rechargedAbilities[m.id] = (m.abilities || [])
       .filter((aid) => ABILITIES[aid]?.uses)
       .map((aid) => ABILITIES[aid].name)

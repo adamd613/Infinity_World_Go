@@ -341,6 +341,8 @@ export interface Entity {
   legendaryResistances?: number
   /** Regeneration was stopped this round by the damage type that counters it (fire on a troll...). */
   regenBlocked?: boolean
+  /** Arcane Recovery has been used since the last long rest. */
+  arcaneRecoveryUsed?: boolean
   /** A boss has already roared into its second wind. */
   bloodied?: boolean
   /** Caught a hero stealing: merchants won't trade any more. */
