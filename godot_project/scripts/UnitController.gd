@@ -1256,6 +1256,11 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 					var upper_c := c_str.to_upper()
 					if not (upper_c in cond_tags) and cond_tags.size() < 2:
 						cond_tags.append(upper_c)
+	var asleep := false
+	for c_any: Variant in ent.get("conditions", []):
+		if typeof(c_any) == TYPE_DICTIONARY and str(c_any.get("id", "")) == "asleep":
+			asleep = true
+	_set_asleep(asleep and hp > 0)
 	var plate := str(ent.get("name", "Unit"))
 	if not cond_tags.is_empty():
 		plate += "\n" + " · ".join(cond_tags)
@@ -1462,7 +1467,40 @@ func _remaining_path_distance() -> float:
 	return total
 
 
+## A magically sleeping unit drifts little "z"s above its head until it wakes.
+var _zzz: Label3D
+var _zzz_t := 0.0
+
+
+func _set_asleep(on: bool) -> void:
+	if on and _zzz == null:
+		_zzz = Label3D.new()
+		_zzz.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_zzz.no_depth_test = true
+		_zzz.font_size = 44
+		_zzz.outline_size = 8
+		_zzz.pixel_size = 0.006
+		_zzz.modulate = Color(0.62, 0.78, 1.0)
+		_zzz.text = "z"
+		add_child(_zzz)
+		_zzz_t = 0.0
+	elif not on and _zzz != null:
+		_zzz.queue_free()
+		_zzz = null
+
+
+func _tick_zzz(delta: float) -> void:
+	if _zzz == null:
+		return
+	_zzz_t = fmod(_zzz_t + delta, 2.4)
+	var k := _zzz_t / 2.4
+	_zzz.text = ["z", "z Z", "z Z z"][mini(2, int(k * 3.0))]
+	_zzz.position = Vector3(0.35 + k * 0.25, nameplate.position.y + 0.25 + k * 0.45, 0.0)
+	_zzz.modulate.a = 1.0 - maxf(0.0, k - 0.75) * 4.0
+
+
 func _process(delta: float) -> void:
+	_tick_zzz(delta)
 	_update_torch(delta)
 	# Motion runs at render rate so movement stays smooth on high refresh displays.
 	_tick_motion(delta)

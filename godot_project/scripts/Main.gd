@@ -2775,6 +2775,14 @@ func _run_autotest_sequence() -> void:
 			tactical_cam.snap_world_point(Vector3((int(hl.x) - 1.0) * scene_builder.tile_size, 0, (int(hl.z) - 4.5) * scene_builder.tile_size))
 			await get_tree().create_timer(0.6).timeout
 			await _capture_shot("autotest_02t_kit_props.png")
+			# A sleeping unit (Sleep spell): little z's drift above it.
+			var sleeper: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+			if is_instance_valid(sleeper):
+				sleeper._set_asleep(true)
+				tactical_cam.snap_world_point(sleeper.global_position)
+				await get_tree().create_timer(1.5).timeout
+				await _capture_shot("autotest_02r_asleep.png")
+				sleeper._set_asleep(false)
 			scene_builder.apply_game_state(GameBridge.game_state, {}, GameBridge.active_entity_id)
 		# Visual check of the subtitle reveal: words fill in place, rows never shift.
 		var long_txt := "The wind drops all at once. Somewhere below the ridge a bell rings three times, slow and cracked, and every bird in the pines goes quiet. Old Brand sets down his ale, wipes his beard with the back of a scarred hand, and looks at each of you in turn as if he is counting heads. When he finally speaks his voice is low and careful, the way men talk near a sleeping animal. The last company that went up that path came back with one fewer man and would not say why."
