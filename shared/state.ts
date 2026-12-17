@@ -1204,7 +1204,22 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
   switch (fx.type) {
     case 'damage': {
       const t = findEntity(state, fx.targetId)
-      if (!t || t.hp <= 0) break
+      if (!t) break
+      if (t.hp <= 0) {
+        // 5e: damage to a downed hero is a failed death save, and a stabilized hero starts dying again.
+        // A single blow of at least their full HP kills outright.
+        const ds = t.deathSaves
+        if (t.faction !== 'party' || !ds || ds.dead || Math.round(fx.amount) <= 0) break
+        ds.stabilized = false
+        ds.failures = Math.round(fx.amount) >= t.maxHp ? 3 : Math.min(3, ds.failures + 1)
+        if (ds.failures >= 3) {
+          ds.dead = true
+          lines.push(`💀 **${t.name} is struck while down and dies.**`)
+        } else {
+          lines.push(`🩸 **${t.name}** is hit while down: a failed death save (${ds.failures}/3).`)
+        }
+        break
+      }
       let remainingDmg = Math.max(0, Math.round(fx.amount))
       if ((t.tempHp || 0) > 0 && remainingDmg > 0) {
         const absorbed = Math.min(t.tempHp || 0, remainingDmg)
@@ -1235,7 +1250,7 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
     }
     case 'heal': {
       const t = findEntity(state, fx.targetId)
-      if (!t) break
+      if (!t || t.deathSaves?.dead) break // the dead are beyond healing: only Revivify brings them back
       const wasDown = t.hp <= 0
       t.hp = Math.min(t.maxHp, t.hp + Math.max(0, Math.round(fx.amount)))
       if (wasDown && t.hp > 0) {
@@ -2684,6 +2699,7 @@ export type ItemUse =
   | { kind: 'cure_poison'; cost: 'bonus' }
   | { kind: 'shield' | 'misty_step'; cost: 'action' | 'bonus' }
   | { kind: 'throw'; cost: 'action' }
+  | { kind: 'revivify'; cost: 'action' }
   | { kind: 'none'; cost: 'none'; why?: string }
 
 /** What using an item from the pack does, and what it costs in combat (potions are a bonus action, as in BG3). */
@@ -2691,6 +2707,7 @@ export function itemUse(item: Item): ItemUse {
   const n = item.name.toLowerCase()
   const d = (item.description || '').toLowerCase()
   if (/alchemist|oil flask|water jug|flask of|bomb|grenade|acid vial|holy water/.test(n) || /throwable/.test(d)) return { kind: 'throw', cost: 'action' }
+  if (/revivify/.test(n)) return { kind: 'revivify', cost: 'action' }
   if (/antitoxin|antidote/.test(n)) return { kind: 'cure_poison', cost: 'bonus' }
   if (/scroll of shield/.test(n)) return { kind: 'shield', cost: 'action' }
   if (/scroll of misty step/.test(n)) return { kind: 'misty_step', cost: 'bonus' }
@@ -2742,7 +2759,9 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
   }
 
   const members = party(state)
+  const fallen = [...members, ...(state.campPartyIds || []).map((id) => state.entities[id]).filter(Boolean)].find((m) => m.deathSaves?.dead)
   const target = (targetId ? state.entities[targetId] : undefined) ||
+    (/revivify/i.test(item.name) ? fallen : undefined) ||
     (initiator && initiator.hp > 0 ? initiator : undefined) ||
     members.find((m) => m.hp > 0) ||
     state.entities[state.leaderId] ||
@@ -2783,7 +2802,22 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
   }
   const d4s = (n: number, plus: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 4) + 1).reduce((a, b) => a + b, 0) + plus
 
+  if (target.deathSaves?.dead && use.kind !== 'revivify') {
+    return { success: false, message: `${target.name} is dead. Only a Scroll of Revivify can bring them back.` }
+  }
   switch (use.kind) {
+    case 'revivify': {
+      if (!target.deathSaves?.dead) return { success: false, message: `Nobody in the party has fallen for good. Keep the ${item.name}.` }
+      if (inCombat && initiator && Math.max(Math.abs(initiator.x - target.x), Math.abs(initiator.z - target.z)) > 1) {
+        return { success: false, message: `${initiator.name} must kneel beside ${target.name} to read the scroll.` }
+      }
+      target.hp = 1
+      target.deathSaves = undefined
+      target.conditions = target.conditions.filter((c) => c.id !== 'prone')
+      standClear(state, target)
+      logText = `🕯️ **${initiator?.name || 'The party'}** reads **${item.name}** over **${target.name}**. Breath returns: they rise with 1 HP.`
+      break
+    }
     case 'heal':
       logText = revive(d4s(use.dice, use.plus), 'drinks', '🧪')
       break

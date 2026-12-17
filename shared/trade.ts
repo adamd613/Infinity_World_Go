@@ -72,6 +72,7 @@ const WARES: Record<MerchantKind, Ware[]> = {
     { name: 'Oil Flask', kind: 'misc', qty: 3, rarity: 'common', description: 'Spreads slick, flammable oil.' },
     { name: 'Antitoxin', kind: 'potion', qty: 2, rarity: 'common', description: 'Cures poison.' },
     { name: 'Scroll of Shield', kind: 'scroll', qty: 1, rarity: 'uncommon', description: 'A ward of force for one turn.' },
+    { name: 'Scroll of Revivify', kind: 'scroll', qty: 1, rarity: 'rare', description: 'Brings a fallen companion back to life with 1 HP.', minLevel: 2 },
     { name: 'Amulet of Clear Breath', kind: 'armor', slot: 'accessory', bonuses: { resilience: 1 }, rarity: 'uncommon', description: 'Smells faintly of mint.', minLevel: 2 },
   ],
   provisions: [

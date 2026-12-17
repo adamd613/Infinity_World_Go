@@ -854,7 +854,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
         ? livingNow.filter((p) => chebyshev(enemy, p) <= (ab.radius || 0))
         : [enemy])
       : ab.radius && ab.radius > 0
-        ? livingNow.filter((p) => chebyshev(targetPos, p) <= (ab.radius || 0))
+        ? (ab.kind === 'buff' || ab.kind === 'heal' ? livingNow : notDead(party(state))).filter((p) => chebyshev(targetPos, p) <= (ab.radius || 0))
         : [attackTarget]
 
     if (ab.uses) {
@@ -1451,6 +1451,11 @@ function tickBleeding(state: GameState, ent: Entity, events: EventSink): boolean
   pushCombatLog(state, events, `🩸 ${ent.name} bleeds for ${dmg} damage.`)
   events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${dmg} Bleed`, color: '#dc2626' })
   return ent.hp <= 0
+}
+
+/** Party members still in the fight or dying on the ground: blasts catch the fallen too. */
+function notDead(members: Entity[]): Entity[] {
+  return members.filter((p) => p.hp > 0 || (p.deathSaves && !p.deathSaves.dead))
 }
 
 function hasLockpicks(state: GameState): boolean {

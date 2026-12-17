@@ -92,3 +92,20 @@ test('picking needs lockpicks, and a failed pick can snap one', () => {
   }
   assert.equal(t.scene.interactables.find((x: any) => x.id === 'lc').state, 'open')
 })
+
+test('the dead cannot be healed, only revived with a Scroll of Revivify', () => {
+  const s: any = createStarterGameState()
+  const [a, b] = s.partyIds
+  const dead = s.entities[b]
+  dead.hp = 0
+  dead.deathSaves = { successes: 0, failures: 3, dead: true }
+  s.inventory.push({ name: 'Healing Draught', quantity: 1, kind: 'potion' })
+  const potion = useInventoryItem(s, 'Healing Draught', b, a)
+  assert.equal(potion.success, false)
+  assert.equal(dead.hp, 0)
+  s.inventory.push({ name: 'Scroll of Revivify', quantity: 1, kind: 'scroll' })
+  const r = useInventoryItem(s, 'Scroll of Revivify', undefined, a)
+  assert.equal(r.success, true, r.message)
+  assert.equal(dead.hp, 1)
+  assert.equal(dead.deathSaves, undefined)
+})

@@ -266,6 +266,17 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         if (s.scene?.isCamp) problems.push({ ...ctx, what: 'leave_camp stayed in camp' })
         stats.camps++
       }
+      // Pick up anyone a trap or the last fight left on the ground (as a player would, with Help).
+      for (const down of party(s).filter((p: any) => p.hp <= 0 && !p.deathSaves?.dead)) {
+        const helper = party(s).find((p: any) => p.hp > 0)
+        if (!helper) break
+        const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [helper.id] })
+        const f = flood(g, { x: helper.x, z: helper.z })
+        const spot = cheb(helper, down) <= 1 ? null : adjacentReachable(g, f, down, 1)[0]
+        if (spot) s = act(s, { action: 'move', actorId: helper.id, targetX: spot.x, targetZ: spot.z }).state
+        s = act(s, { action: 'ability', actorId: helper.id, abilityId: 'help_ally', targetId: down.id }).state
+        if (s.entities[down.id].hp <= 0) problems.push({ ...ctx, what: `could not Help ${down.name} up outside combat` })
+      }
       // Leave by an exit.
       const hero = party(s).find((p: any) => p.hp > 0)
       const exits = (s.scene.exits || []).filter((e: any) => !e.locked)
@@ -285,6 +296,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         }
         if (!spot && !party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1)) why.push(`no free cell next to the exit (exit cell walkable=${isWalkable(g, ex.x, ex.z)}, h=${s.scene.heights?.[ex.z * g.w + ex.x] ?? 0})`)
         if (!party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1)) {
+          if (process.env.DUMP_EXIT && !spot) writeFileSync(process.env.DUMP_EXIT, JSON.stringify({ s, ex, hero: hero.id }))
           problems.push({ ...ctx, what: `could not walk to exit: ${why.join(' | ').slice(0, 220)} [${s.scene.theme}/${s.scene.layout}]` })
         } else {
           const out = act(s, { action: 'travel_exit', actorId: hero.id, exitId: ex.id }) as any

@@ -25,3 +25,15 @@ test('healed back up onto an occupied square, the hero rises beside it', () => {
   assert.ok(hero.hp > 0)
   assert.ok(hero.x !== s.entities.w.x || hero.z !== s.entities.w.z)
 })
+
+test('damage to a downed hero is a failed death save, and a huge blow kills', () => {
+  const s: any = createStarterGameState()
+  const hero = s.entities[s.partyIds[0]]
+  hero.hp = 0
+  hero.deathSaves = { successes: 2, failures: 0, stabilized: true, dead: false }
+  applyEffect(s, { type: 'damage', targetId: hero.id, amount: 3 })
+  assert.equal(hero.deathSaves.failures, 1)
+  assert.equal(hero.deathSaves.stabilized, false)
+  applyEffect(s, { type: 'damage', targetId: hero.id, amount: hero.maxHp })
+  assert.equal(hero.deathSaves.dead, true)
+})
