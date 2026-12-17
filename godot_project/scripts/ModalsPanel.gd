@@ -424,8 +424,52 @@ func _render_sheet_features(h: Dictionary) -> void:
 		content_box.add_child(card_b)
 
 
+## Reactions this hero has, as [id, label]. Mirrors the server's reaction rules.
+func _hero_reactions(h: Dictionary) -> Array:
+	var abils: Array = h.get("abilities", [])
+	var arch := str(h.get("archetype", ""))
+	var out: Array = [["opportunity_attack", "Opportunity Attacks"]]
+	if abils.has("shield_reaction") or arch == "arcanist" or arch == "warlock":
+		out.append(["shield_reaction", "Shield"])
+	if abils.has("counterspell"):
+		out.append(["counterspell", "Counterspell"])
+	if abils.has("cutting_words"):
+		out.append(["cutting_words", "Cutting Words"])
+	if abils.has("hellish_rebuke") or arch == "warlock" or str(h.get("race", "")) == "tiefling":
+		out.append(["hellish_rebuke", "Hellish Rebuke"])
+	if abils.has("uncanny_dodge") or arch == "shadowblade":
+		out.append(["uncanny_dodge", "Uncanny Dodge"])
+	if arch == "monk" and int(h.get("level", 1)) >= 3:
+		out.append(["deflect_missiles", "Deflect Missiles"])
+	return out
+
+
+## BG3-style reaction switches: click to stop a reaction firing on its own.
+func _render_sheet_reactions(h: Dictionary) -> void:
+	var off: Array = h.get("reactionsOff", [])
+	_add_section_label("Reactions (click to switch)")
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 6)
+	content_box.add_child(flow)
+	var hero_id := str(h.get("id", ""))
+	for r_v: Variant in _hero_reactions(h):
+		var r: Array = r_v
+		var rid := str(r[0])
+		var is_on := not off.has(rid)
+		var btn := Button.new()
+		btn.text = "%s  %s" % ["●" if is_on else "○", str(r[1])]
+		btn.tooltip_text = "%s fires automatically. Click to turn it %s." % [str(r[1]), "off" if is_on else "on"] if is_on else "%s is off. Click to turn it back on." % str(r[1])
+		btn.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT if is_on else UIStyle.TEXT_MUTED)
+		btn.pressed.connect(func() -> void:
+			GameBridge.send_action("toggle_reaction", {"actorId": hero_id, "abilityId": rid}, false)
+		)
+		flow.add_child(btn)
+
+
 func _render_sheet_abilities(h: Dictionary) -> void:
 	_render_sheet_features(h)
+	_render_sheet_reactions(h)
 	_add_section_label("Known Abilities & Combat Arts")
 	var abils: Variant = h.get("abilities", [])
 	if typeof(abils) != TYPE_ARRAY or abils.is_empty():

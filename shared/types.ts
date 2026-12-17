@@ -355,6 +355,8 @@ export interface Entity {
   tenaciousUsed?: boolean
   /** A foe's Counterspell, spent for this fight. */
   counterspellUsed?: boolean
+  /** Reactions this hero has switched off (ids from TOGGLEABLE_REACTIONS). */
+  reactionsOff?: string[]
   /** Extra range on some of a hero's abilities from feats and traits, by ability id. */
   rangeBonus?: Record<string, number>
   /** HP regenerated so far; regeneration gives out after half its max HP, so a fight can't stall forever. */

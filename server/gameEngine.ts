@@ -49,6 +49,8 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  reactionOn,
+  TOGGLEABLE_REACTIONS,
   FOE_COUNTERSPELL,
   hasTrait,
   STENCH,
@@ -1244,7 +1246,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     // Counterspell: an Arcanist with a reaction left unravels a foe's big spell (one with limited uses) in the casting.
     const isBigSpell = Boolean(ab.uses) && ['intellect', 'awareness', 'presence'].includes(ab.attribute) && ab.kind !== 'heal' && ab.kind !== 'buff'
     if (isBigSpell) {
-      const counter = party(state).find((p) => p.hp > 0 && p.abilities?.includes('counterspell') && (p.abilityUses?.counterspell ?? 1) > 0
+      const counter = party(state).find((p) => p.hp > 0 && p.abilities?.includes('counterspell') && reactionOn(p, 'counterspell') && (p.abilityUses?.counterspell ?? 1) > 0
         && chebyshev(p, enemy) <= 12 && (state.combat.combatantResources?.[p.id]?.reactionAvailable ?? true)
         && !hasCondition(p, 'stunned') && !hasCondition(p, 'frozen') && !hasCondition(p, 'surprised'))
       if (counter) {
@@ -2715,6 +2717,18 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         const nextRound = state.combat.round + (lastBlockIdx + 1 >= state.combat.order.length ? 1 : 0)
         activateTurnLoop(state, nextIdx, nextRound, events)
       }
+    }
+  } else if (action === 'toggle_reaction') {
+    // BG3-style reaction switches: a hero can stop Shield, Counterspell, opportunity attacks and the like
+    // from firing on their own (to save a spell slot, or to let a fleeing foe go).
+    const hero = state.entities[payload.actorId || state.leaderId || '']
+    const id = payload.abilityId || ''
+    if (hero && hero.faction === 'party' && TOGGLEABLE_REACTIONS[id]) {
+      const off = new Set(hero.reactionsOff || [])
+      if (off.has(id)) off.delete(id)
+      else off.add(id)
+      hero.reactionsOff = [...off]
+      pushSystemLog(state, events, `${hero.name}: ${TOGGLEABLE_REACTIONS[id]} reaction ${off.has(id) ? 'off' : 'on'}.`)
     }
   } else if (action === 'toggle_turn_based') {
     if (state.combat.active) {

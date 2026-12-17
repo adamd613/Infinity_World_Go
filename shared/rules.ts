@@ -2910,7 +2910,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   // Cutting Words: a bard within 12 cells spends a reaction to turn a non-critical hit on an ally into a miss.
   if (hit && !crit && target.faction === 'party' && attacker.faction !== 'party' && o.allowReactions !== false && o.others) {
-    const bard = o.others.find((b) => b.faction === 'party' && b.hp > 0 && b.abilities?.includes('cutting_words')
+    const bard = o.others.find((b) => b.faction === 'party' && b.hp > 0 && b.abilities?.includes('cutting_words') && reactionOn(b, 'cutting_words')
       && (b.abilityUses?.cutting_words ?? 2) > 0 && Math.max(Math.abs(b.x - attacker.x), Math.abs(b.z - attacker.z)) <= 12
       && !hasCondition(b, 'stunned') && !hasCondition(b, 'frozen') && !hasCondition(b, 'surprised')
       && (o.combatantResources?.[b.id]?.reactionAvailable ?? true))
@@ -3023,6 +3023,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   // Defensive Reaction: Shield Spell (Arcanist / Spellcasters)
   const canShield =
     defHasReaction &&
+    reactionOn(target, 'shield_reaction') &&
     target.hp > 0 &&
     !hasCondition(target, 'stunned') &&
     !hasCondition(target, 'frozen') &&
@@ -3052,6 +3053,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   let usedUncannyDodge = false
   const canUncannyDodge =
     defHasReaction &&
+    reactionOn(target, 'uncanny_dodge') &&
     target.hp > 0 &&
     !hasCondition(target, 'stunned') &&
     !hasCondition(target, 'frozen') &&
@@ -3200,7 +3202,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   // Deflect Missiles (Monk, level 3): a reaction that bats aside arrows, bolts and thrown weapons.
   let usedDeflect = false
   if (!usedUncannyDodge && o.melee === false && isPhysicalDmg && target.archetype === 'monk' && (target.level || 1) >= 3
-    && defHasReaction && target.hp > 0 && o.allowReactions !== false
+    && defHasReaction && target.hp > 0 && o.allowReactions !== false && reactionOn(target, 'deflect_missiles')
     && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') && !hasCondition(target, 'surprised')) {
     if (o.defenderResource) o.defenderResource.reactionAvailable = false
     out.effects.push({ type: 'reaction_spent', targetId: target.id })
@@ -3263,6 +3265,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   // Defensive Reaction: Hellish Rebuke (Warlock / Tieflings)
   const canHellishRebuke =
+    reactionOn(target, 'hellish_rebuke') &&
     defHasReaction &&
     !usedUncannyDodge &&
     !usedDeflect &&
@@ -4003,6 +4006,22 @@ export function hasTrait(e: Entity, traitId: string): boolean {
 /** Spellcasting foes who can Counterspell a hero's limited-use spell, once a fight. */
 export const FOE_COUNTERSPELL: ReadonlySet<string> = new Set(['sepulcher_lich', 'mire_hag', 'high_inquisitor', 'ulitharid', 'mind_flayer'])
 
+/** Reactions a hero can switch off on their sheet (BG3-style), by id, with the label shown. */
+export const TOGGLEABLE_REACTIONS: Record<string, string> = {
+  shield_reaction: 'Shield',
+  counterspell: 'Counterspell',
+  cutting_words: 'Cutting Words',
+  hellish_rebuke: 'Hellish Rebuke',
+  uncanny_dodge: 'Uncanny Dodge',
+  deflect_missiles: 'Deflect Missiles',
+  opportunity_attack: 'Opportunity Attacks',
+}
+
+/** Whether a hero lets this reaction fire on its own (all are on unless switched off). */
+export function reactionOn(e: Entity, id: string): boolean {
+  return !(e.reactionsOff || []).includes(id)
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 
@@ -4609,6 +4628,7 @@ export function canProvokeOpportunityAttack(mover: Entity): boolean {
 export function canReactorOpportunityAttack(reactor: Entity, resource?: CombatantResource): boolean {
   if (resource && resource.reactionAvailable === false) return false
   if (reactor.hp <= 0) return false
+  if (!reactionOn(reactor, 'opportunity_attack')) return false
   if (hasCondition(reactor, 'stunned') || hasCondition(reactor, 'frozen') || hasCondition(reactor, 'slowed') || hasCondition(reactor, 'surprised')) return false
   return true
 }

@@ -456,3 +456,20 @@ test('Levels 6-10 grant class powers, and a level with a subclass power grants t
     assert.ok(l7 && ABILITIES[l7] && h.abilities.includes(l7), `${arch} ${sc?.id} missing level 7 power`)
   }
 })
+
+test('Reaction switches: a hero can turn off opportunity attacks and Counterspell', async () => {
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { canReactorOpportunityAttack, reactionOn } = await import('../shared/rules.js')
+  const s: any = createStarterGameState()
+  const h = s.entities[s.partyIds[0]]
+  assert.equal(canReactorOpportunityAttack(h), true)
+  const r1 = executeGameAction({ action: 'toggle_reaction', state: s, actorId: h.id, abilityId: 'opportunity_attack' } as any)
+  const h1 = r1.state.entities[h.id]
+  assert.deepEqual(h1.reactionsOff, ['opportunity_attack'])
+  assert.equal(canReactorOpportunityAttack(h1), false)
+  assert.equal(reactionOn(h1, 'counterspell'), true)
+  const r2 = executeGameAction({ action: 'toggle_reaction', state: r1.state, actorId: h.id, abilityId: 'opportunity_attack' } as any)
+  assert.equal(canReactorOpportunityAttack(r2.state.entities[h.id]), true)
+  const r3 = executeGameAction({ action: 'toggle_reaction', state: r2.state, actorId: h.id, abilityId: 'not_a_reaction' } as any)
+  assert.deepEqual(r3.state.entities[h.id].reactionsOff, [])
+})
