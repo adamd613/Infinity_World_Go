@@ -37,3 +37,12 @@ test('damage to a downed hero is a failed death save, and a huge blow kills', ()
   applyEffect(s, { type: 'damage', targetId: hero.id, amount: hero.maxHp })
   assert.equal(hero.deathSaves.dead, true)
 })
+
+test('a party knocked out outside combat is defeated', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState()
+  for (const id of s.partyIds) { s.entities[id].hp = 0; s.entities[id].deathSaves = { successes: 0, failures: 0 } }
+  const out = executeGameAction({ action: 'end_turn', state: s, actorId: s.partyIds[0] } as any)
+  assert.equal(out.state.defeated, true)
+})

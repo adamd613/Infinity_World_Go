@@ -2966,6 +2966,14 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   } else if (payload.state && state.scene?.id !== payload.state.scene?.id && !state.combat.active) {
     addBanter(state, events, 'scene_enter')
   }
+  // However the last hero fell (a trap, a fall, their own blast, a parting blow as the last foe dies),
+  // a party with nobody standing has lost, in or out of combat.
+  const partyNow = party(state)
+  if (partyNow.length && !partyNow.some((p) => p.hp > 0) && !state.defeated && action !== 'recover_from_defeat') {
+    state.defeated = true
+    state.combat.active = false
+    pushCombatLog(state, events, 'Defeat! The entire party has fallen.')
+  }
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)
   annotateGear(state)
