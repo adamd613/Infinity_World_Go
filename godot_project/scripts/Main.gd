@@ -2693,6 +2693,9 @@ func _run_autotest_sequence() -> void:
 			sc["obstacles"] = obs
 			var its: Array = sc.get("interactables", [])
 			its.append({"id": "fixture_chandelier", "type": "hanging_chandelier", "x": clampi(int(hl.x) + 1, 0, sw - 1), "z": clampi(int(hl.z) - 3, 0, sd - 1), "name": "Suspended Iron Chandelier", "state": "lit"})
+			var fx_kinds := ["bear_trap", "tripwire", "arcane_mine", "corpse"]
+			for k in range(fx_kinds.size()):
+				its.append({"id": "fixture_" + fx_kinds[k], "type": fx_kinds[k], "x": clampi(int(hl.x) - 3 + k, 0, sw - 1), "z": clampi(int(hl.z) - 2, 0, sd - 1), "name": fx_kinds[k].capitalize(), "state": "active"})
 			sc["interactables"] = its
 			scene_builder.apply_game_state(st_state, {}, GameBridge.active_entity_id)
 			await get_tree().create_timer(0.8).timeout
@@ -2700,6 +2703,9 @@ func _run_autotest_sequence() -> void:
 			tactical_cam.snap_world_point(Vector3((bx + 1.5) * scene_builder.tile_size, 0, (bz + 1.5) * scene_builder.tile_size))
 			await get_tree().create_timer(0.6).timeout
 			await _capture_shot("autotest_02v_stairs.png")
+			tactical_cam.snap_world_point(Vector3((int(hl.x) - 0.5) * scene_builder.tile_size, 0, (int(hl.z) - 2.5) * scene_builder.tile_size))
+			await get_tree().create_timer(0.6).timeout
+			await _capture_shot("autotest_02u_fixtures.png")
 			scene_builder.apply_game_state(GameBridge.game_state, {}, GameBridge.active_entity_id)
 		# Visual check of the Bestiary page with a fixture entry (not part of the real game state).
 		GameBridge.game_state["bestiary"] = {"gnoll_hunter": {"name": "Gnoll Hunter", "description": "A hyena-headed raider with a longbow.", "defeated": 3, "notes": "Pack Tactics: advantage when an ally is beside you\nCalls for help when badly hurt (reinforcements arrive a round later)", "firstScene": "Ashen Hollow"}}

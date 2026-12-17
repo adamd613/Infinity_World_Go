@@ -692,6 +692,126 @@ func _spawn_stair_flight(obs: Dictionary) -> bool:
 const CHANDELIER_Y := 2.7
 
 
+func _flat_mat(col: Color, emissive: float = 0.0, metal: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal
+	m.roughness = 0.6
+	if emissive > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emissive
+	return m
+
+
+func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, rot_y: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation.y = rot_y
+	parent.add_child(mi)
+	return mi
+
+
+## Small things on the floor: found traps (bear trap, tripwire, rune mine) and fallen bodies.
+## Spent traps lie sprung or dark. These used to draw as chests.
+func _build_floor_fixture(holder: Node3D, kind: String, spent: bool) -> void:
+	var iron := _flat_mat(Color(0.22, 0.20, 0.19), 0.0, 0.75)
+	match kind:
+		"bear_trap":
+			var plate := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.18
+			cm.bottom_radius = 0.2
+			cm.height = 0.04
+			plate.mesh = cm
+			plate.material_override = iron
+			plate.position.y = 0.03
+			holder.add_child(plate)
+			# Two toothed jaws: open flat, or snapped shut.
+			for sgn in [-1.0, 1.0]:
+				var jaw := Node3D.new()
+				jaw.position = Vector3(0, 0.04, 0)
+				jaw.rotation.x = sgn * (0.15 if not spent else 1.35)
+				holder.add_child(jaw)
+				var arc := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.30
+				tm.outer_radius = 0.34
+				arc.mesh = tm
+				arc.material_override = iron
+				arc.scale = Vector3(1.0, 0.4, 0.5)
+				arc.position = Vector3(0, 0, sgn * 0.17)
+				jaw.add_child(arc)
+				for i in range(5):
+					_add_box(jaw, Vector3(0.03, 0.08, 0.03), Vector3(-0.24 + i * 0.12, 0.04, sgn * 0.02), iron)
+		"tripwire":
+			for sgn in [-1.0, 1.0]:
+				_add_box(holder, Vector3(0.06, 0.3, 0.06), Vector3(sgn * 0.62, 0.15, 0), _flat_mat(Color(0.36, 0.26, 0.16)))
+			if not spent:
+				_add_box(holder, Vector3(1.24, 0.012, 0.012), Vector3(0, 0.2, 0), _flat_mat(Color(0.95, 0.78, 0.40), 1.2, 0.8))
+			else:
+				_add_box(holder, Vector3(0.4, 0.012, 0.012), Vector3(-0.42, 0.02, 0.05), _flat_mat(Color(0.7, 0.6, 0.35), 0.0, 0.8), 0.4)
+		"arcane_mine":
+			var disc := MeshInstance3D.new()
+			var dm := CylinderMesh.new()
+			dm.top_radius = 0.34
+			dm.bottom_radius = 0.38
+			dm.height = 0.05
+			disc.mesh = dm
+			disc.material_override = _flat_mat(Color(0.16, 0.14, 0.22))
+			disc.position.y = 0.03
+			holder.add_child(disc)
+			var rune := MeshInstance3D.new()
+			var rm := TorusMesh.new()
+			rm.inner_radius = 0.2
+			rm.outer_radius = 0.27
+			rune.mesh = rm
+			rune.scale = Vector3(1, 0.1, 1)
+			rune.position.y = 0.07
+			rune.material_override = _flat_mat(Color(0.75, 0.35, 1.0) if not spent else Color(0.25, 0.2, 0.3), 0.0 if spent else 2.5)
+			holder.add_child(rune)
+			if not spent:
+				var gl := OmniLight3D.new()
+				gl.light_color = Color(0.75, 0.40, 1.0)
+				gl.light_energy = 0.9
+				gl.omni_range = 2.2
+				gl.position.y = 0.3
+				holder.add_child(gl)
+		"corpse":
+			# A body under a torn cloak: torso, head and limbs lying on their side.
+			var cloth := _flat_mat(Color(0.20, 0.17, 0.15))
+			var skin := _flat_mat(Color(0.62, 0.56, 0.50))
+			var body := Node3D.new()
+			body.rotation.y = 0.6
+			holder.add_child(body)
+			var torso := MeshInstance3D.new()
+			var cap := CapsuleMesh.new()
+			cap.radius = 0.2
+			cap.height = 0.85
+			torso.mesh = cap
+			torso.material_override = cloth
+			torso.rotation.z = PI * 0.5
+			torso.position = Vector3(0, 0.17, 0)
+			body.add_child(torso)
+			var head := MeshInstance3D.new()
+			var hs := SphereMesh.new()
+			hs.radius = 0.12
+			hs.height = 0.24
+			head.mesh = hs
+			head.material_override = skin
+			head.position = Vector3(0.55, 0.14, 0.04)
+			body.add_child(head)
+			for sgn in [-1.0, 1.0]:
+				_add_box(body, Vector3(0.5, 0.1, 0.1), Vector3(-0.6, 0.07, sgn * 0.1), cloth, sgn * 0.15)
+				_add_box(body, Vector3(0.4, 0.08, 0.08), Vector3(0.05, 0.07, sgn * 0.3), cloth, sgn * 0.6)
+			# The cloak spread on the floor.
+			_add_box(body, Vector3(1.1, 0.02, 0.7), Vector3(-0.05, 0.015, 0), _flat_mat(Color(0.14, 0.10, 0.09)))
+
+
 ## An iron ring of candles hanging on chains above the floor (shoot it to drop it), or its wreck.
 func _build_chandelier(holder: Node3D, hanging: bool, lit: bool) -> void:
 	var iron := StandardMaterial3D.new()
@@ -810,6 +930,8 @@ func _spawn_interactable(it: Dictionary) -> void:
 	var hanging := kind == "hanging_chandelier" and str(it.get("state", "")) != "used"
 	if kind == "hanging_chandelier":
 		_build_chandelier(holder, hanging, str(it.get("state", "")) != "unlit")
+	elif kind in ["bear_trap", "tripwire", "arcane_mine", "corpse"]:
+		_build_floor_fixture(holder, kind, str(it.get("state", "")) in ["used", "disarmed", "open"])
 	elif prop_mesh_cache.has(mesh_key):
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_mesh_cache[mesh_key]
@@ -845,7 +967,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 	lbl.text = str(it.get("name", kind.capitalize()))
 	lbl.font_size = 28
 	lbl.pixel_size = 0.0046
-	lbl.modulate = Color(0.55, 0.88, 0.98)
+	lbl.modulate = Color(1.0, 0.45, 0.40) if kind in ["bear_trap", "tripwire", "arcane_mine"] else (Color(0.78, 0.74, 0.68) if kind == "corpse" else Color(0.55, 0.88, 0.98))
 	holder.add_child(lbl)
 
 	var halo := MeshInstance3D.new()
