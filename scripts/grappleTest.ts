@@ -118,3 +118,14 @@ test('Shield is cast at most twice per short rest', async () => {
   }).map((o: any) => /Shield/.test(o.rolls[0].label))
   assert.deepEqual(shields, [true, true, false])
 })
+
+test('Out of combat, a bear trap pin wears off after a walk order', () => {
+  const s: any = createStarterGameState()
+  s.combat = { active: false, round: 0, turnIndex: 0, order: [], combatantResources: {} }
+  const h = s.entities[s.partyIds[0]]
+  h.conditions.push({ id: 'rooted', name: 'Pinned', turns: 1 })
+  let st = executeGameAction({ action: 'move', state: s, actorId: h.id, targetX: h.x + 1, targetZ: h.z } as any).state
+  assert.ok(!st.entities[h.id].conditions.some((c: any) => c.id === 'rooted'))
+  st = executeGameAction({ action: 'move', state: st, actorId: h.id, targetX: h.x + 1, targetZ: h.z } as any).state
+  assert.equal(st.entities[h.id].x, h.x + 1)
+})

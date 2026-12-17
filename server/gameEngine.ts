@@ -2539,6 +2539,13 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       if (moveRes.spotterInfo && !state.combat.active) {
         startCombat(state, events, undefined, undefined, moveRes.spotterInfo)
       }
+      // Out of combat there are no turns, so each walk order counts as one: a bear trap's Pinned, a burn or a
+      // daze wears off instead of lasting until the next fight. Sneaking (Hidden) is left alone.
+      if (!state.combat.active) {
+        for (const p of party(state)) {
+          p.conditions = (p.conditions || []).map((c) => ({ ...c, turns: c.turns > 0 && c.id !== 'hidden' ? c.turns - 1 : c.turns })).filter((c) => c.turns !== 0)
+        }
+      }
     }
   } else if (action === 'ability' || action === 'attack') {
     executeAbilityAction(state, payload.actorId, payload.abilityId || 'basic_attack', payload.targetId, payload.targetX, payload.targetZ, events)
