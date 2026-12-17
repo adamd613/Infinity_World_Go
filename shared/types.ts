@@ -1647,6 +1647,8 @@ export interface GameState {
   preCampSceneId?: string
   /** Every hero is down: the fight is lost until the party wakes at camp or a save is loaded. */
   defeated?: boolean
+  /** Short rests left before the next long rest (2 after each long rest). */
+  shortRestsLeft?: number
   /** Saved prior coordinates when traveling to camp */
   preCampPositions?: Record<string, { x: number; z: number }>
   /** Slain / deceased NPCs and enemies in this campaign, preserving permanent death across scenes. */

@@ -79,6 +79,25 @@ var last_action_msec: int = 0
 var suppress_dm_followup: bool = false
 
 
+## Rest button text and tooltip: short rests left, and Rations needed for a full night at camp.
+func rest_label(state: Dictionary) -> Dictionary:
+	var is_camp := bool(state.get("scene", {}).get("isCamp", false))
+	var rations := 0
+	for it in state.get("inventory", []):
+		if typeof(it) == TYPE_DICTIONARY and str(it.get("name", "")).to_lower() in ["rations", "ration"]:
+			rations += int(it.get("quantity", 1))
+	var need := 0
+	for pid in state.get("partyIds", []):
+		if state.get("entities", {}).has(pid):
+			need += 1
+	if is_camp:
+		if rations >= need:
+			return {"text": "Long Rest", "tip": "Sleep the night: full HP and every ability back. Uses %d Rations (you have %d)." % [need, rations]}
+		return {"text": "Partial Rest", "tip": "Not enough Rations (%d, need %d): half your lost HP and short-rest abilities only. Buy Rations from a provisioner." % [rations, need]}
+	var left := int(state.get("shortRestsLeft", 2))
+	return {"text": "Short Rest (%d)" % left, "tip": "Catch your breath: spend a Hit Die and recharge short-rest abilities. %d left before you need a Long Rest at camp." % left}
+
+
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
 	if "--iw-autotest" in OS.get_cmdline_user_args():

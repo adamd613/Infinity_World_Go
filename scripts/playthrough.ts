@@ -2,7 +2,7 @@
 // loot, take exits into freshly generated areas, camp, rest, level up. Checks the state after every
 // step and reports anything broken. Usage: npx tsx scripts/playthrough.ts [campaigns=6] [areas=5] [seed]
 import { executeGameAction } from '../server/gameEngine.js'
-import { createStarterGameState, applyEffect } from '../shared/state.js'
+import { createStarterGameState, applyEffect, rationsHeld } from '../shared/state.js'
 import { generateScene, sanitizeSpec } from '../shared/sceneBuilder.js'
 import { ABILITIES } from '../shared/rules.js'
 import { buildGrid, isWalkable, flood, adjacentReachable, pathTo } from '../shared/grid.js'
@@ -16,7 +16,7 @@ const THEMES = ['crypt', 'forest', 'cavern', 'ruins', 'village', 'swamp', 'templ
 
 type Problem = { campaign: number; area: number; step: number; what: string }
 const problems: Problem[] = []
-const stats = { heals: 0, potions: 0, byDiff: {} as Record<string, [number, number]>, steps: 0, fights: 0, victories: 0, wipes: 0, areas: 0, camps: 0, levelUps: 0, loots: 0, stuck: 0, errors: 0, msgs: new Map<string, number>() }
+const stats = { fedNights: 0, hungryNights: 0, heals: 0, potions: 0, byDiff: {} as Record<string, [number, number]>, steps: 0, fights: 0, victories: 0, wipes: 0, areas: 0, camps: 0, levelUps: 0, loots: 0, stuck: 0, errors: 0, msgs: new Map<string, number>() }
 
 let lastAct = ''
 function act(state: any, payload: any): any {
@@ -249,8 +249,11 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         s = act(s, { action: 'enter_camp' }).state
         check(s, ctx)
         if (!s.scene?.isCamp) problems.push({ ...ctx, what: 'enter_camp did not reach camp' })
+        const fed = rationsHeld(s) >= party(s).length
         s = act(s, { action: 'long_rest' }).state
-        for (const p of party(s)) if (p.hp < p.maxHp) problems.push({ ...ctx, what: `${p.name} not healed by long rest (${p.hp}/${p.maxHp})` })
+        if (!fed) stats.hungryNights++
+        else stats.fedNights++
+        if (fed) for (const p of party(s)) if (p.hp < p.maxHp) problems.push({ ...ctx, what: `${p.name} not healed by long rest (${p.hp}/${p.maxHp})` })
         s = act(s, { action: 'leave_camp' }).state
         check(s, ctx)
         if (s.scene?.isCamp) problems.push({ ...ctx, what: 'leave_camp stayed in camp' })

@@ -93,7 +93,8 @@ func _draw() -> void:
 		var pts := PackedVector2Array()
 		for sx in range(0, int(size.x) + 24, 24):
 			pts.append(Vector2(sx, y + sin(float(sx) * 0.013 + i * 1.7) * 9.0))
-		draw_polyline(pts, Color(0.45, 0.36, 0.24, 0.16), 1.0)
+		if pts.size() >= 2:  # a collapsed panel has no width to draw across
+			draw_polyline(pts, Color(0.45, 0.36, 0.24, 0.16), 1.0)
 	if _pos.size() != places.size():
 		return
 	# The road, in the order you travelled.

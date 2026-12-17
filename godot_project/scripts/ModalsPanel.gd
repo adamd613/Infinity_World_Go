@@ -274,7 +274,9 @@ func _render_sheet() -> void:
 		btn_col.add_child(lu_btn)
 	var is_camp_now := bool(GameBridge.game_state.get("scene", {}).get("isCamp", false))
 	var rest_btn := Button.new()
-	rest_btn.text = "Long Rest" if is_camp_now else "Short Rest"
+	var rinfo := GameBridge.rest_label(GameBridge.game_state)
+	rest_btn.text = str(rinfo.text)
+	rest_btn.tooltip_text = str(rinfo.tip)
 	rest_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		GameBridge.send_action("long_rest" if is_camp_now else "short_rest")

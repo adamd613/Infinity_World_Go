@@ -901,7 +901,10 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	camp_btn.tooltip_text = "Leave camp" if is_camp else "Go to camp"
 	camp_btn.accessibility_name = camp_btn.tooltip_text
 	roster_camp_btn.text = "Leave Camp" if is_camp else "Camp"
-	roster_rest_btn.text = "Long Rest" if is_camp else "Short Rest"
+	var rest_info := GameBridge.rest_label(state)
+	roster_rest_btn.text = str(rest_info.text)
+	roster_rest_btn.tooltip_text = str(rest_info.tip)
+	roster_rest_btn.disabled = not is_camp and int(state.get("shortRestsLeft", 2)) <= 0
 
 	if bool(state.get("defeated", false)):
 		if not defeat_dialog.visible:
@@ -1352,7 +1355,8 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 			var mode_s: String = spec[1]
 			_add_action_tile(spec[0], spec[2], func() -> void: _set_pending_mode(mode_s))
 		var is_camp := bool(state.get("scene", {}).get("isCamp", false))
-		_add_action_tile("★\n" + ("Long Rest" if is_camp else "Short Rest"), "Restore HP and short-rest cooldowns.", func() -> void:
+		var rinfo := GameBridge.rest_label(state)
+		_add_action_tile("★\n" + str(rinfo.text), str(rinfo.tip), func() -> void:
 			GameBridge.send_action("long_rest" if is_camp else "short_rest")
 		)
 		_add_action_tile("◇\nOpen Bag", "View consumables, weapons & armor [I].", func() -> void:

@@ -73,6 +73,7 @@ import {
   party,
   performLongRest,
   performShortRest,
+  RATIONS_DESC,
   pushPendingWorldEvent,
   sceneLogMeta,
   sendActiveMemberToCamp,
@@ -1415,6 +1416,12 @@ function moveActorWithPath(
   return { moved: true, interrupted }
 }
 
+/** Chests and packs often hold food: a chance of Rations on top of the found item. */
+function withProvisions(loot: Item[]): Item[] {
+  if (Math.random() < 0.55) loot.push({ name: 'Rations', quantity: 1 + Math.floor(Math.random() * 2), kind: 'misc', description: RATIONS_DESC })
+  return loot
+}
+
 /** Creatures a hero may move through (5e: any non-hostile creature's space): the party and friendly NPCs. */
 function alliesOf(state: GameState, actor: Entity): string[] {
   if (actor.faction !== 'party') return []
@@ -2163,9 +2170,11 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         addSfx(events, 'SFX_RestCampfire')
         for (const pid of state.partyIds) {
           const ent = state.entities[pid]
-          if (ent) events.floatingTexts.push({ x: ent.x, z: ent.z, text: 'FULL HP RESTORED', color: '#c084fc' })
+          if (ent) events.floatingTexts.push({ x: ent.x, z: ent.z, text: res.partial ? `+${res.healed[pid] || 0} HP (hungry)` : 'FULL HP RESTORED', color: res.partial ? '#f59e0b' : '#c084fc' })
         }
-        narration = 'Long Rest (8 Hours) complete. All Hit Points, spell slots, and tactical abilities are fully replenished!'
+        narration = res.partial
+          ? 'The fire burns low and bellies stay empty. A hungry night: half your wounds mend, but the deeper powers stay spent until you can eat properly.'
+          : 'Long Rest (8 Hours) complete. All Hit Points, spell slots, and tactical abilities are fully replenished!'
         state.log.push(makeLog('dm', narration, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
       }
     }
@@ -2426,7 +2435,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           applyEffect(state, { type: 'give_gold', amount: gold, reason: `Lockpicked ${it.name}` })
           events.floatingTexts.push({ x: it.x, z: it.z, text: `+${gold} gp`, color: '#fbbf24' })
         }
-        const loot = it.loot?.length ? it.loot : [rollProceduralLoot(partyLvl, false)]
+        const loot = it.loot?.length ? it.loot : withProvisions([rollProceduralLoot(partyLvl, false)])
         for (const item of loot) {
           applyEffect(state, { type: 'give_item', item })
           events.floatingTexts.push({ x: it.x, z: it.z, text: item.name, color: '#fbbf24' })
@@ -2454,7 +2463,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         applyEffect(state, { type: 'give_gold', amount: gold, reason: `Opened ${it.name}` })
         events.floatingTexts.push({ x: it.x, z: it.z, text: `+${gold} gp`, color: '#fbbf24' })
       }
-      const loot = it.loot?.length ? it.loot : [rollProceduralLoot(partyLvl, false)]
+      const loot = it.loot?.length ? it.loot : withProvisions([rollProceduralLoot(partyLvl, false)])
       for (const item of loot) {
         applyEffect(state, { type: 'give_item', item })
         events.floatingTexts.push({ x: it.x, z: it.z, text: item.name, color: '#fbbf24' })

@@ -2595,7 +2595,7 @@ export function createStarterGameState(options: StarterOptions = {}): GameState 
       { name: "Alchemist's Fire", quantity: 1, kind: 'potion', description: 'Throwable volatile flask (2d6 fire AoE + fire surface; detonates Oil & Poison).' },
       { name: 'Oil Flask', quantity: 1, kind: 'potion', description: 'Throwable oil flask (coats radius 1 in flammable slick Oil; Agility save or Prone).' },
       { name: 'Water Jug', quantity: 1, kind: 'potion', description: 'Throwable water jug (creates conductive wet ground, extinguishes fire into obscuring Steam).' },
-      { name: 'Rations', quantity: 4, kind: 'misc', description: 'Dried trail food.' },
+      { name: 'Rations', quantity: 4, kind: 'misc', description: RATIONS_DESC },
       ...getStarterEquipmentForClass(playerChar.archetype as ArchetypeId).stash,
       ...(companionEntity.archetype ? getStarterEquipmentForClass(companionEntity.archetype).stash : []),
     ],
@@ -2806,6 +2806,8 @@ export interface RestResult {
   healed: Record<string, number>
   rechargedAbilities: Record<string, string[]>
   restType: 'short' | 'long'
+  /** A long rest taken without enough Rations. */
+  partial?: boolean
 }
 
 /**
@@ -2813,7 +2815,34 @@ export interface RestResult {
  * Allowed outside combat. Party members spend Hit Dice (1d8 + resilience modifier, min 4 HP)
  * to recover health, and recharge all abilities with recharge: 'short_rest' (Second Wind, Fey Step, etc.).
  */
+export const SHORT_RESTS_PER_LONG = 2
+export const RATIONS_DESC = 'Dried meat and hard bread. A full Long Rest uses one per hero in the party.'
+
+export function rationsHeld(state: GameState): number {
+  return (state.inventory || []).filter((i) => /^rations?$/i.test(i.name)).reduce((n, i) => n + (i.quantity || 1), 0)
+}
+
+function spendRations(state: GameState, n: number): void {
+  for (const it of state.inventory || []) {
+    if (n <= 0) break
+    if (!/^rations?$/i.test(it.name)) continue
+    const used = Math.min(n, it.quantity || 1)
+    it.quantity = (it.quantity || 1) - used
+    n -= used
+  }
+  state.inventory = (state.inventory || []).filter((i) => !/^rations?$/i.test(i.name) || (i.quantity || 0) > 0)
+}
+
 export function performShortRest(state: GameState): RestResult {
+  if (!state.combat.active && (state.shortRestsLeft ?? SHORT_RESTS_PER_LONG) <= 0) {
+    return {
+      success: false,
+      message: 'The party has already taken both short rests. Head to camp for a Long Rest.',
+      healed: {},
+      rechargedAbilities: {},
+      restType: 'short',
+    }
+  }
   if (state.combat.active) {
     return {
       success: false,
@@ -2861,8 +2890,9 @@ export function performShortRest(state: GameState): RestResult {
     rechargedAbilities[m.id] = rechargedForMember
   }
 
+  state.shortRestsLeft = Math.max(0, (state.shortRestsLeft ?? SHORT_RESTS_PER_LONG) - 1)
   const logLines = [
-    `🏕️ **Short Rest Completed (1 Hour)**: The party bandages wounds and catches their breath.`,
+    `🏕️ **Short Rest Completed (1 Hour)**: The party bandages wounds and catches their breath. ${state.shortRestsLeft === 0 ? 'No short rests left until a Long Rest.' : `${state.shortRestsLeft} short rest left before the party needs a Long Rest.`}`,
     ...members
       .filter((m) => m.hp > 0)
       .map((m) => {
@@ -2918,6 +2948,35 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
   const healed: Record<string, number> = {}
   const rechargedAbilities: Record<string, string[]> = {}
 
+  // A full night needs a meal for every hero. Without enough Rations it is a Partial Rest:
+  // half the lost HP back, short-rest abilities only.
+  const need = members.length
+  if (!options?.force && rationsHeld(state) < need) {
+    for (const m of members) {
+      if (m.deathSaves?.dead) continue
+      const oldHp = m.hp
+      m.hp = Math.min(m.maxHp, Math.max(1, m.hp + Math.ceil((m.maxHp - m.hp) / 2)))
+      healed[m.id] = m.hp - oldHp
+      m.deathSaves = undefined
+      m.conditions = m.conditions.filter((c) => c.id === 'warded' || c.id === 'blessed' || c.turns < 0)
+      if (!m.abilityUses) m.abilityUses = {}
+      rechargedAbilities[m.id] = []
+      for (const aid of m.abilities || []) {
+        const ab = ABILITIES[aid]
+        if (ab?.uses && ab.recharge === 'short_rest') {
+          m.abilityUses[aid] = ab.uses
+          rechargedAbilities[m.id].push(ab.name)
+        }
+      }
+    }
+    state.shortRestsLeft = SHORT_RESTS_PER_LONG
+    state.log.push(makeLog('system', `🥣 **Partial Rest**: There isn't enough food for everyone (${rationsHeld(state)} Rations, ${need} needed). The party sleeps hungry: half their wounds mend and short-rest abilities return, but long-rest powers stay spent. Buy Rations from a provisioner or find them on the road.`, sceneLogMeta(state)))
+    updateZoneSummary(state)
+    return { success: true, message: 'Partial rest: not enough Rations for a full night.', healed, rechargedAbilities, restType: 'long', partial: true }
+  }
+  if (!options?.force) spendRations(state, need)
+  state.shortRestsLeft = SHORT_RESTS_PER_LONG
+
   for (const m of members) {
     const oldHp = m.hp
     m.hp = m.maxHp
@@ -2948,7 +3007,7 @@ export function performLongRest(state: GameState, options?: { force?: boolean })
   }
 
   const logLines = [
-    `🛌 **Long Rest Completed (8 Hours / Camp)**: The party makes camp, tending wounds and studying grimoires. All HP, conditions, and heroic abilities are fully restored!`,
+    `🛌 **Long Rest Completed (8 Hours / Camp)**: The party makes camp, tending wounds and studying grimoires. All HP, conditions, and heroic abilities are fully restored!${options?.force ? '' : ` (${need} Rations eaten, ${rationsHeld(state)} left.)`}`,
     ...members.map((m) => `• **${m.name}**: Full HP (${m.maxHp}/${m.maxHp}) • All abilities ready`),
   ]
   state.log.push(makeLog('system', logLines.join('\n'), sceneLogMeta(state)))
