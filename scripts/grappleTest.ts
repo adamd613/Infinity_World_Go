@@ -322,3 +322,15 @@ test('Stench: a hero beside a bog wretch may retch (Poisoned); one who saves gro
     Math.random = realRandom
   }
 })
+
+test('Aura of Protection: a level 6 Warden adds Presence to the saves of allies within 2 cells', async () => {
+  const { getSavingThrowModifier } = await import('../shared/rules.js')
+  const w: any = { id: 'w', name: 'Warden', faction: 'party', archetype: 'warden', level: 6, hp: 40, maxHp: 40, x: 0, z: 0, conditions: [], attributes: { presence: 16 } }
+  const ally: any = { id: 'a', name: 'Ally', faction: 'party', archetype: 'ranger', level: 6, hp: 40, maxHp: 40, x: 2, z: 0, conditions: [], attributes: { agility: 10 } }
+  const base = getSavingThrowModifier(ally, 'agility')
+  assert.equal(getSavingThrowModifier(ally, 'agility', [w, ally]), base + 3)
+  ally.x = 3
+  assert.equal(getSavingThrowModifier(ally, 'agility', [w, ally]), base)
+  w.level = 5; ally.x = 1
+  assert.equal(getSavingThrowModifier(ally, 'agility', [w, ally]), base)
+})

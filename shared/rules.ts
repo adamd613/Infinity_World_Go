@@ -3195,7 +3195,16 @@ export function getSavingThrowModifier(entity: Entity, attr: Attribute, allies?:
     )
       ? 1
       : 0
-  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus - 2 * (entity.exhaustion || 0)
+  return baseMod + profBonus + blessedBonus + luckyBonus + auraBonus + auraOfProtection(entity, allies) - 2 * (entity.exhaustion || 0)
+}
+
+/** Aura of Protection (Warden, level 6): the Warden and allies within 2 cells add the Warden's Presence modifier (min 1) to saves. */
+export function auraOfProtection(entity: Entity, allies?: Entity[]): number {
+  if (entity.faction !== 'party') return 0
+  const wardens = [entity, ...(allies || [])].filter(
+    (a) => a.faction === 'party' && a.hp > 0 && a.archetype === 'warden' && (a.level || 1) >= 6 && chebyshev(a, entity) <= 2
+  )
+  return wardens.length ? Math.max(...wardens.map((w) => Math.max(1, attrMod(w.attributes?.presence ?? 10)))) : 0
 }
 
 export function rollSavingThrow(
@@ -3204,14 +3213,15 @@ export function rollSavingThrow(
   dc: number,
   label: string,
   advantage: Advantage = 'none',
-  rng: Rng = Math.random
+  rng: Rng = Math.random,
+  allies?: Entity[]
 ): RollRecord {
   let d20 = rollD20(advantage, rng)
   const hasLucky = Boolean(actor.feats?.includes('lucky'))
   if (hasLucky && d20.kept === 1) {
     d20 = rollD20(advantage, rng)
   }
-  const modifier = getSavingThrowModifier(actor, attribute)
+  const modifier = getSavingThrowModifier(actor, attribute, allies)
   const total = d20.kept + modifier
   const isProf = isSavingThrowProficient(actor, attribute)
   return {
@@ -3589,6 +3599,11 @@ export function ensureCommonTactics(e: Entity): void {
   if ((e.archetype === 'warlock' || e.archetype === 'arcanist') && !e.abilities.includes('shield_reaction')) e.abilities.push('shield_reaction')
   // Wardens carry a pool of healing in their hands (Lay on Hands), from level 1.
   if (e.archetype === 'warden' && !e.abilities.includes('lay_on_hands')) e.abilities.push('lay_on_hands')
+  // Aura of Protection (Warden, level 6) is listed with the hero's passives.
+  if (e.archetype === 'warden' && (e.level || 1) >= 6) {
+    if (!e.passives) e.passives = []
+    if (!e.passives.includes('Aura of Protection')) e.passives.push('Aura of Protection')
+  }
   // Wardens channel divinity to Turn Undead from level 2.
   if (e.archetype === 'warden' && (e.level || 1) >= 2 && !e.abilities.includes('turn_undead')) {
     e.abilities.push('turn_undead')

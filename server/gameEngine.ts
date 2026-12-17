@@ -858,7 +858,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   // Stench: heroes beside a reeking creature retch (Resilience save DC 10 or Poisoned); one who saves gets used to it.
   if (enemy.template && STENCH.has(enemy.template)) {
     for (const p of party(state).filter((h) => h.hp > 0 && chebyshev(h, enemy) <= 1 && !hasCondition(h, 'poisoned') && !(h.stenchImmune || []).includes(enemy.id))) {
-      const save = rollSavingThrow(p, 'resilience', 10, 'Stench')
+      const save = rollSavingThrow(p, 'resilience', 10, 'Stench', 'none', Math.random, Object.values(state.entities))
       events.rolls.push(save)
       if (save.success) {
         p.stenchImmune = [...(p.stenchImmune || []), enemy.id]
@@ -888,7 +888,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     applyEffect(state, { type: 'temp_hp', targetId: enemy.id, amount: temp })
     applyEffect(state, { type: 'condition', targetId: enemy.id, condition: { id: 'blessed', name: 'Bloodied Fury', turns: 3 } })
     for (const p of livingParty.filter((h) => chebyshev(h, enemy) <= 3)) {
-      const save = rollSavingThrow(p, 'presence', 10 + Math.floor((enemy.level || 1) / 2), 'Resist the roar')
+      const save = rollSavingThrow(p, 'presence', 10 + Math.floor((enemy.level || 1) / 2), 'Resist the roar', 'none', Math.random, Object.values(state.entities))
       events.rolls.push(save)
       if (!save.success) applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'viciously_mocked', name: 'Shaken', turns: 1 } })
     }
@@ -905,7 +905,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       const dc = saveDC(enemy, 'presence')
       const scared: string[] = []
       for (const p of near) {
-        const save = rollSavingThrow(p, 'awareness', dc, `Resist ${enemy.name}'s Frightful Presence`)
+        const save = rollSavingThrow(p, 'awareness', dc, `Resist ${enemy.name}'s Frightful Presence`, 'none', Math.random, Object.values(state.entities))
         events.rolls.push(save)
         if (!save.success) {
           applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'frightened', name: 'Frightened', turns: 2, sourceId: enemy.id } })
@@ -1232,7 +1232,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     // Pounce: a beast that charges at least 4 cells and lands its bite can bowl its prey over (Might save or prone).
     const landed = outcome.rolls.some((r) => r.kind === 'attack' && r.success)
     if (enemy.template && POUNCE.has(enemy.template) && landed && (ab.range || 1) <= 1 && attackTarget.faction === 'party' && attackTarget.hp > 0 && chebyshev(turnStart, enemy) >= 4 && !hasCondition(attackTarget, 'prone')) {
-      const save = rollSavingThrow(attackTarget, 'might', saveDC(enemy, 'might'), 'Keep your feet')
+      const save = rollSavingThrow(attackTarget, 'might', saveDC(enemy, 'might'), 'Keep your feet', 'none', Math.random, Object.values(state.entities))
       events.rolls.push(save)
       if (!save.success) {
         applyEffect(state, { type: 'condition', targetId: attackTarget.id, condition: { id: 'prone', name: 'Prone', turns: 1 } })
