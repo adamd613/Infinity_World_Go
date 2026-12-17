@@ -452,3 +452,28 @@ test('Spellcasting foes: a mind flayer casts Shield twice a fight, once a round'
   mf.parryUsed = false
   assert.ok(!/Shield/.test(swing().rolls[0].label)) // out of Shields
 })
+
+test('Rampage: a gnoll that drops a hero lunges at another beside it', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.95 // every attack hits hard
+  try {
+    const s: any = createStarterGameState()
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.hp = 1; b.hp = b.maxHp = 300
+    b.x = a.x; b.z = a.z + 1
+    const g = createEnemy('gnoll_hunter' as any, 'g', undefined, a.x + 1, a.z, 1)
+    g.disposition = 'hostile'
+    s.entities.g = g
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'g'], combatantResources: {} }
+    let st = s
+    st.combat.focusTargetId = a.id
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/Rampage/.test(text), text.slice(-700))
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -3670,6 +3670,9 @@ export function layOnHandsLeft(e: Entity): number {
 /** Commanders who rally their troops once a fight (5e hobgoblin captain's Leadership). */
 export const LEADERSHIP: ReadonlySet<string> = new Set(['hobgoblin_warlord', 'high_inquisitor'])
 
+/** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
+export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
+
 /** Spellcasting foes who know Shield (twice a fight). */
 export const FOE_SHIELD: ReadonlySet<string> = new Set(['sepulcher_lich', 'mind_flayer', 'ulitharid', 'mire_hag'])
 

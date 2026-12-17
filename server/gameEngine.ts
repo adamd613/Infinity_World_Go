@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  RAMPAGE,
   FOE_SHIELD,
   LEADERSHIP,
   PARRY,
@@ -1175,6 +1176,17 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     })
     applyOutcomeWithFeedback(state, enemy, ab, targetPos, affectedTargets, outcome, events)
     if (!canCastSelf && attackTarget.hp > 0) state.combat.focusTargetId = attackTarget.id
+    // Rampage: when a gnoll or dire beast drops a hero, it lunges at another one beside it (Bonus Action).
+    if (enemy.template && RAMPAGE.has(enemy.template) && enemy.hp > 0 && affectedTargets.some((t) => t.faction === 'party' && t.hp <= 0)) {
+      const next = party(state).find((p) => p.hp > 0 && chebyshev(p, enemy) <= 1)
+      const bite = (enemy.abilities || []).map((id) => ABILITIES[id]).find((a): a is Ability => Boolean(a && a.kind === 'attack' && (a.range || 1) <= 1 && !a.uses))
+      if (next && bite) {
+        pushCombatLog(state, events, `🐺 Rampage! ${enemy.name} smells blood and lunges at ${next.name}.`)
+        events.actionAnims.push({ entityId: enemy.id, actionType: 'attack', targetX: next.x, targetZ: next.z })
+        const rampage = resolveAbility(enemy, bite, [next], { others: Object.values(state.entities), scene: state.scene || undefined, combatantResources: state.combat?.combatantResources })
+        applyOutcomeWithFeedback(state, enemy, bite, { x: next.x, z: next.z }, [next], rampage, events)
+      }
+    }
   } else {
     pushCombatLog(state, events, `${enemy.name} advances into tactical position.`)
   }
@@ -1758,6 +1770,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
   if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
+  if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')
   if (target.template === 'displacer_beast') parts.push(target.displacementBroken ? 'Displacement broken: seen plainly until its turn' : 'Displacement: attacks have disadvantage until it is hit')
   if (target.template && NIMBLE_ESCAPE.has(target.template)) parts.push('Nimble Escape: archers slip out of melee without opportunity attacks')
