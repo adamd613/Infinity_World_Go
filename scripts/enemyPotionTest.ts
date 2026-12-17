@@ -11,6 +11,9 @@ test('people carry potions, beasts do not', () => {
 })
 
 test('a badly hurt raider drinks on its turn', () => {
+  const realRandom = Math.random
+  Math.random = () => 0.42 // fixed dice: the rule under test, not the luck of the turn
+  try {
   const s: any = createStarterGameState()
   const g = createEnemy('gnarlkin_raider', 'g', undefined, 25, 25)
   g.hp = 1
@@ -20,5 +23,9 @@ test('a badly hurt raider drinks on its turn', () => {
   for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
   assert.ok(st.log.some((l: any) => /gulps down a Healing Draught/.test(l.text)), st.log.slice(-8).map((l: any) => l.text).join(' | '))
   assert.equal(st.entities.g.potions, 0)
-  assert.ok(st.entities.g.hp > 1)
+    // It may be hurt again later in its turn (a hazard on its path), so check the healing itself.
+    assert.ok(st.log.some((l: any) => /gulps down a Healing Draught and recovers [1-9]/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
 })

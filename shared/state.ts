@@ -3047,6 +3047,9 @@ export function performShortRest(state: GameState): RestResult {
     const hitDice = Math.max(1, Math.ceil((m.level || 1) / 2))
     let hitDieRoll = 0
     for (let d = 0; d < hitDice; d++) hitDieRoll += Math.floor(Math.random() * 8) + 1 + resMod
+    // Song of Rest: a conscious Bard in the party soothes everyone's wounds a little more (1d6, 1d8 from level 9).
+    const bard = members.find((b) => b.archetype === 'bard' && b.hp > 0 && (b.level || 1) >= 2)
+    if (bard) hitDieRoll += Math.floor(Math.random() * ((bard.level || 1) >= 9 ? 8 : 6)) + 1
     const healAmount = Math.max(4, hitDieRoll)
     const oldHp = m.hp
     m.hp = Math.min(m.maxHp, m.hp + healAmount)

@@ -110,6 +110,8 @@ const DARKVISION_RE = /skelet|zombie|ghoul|ghast|wight|wraith|lich|undead|vampir
 /** Elves, dwarves, undead, fiends and most things that live underground see in the dark. */
 export function hasDarkvision(en: Entity): boolean {
   if (en.darkvision !== undefined) return en.darkvision
+  // Devil's Sight: a Warlock's patron lets them see in the dark from level 2.
+  if (en.faction === 'party' && en.archetype === 'warlock' && (en.level || 1) >= 2) return true
   const race = String(en.race || '').toLowerCase()
   if (DARKVISION_RACES.some((r) => race.includes(r))) return true
   return DARKVISION_RE.test(`${en.name || ''} ${en.template || ''} ${en.role || ''}`)

@@ -204,3 +204,9 @@ test('a level 5 arcanist counterspells a foe\'s fireball once', async () => {
     Math.random = realRandom
   }
 })
+
+test('Devil\'s Sight lets a level 2 warlock see in the dark', async () => {
+  const { hasDarkvision } = await import('../shared/light.js')
+  assert.equal(hasDarkvision({ faction: 'party', archetype: 'warlock', level: 2, race: 'human' } as any), true)
+  assert.equal(hasDarkvision({ faction: 'party', archetype: 'warlock', level: 1, race: 'human' } as any), false)
+})
