@@ -1843,9 +1843,13 @@ function moveFollowersBehind(
     }
     if (!compTarget) compTarget = nearestFree(compGrid, finalPoint.x, finalPoint.z, taken)
     if (!compTarget) compTarget = compStart
+    // A follower already beside its spot stays put, so its own cell is the one to reserve (unless someone took it).
+    if (Math.hypot(compStart.x - compTarget.x, compStart.z - compTarget.z) <= 1.0 && !taken.has(idx(compGrid, compStart.x, compStart.z))) {
+      compTarget = compStart
+    }
     taken.add(idx(compGrid, compTarget.x, compTarget.z))
 
-    if (Math.hypot(compStart.x - compTarget.x, compStart.z - compTarget.z) > 1.0) {
+    if (compTarget !== compStart) {
       const compField = flood(compGrid, compStart)
       let compPath = pathTo(compGrid, compField, compTarget)
       if (!compPath || compPath.length === 0) {
@@ -1853,6 +1857,10 @@ function moveFollowersBehind(
         const adj = adjacentReachable(compGrid, compField, compTarget, 2).filter((p) => !taken.has(idx(compGrid, p.x, p.z)))
         if (adj.length > 0) compPath = pathTo(compGrid, compField, adj[0])
         taken.add(idx(compGrid, (compPath?.length ? compPath[compPath.length - 1] : compStart).x, (compPath?.length ? compPath[compPath.length - 1] : compStart).z))
+      }
+      if (!compPath || compPath.length === 0) {
+        taken.delete(idx(compGrid, compTarget.x, compTarget.z))
+        taken.add(idx(compGrid, compStart.x, compStart.z))
       }
       if (compPath && compPath.length > 0) {
         events.walkedPaths[comp.id] = [compStart, ...compPath]
