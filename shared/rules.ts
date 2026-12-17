@@ -435,7 +435,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
   shadowblade: {
     id: 'shadowblade',
     name: 'Shadowblade',
-    tagline: 'Skirmisher and scout. Strikes from the dark.',
+    tagline: 'Skirmisher and scout. Strikes from the dark: Sneak Attack deals extra d6s once a turn with advantage or beside an ally.',
     attributes: { might: 9, agility: 16, resilience: 12, intellect: 12, awareness: 14, presence: 12 },
     baseHp: 9,
     hpPerLevel: 5,
@@ -2563,6 +2563,18 @@ export interface AttackOptions {
   allowReactions?: boolean
 }
 
+/** Sneak Attack dice for this hit, or '' (5e: ceil(level / 2) d6, once per turn). */
+export function sneakAttackDice(attacker: Entity, target: Entity, o: AttackOptions, adv: Advantage): string {
+  const isRogue = attacker.archetype === 'shadowblade' || Boolean(attacker.passives?.some((p) => /sneak attack/i.test(p)))
+  if (!isRogue || attacker.faction !== 'party') return ''
+  if (o.attackerResource?.sneakAttackUsed) return ''
+  if (o.attribute !== 'agility' && o.melee !== false) return ''
+  if (adv === 'disadvantage') return ''
+  const flanked = (o.others || []).some((e) => e.id !== attacker.id && e.id !== target.id && e.hp > 0 && e.faction === attacker.faction && chebyshev(e, target) <= 1)
+  if (adv !== 'advantage' && !flanked) return ''
+  return `${Math.max(1, Math.ceil((attacker.level || 1) / 2))}d6`
+}
+
 export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions): AbilityOutcome {
   const out = emptyOutcome()
   const rng = o.rng ?? Math.random
@@ -2797,6 +2809,17 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     dice = dice.concat(hexRoll.dice)
   }
 
+  // Sneak Attack (Shadowblade): once a turn, with a nimble or ranged attack that has advantage,
+  // or whose target stands next to another of the attacker's allies (and no disadvantage).
+  const sneakDice = sneakAttackDice(attacker, target, o, adv)
+  if (sneakDice) {
+    const sneakRoll = rollDice(sneakDice, rng, crit)
+    amount += sneakRoll.total
+    dice = dice.concat(sneakRoll.dice)
+    if (o.attackerResource) o.attackerResource.sneakAttackUsed = true
+    out.lines.push(`🗡️ **Sneak Attack!** ${attacker.name} finds the gap in ${target.name}'s guard (+${sneakRoll.total}, ${sneakDice}).`)
+  }
+
   // Death Mark (+50% damage from all attacks)
   const deathMarkBonus = hasDeathMark ? Math.max(1, Math.floor(amount * 0.5)) : 0
   amount += deathMarkBonus
@@ -2822,7 +2845,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   out.rolls.push({
     kind: 'damage',
-    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}`,
+    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}`,
     actorName: attacker.name,
     dice,
     sides: dmg.sides,

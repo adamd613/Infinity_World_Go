@@ -1501,6 +1501,8 @@ export interface CombatantResource {
   reactionAvailable?: boolean
   movementLeft: number
   turnEnded?: boolean
+  /** Sneak Attack already landed this turn. */
+  sneakAttackUsed?: boolean
 }
 
 export interface CombatState {
