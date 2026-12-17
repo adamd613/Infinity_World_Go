@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  POUNCE,
   resolveSaveAbility,
   DEATH_BURST,
   hasSunlightSensitivity,
@@ -852,6 +853,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   if (regen) enemy.regenBlocked = false
   if (enemy.displacementBroken) enemy.displacementBroken = false
   if (enemy.parryUsed) enemy.parryUsed = false
+  const turnStart = { x: enemy.x, z: enemy.z } // for Pounce
   // Recharge 5-6: each spent breath weapon or big blast comes back on a d6 roll of 5 or 6.
   if (enemy.recharging?.length) {
     const back: string[] = []
@@ -1213,6 +1215,18 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     })
     applyOutcomeWithFeedback(state, enemy, ab, targetPos, affectedTargets, outcome, events)
     if (!canCastSelf && attackTarget.hp > 0) state.combat.focusTargetId = attackTarget.id
+    // Pounce: a beast that charges at least 4 cells and lands its bite can bowl its prey over (Might save or prone).
+    const landed = outcome.rolls.some((r) => r.kind === 'attack' && r.success)
+    if (enemy.template && POUNCE.has(enemy.template) && landed && (ab.range || 1) <= 1 && attackTarget.faction === 'party' && attackTarget.hp > 0 && chebyshev(turnStart, enemy) >= 4 && !hasCondition(attackTarget, 'prone')) {
+      const save = rollSavingThrow(attackTarget, 'might', saveDC(enemy, 'might'), 'Keep your feet')
+      events.rolls.push(save)
+      if (!save.success) {
+        applyEffect(state, { type: 'condition', targetId: attackTarget.id, condition: { id: 'prone', name: 'Prone', turns: 1 } })
+        pushCombatLog(state, events, `🐾 Pounce! ${enemy.name} slams into ${attackTarget.name} at a run and knocks them prone.`)
+      } else {
+        pushCombatLog(state, events, `🐾 ${enemy.name} pounces, but ${attackTarget.name} keeps their feet.`)
+      }
+    }
     // Rampage: when a gnoll or dire beast drops a hero, it lunges at another one beside it (Bonus Action).
     if (enemy.template && RAMPAGE.has(enemy.template) && enemy.hp > 0 && affectedTargets.some((t) => t.faction === 'party' && t.hp <= 0)) {
       const next = party(state).find((p) => p.hp > 0 && chebyshev(p, enemy) <= 1)
@@ -1808,6 +1822,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
   if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
+  if (target.template && POUNCE.has(target.template)) parts.push('Pounce: after a 4-cell charge, its bite can knock a hero prone')
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
   if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')

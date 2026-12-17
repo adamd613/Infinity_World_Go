@@ -3744,6 +3744,9 @@ export const DEATH_BURST: Partial<Record<string, { name: string; dice: string; d
   sunstone_sentinel: { name: 'Solar Collapse', dice: '3d6', damageType: 'radiant', radius: 1 },
 }
 
+/** Beasts that bowl prey over when they charge in (5e Pounce / Charge). */
+export const POUNCE: ReadonlySet<string> = new Set(['shadow_direwolf', 'owlbear', 'dread_bear', 'displacer_beast'])
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 

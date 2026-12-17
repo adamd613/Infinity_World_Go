@@ -264,3 +264,31 @@ test('Death Burst: a Frost Wight shatters as it falls and hurts heroes beside it
     Math.random = realRandom
   }
 })
+
+test('Pounce: an owlbear that charges in and hits knocks a weak hero prone', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.7
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.x = 2; a.z = 2; b.x = 2; b.z = 9
+    a.hp = a.maxHp = b.hp = b.maxHp = 200
+    a.defense = 5
+    a.attributes = { ...a.attributes, might: 1 }
+    const o = createEnemy('owlbear' as any, 'o', undefined, 8, 2, 3)
+    o.disposition = 'hostile'
+    s.entities.o = o
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [a.id, b.id, 'o'], combatantResources: {}, focusTargetId: a.id }
+    let st = s
+    for (const id of s.partyIds) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const text = st.log.map((l: any) => l.text).join(' | ')
+    assert.ok(/Pounce/.test(text), text.slice(-700))
+  } finally {
+    Math.random = realRandom
+  }
+})
