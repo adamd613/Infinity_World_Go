@@ -1708,16 +1708,59 @@ func _add_ability_tile(ab_id: String, spent: bool) -> void:
 	tiles_flow.add_child(btn)
 
 
+## What clicking this object will do, BG3-style, so props explain themselves on hover.
+func _interactable_hint(it: Dictionary, aiming: bool = false) -> String:
+	var kind := str(it.get("type", ""))
+	var st := str(it.get("state", ""))
+	var spent := st in ["used", "open", "disarmed"]
+	match kind:
+		"hanging_chandelier":
+			if spent:
+				return "Wreckage"
+			if aiming:
+				return "Click to shoot its chain: it falls on whoever is below"
+			return "Aim an attack at it to drop it on whoever stands below"
+		"bear_trap", "tripwire", "arcane_mine":
+			if spent:
+				return "A spent trap"
+			return "[color=#f87171]Trap[/color] · Click to disarm (DC %d) · Or shoot it to set it off" % int(it.get("trapDC", 12))
+		"corpse":
+			return "Click to examine"
+		"chest":
+			if st == "locked":
+				return "Locked · Click to pick the lock · Right-click to force it"
+			return "Already emptied" if spent else "Click to open"
+		"lever":
+			return "Click to pull"
+		"door":
+			return "Locked" if st == "locked" else "Click to interact"
+		"sign", "bookstand":
+			return "Click to read"
+		"brazier":
+			return "Burning · Cold puts it out" if st == "lit" else "Unlit · Any fire lights it"
+		"cracked_wall":
+			return "Weak wall · Smash it or blow it open"
+		"pressure_plate":
+			return "Stand on it, or push something onto it"
+		"push_block":
+			return "Click to push it a tile"
+	return "Click to Interact · Right-Click for options"
+
+
 func _on_entity_hovered(eid: String, it_id: String) -> void:
 	hovered_entity_id = eid
 	hovered_interactable_id = it_id
 	scene_builder.set_hovered_entity(eid)
 	scene_builder.set_hovered_interactable(it_id)
-	if not it_id.is_empty() and scene_builder.interactables_by_id.has(it_id) and GameBridge.pending_action == "move":
+	var aiming_at_chandelier := false
+	if not it_id.is_empty() and scene_builder.interactables_by_id.has(it_id) and GameBridge.pending_action == "ability":
+		var a_data: Dictionary = scene_builder.interactables_by_id[it_id].get("data", {})
+		aiming_at_chandelier = str(a_data.get("type", "")) == "hanging_chandelier" and str(a_data.get("state", "")) != "used"
+	if not it_id.is_empty() and scene_builder.interactables_by_id.has(it_id) and (GameBridge.pending_action == "move" or aiming_at_chandelier):
 		var it_entry: Dictionary = scene_builder.interactables_by_id[it_id]
 		var it_data: Dictionary = it_entry.get("data", {})
 		var it_name := str(it_data.get("name", "Object"))
-		hover_hud_lbl.text = "[b][color=#5eead4]%s[/color][/b]\n[color=#cbd5e1]Click to Interact · Right-Click for options[/color]" % it_name
+		hover_hud_lbl.text = "[b][color=#5eead4]%s[/color][/b]\n[color=#cbd5e1]%s[/color]" % [it_name, _interactable_hint(it_data, aiming_at_chandelier)]
 		hover_hud_panel.visible = true
 		_place_hints()
 		return
