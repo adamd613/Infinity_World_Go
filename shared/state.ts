@@ -4,6 +4,7 @@
  * the client applies the exact same effects to the real state.
  */
 import type { CombatState, Effect, Entity, GameState, Item, LogEntry, SceneBlueprint, SceneLayout, SceneSpec, Attribute, ArchetypeId, Theme, RaceId, PlacementZone, Quest, ZoneSummary, GridPoint } from './types.js'
+import { isTraitAllowed } from './traits.js'
 import { setExhaustion, adjustForAffinity, applyDifficulty, makeChampion, CHAMPION_AFFIXES, type ChampionAffix, hasUndeadFortitude, monsterRegeneration, rollAverage, ARCHETYPES, createEnemy, createNpc, inferGenderPresentation, initialUses, levelForXp, maxHpFor, createPartyMember, CLASS_LEVEL_UNLOCKS, ABILITIES, FEATS, SUBCLASSES, attrMod, generateHeroName, getRandomFirstName, createRandomCompanion, generateRandomCompanionProfile, getStarterEquipmentForClass, XP_THRESHOLDS, defaultAppearanceFor, resolveArmorThemeForScene, applyZoneCosmeticTheme } from './rules.js'
 import { enrichItemStats } from './equipment.js'
 import { MAX_ACTIVE_PARTY, MAX_COMBINED_ROSTER, canOfferRecruitment, convertNpcToCompanion, deduceArchetypeFromNpc, deduceRaceFromNpc, hasDistinctNonPartyNpc, isNameAlreadyInCompany, removeDuplicateCompanyMembers } from './recruitment.js'
@@ -2549,7 +2550,10 @@ export function createStarterGameState(options: StarterOptions = {}): GameState 
     true,
     {
       race: playerChar.race,
-      traits: playerChar.traits,
+      // At most two traits, and only ones this race and class may take.
+      traits: Array.isArray(playerChar.traits)
+        ? [...new Set(playerChar.traits.map(String))].filter((t) => isTraitAllowed(t, playerChar.race as RaceId, (playerChar.archetype || 'vanguard') as ArchetypeId).allowed).slice(0, 2)
+        : undefined,
       attributes: playerChar.attributes,
       appearance: resolvedPlayerAppearance,
       bio: playerChar.bio,

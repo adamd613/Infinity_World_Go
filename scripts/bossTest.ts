@@ -912,3 +912,14 @@ test('Bestiary: defeating a foe records its kind once per kill, with notes', asy
     Math.random = realRandom
   }
 })
+
+// Hero creation: chosen traits land on the hero, but only ones the race and class allow, at most two.
+test('a new hero keeps only allowed traits', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const s: any = createStarterGameState({ character: { name: 'Vex', archetype: 'warlock', race: 'dwarf', traits: ['pact_vitality', 'shield_bastion', 'stone_sentinel', 'alert_scout'] } as any })
+  const hero = s.entities[s.leaderId]
+  assert.ok(hero.passives.includes('Pact Vitality'), JSON.stringify(hero.passives))
+  assert.ok(hero.passives.includes('Stone Sentinel'))
+  assert.ok(!hero.passives.includes('Shield Bastion'))
+  assert.ok(!hero.passives.includes('Alert Scout'), 'only two traits')
+})

@@ -3075,6 +3075,20 @@ func _run_autotest_sequence() -> void:
 			get_tree().quit(1)
 			return
 	hero_studio.select_class_by_name("Warlock")
+	# Trait picks follow the class: a Warlock sees Pact Vitality, not the Vanguard's Shield Bastion.
+	var warlock_traits := PackedStringArray()
+	for i in range(hero_studio.trait_opts[0].item_count):
+		warlock_traits.append(str(hero_studio.trait_opts[0].get_item_metadata(i)))
+	if not "pact_vitality" in warlock_traits or "shield_bastion" in warlock_traits:
+		push_error("Trait picks should follow the class: %s" % str(warlock_traits))
+		get_tree().quit(1)
+		return
+	hero_studio.trait_opts[0].select(warlock_traits.find("pact_vitality"))
+	hero_studio._on_trait_picked()
+	if hero_studio.picked_traits() != ["pact_vitality"]:
+		push_error("Picked traits should reach the new hero: %s" % str(hero_studio.picked_traits()))
+		get_tree().quit(1)
+		return
 	await get_tree().create_timer(0.55).timeout
 	await _capture_shot("autotest_09_hero_studio.png")
 

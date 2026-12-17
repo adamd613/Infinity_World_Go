@@ -64,6 +64,8 @@ var difficult_terrain: Array = []
 var abilities: Dictionary = {}
 ## What each hero passive, feat or trait does (by name), for the character sheet.
 var passive_notes: Dictionary = {}
+## Hero traits a new character can pick (id, name, icon, category, allowedClasses, allowedRaces, effectSummary).
+var trait_defs: Array = []
 var server_online: bool = false
 var is_busy: bool = false
 var campaign_revision := 0
@@ -203,6 +205,7 @@ func check_health() -> void:
 		breakable_props = info.get("breakableProps", ["explosive_barrel", "oil_barrel", "water_barrel", "crate", "barrel"])
 		abilities = info.get("abilities", {})
 		passive_notes = info.get("passiveNotes", {})
+		trait_defs = info.get("traits", []) if typeof(info.get("traits")) == TYPE_ARRAY else []
 		server_online = ok
 		if not ok and _start_bundled_server():
 			# Give the bundled server a few seconds to come up, then look again.
@@ -302,6 +305,7 @@ func start_custom_campaign(spec: Dictionary) -> void:
 		"race": str(spec.get("race", "human")).to_lower(),
 		"origin": str(spec.get("origin", "exiled_noble")).to_lower(),
 		"bio": str(spec.get("bio", "")),
+		"traits": spec.get("traits", []),
 		"attributes": attrs,
 		"appearance": {
 			"armorTheme": "medieval",

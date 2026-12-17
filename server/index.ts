@@ -19,6 +19,7 @@ import { recordNpcInteraction } from '../shared/storyEngine.js'
 import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember, passiveNotes } from '../shared/rules.js'
+import { TRAITS } from '../shared/traits.js'
 import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
 import { spendNarrativeAction, applyDMResponseToState, executeGameAction, runTacticalQuery } from './gameEngine.js'
@@ -48,6 +49,7 @@ app.get(['/api/health', '/health'], (_req, res) => {
     client: 'infinity-godot',
     abilities: ABILITIES,
     passiveNotes: passiveNotes(),
+    traits: Object.values(TRAITS).map((t) => ({ id: t.id, name: t.name, icon: t.icon, category: t.category, allowedClasses: t.allowedClasses || [], allowedRaces: t.allowedRaces || [], effectSummary: t.effectSummary })),
     difficultTerrain: DIFFICULT_TERRAIN,
     sightBlockers: SIGHT_BLOCKERS,
     breakableProps: BREAKABLE_PROPS,

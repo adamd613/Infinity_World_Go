@@ -46,6 +46,9 @@ var name_edit: LineEdit
 var class_opt: OptionButton
 var race_opt: OptionButton
 var origin_opt: OptionButton
+## Two trait picks (BG3-style feats at creation), filtered to the chosen race and class.
+var trait_opts: Array[OptionButton] = []
+var trait_note: Label
 var level_spin: SpinBox
 var points_lbl: Label
 var attr_labels: Dictionary = {}
@@ -204,6 +207,7 @@ func _ready() -> void:
 	class_opt.item_selected.connect(func(_idx: int) -> void:
 		if not _body_touched:
 			look.body = ""
+		_refresh_traits()
 		_reload_preview_model()
 	)
 	cr_row.add_child(class_opt)
@@ -220,6 +224,7 @@ func _ready() -> void:
 		if not (prof.hair as Array).has(look.hairColor):
 			look.hairColor = ""
 		_refresh_swatches()
+		_refresh_traits()
 		_reload_preview_model()
 	)
 	cr_row.add_child(race_opt)
@@ -230,6 +235,23 @@ func _ready() -> void:
 		origin_opt.add_item(orig.replace("_", " ").capitalize())
 	origin_opt.item_selected.connect(func(_idx: int) -> void: _update_summary())
 	cr_row.add_child(origin_opt)
+
+	var tr_row := HBoxContainer.new()
+	tr_row.add_theme_constant_override("separation", 8)
+	right_v.add_child(tr_row)
+	for i in range(2):
+		var ob := OptionButton.new()
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob.clip_text = true
+		ob.item_selected.connect(func(_idx: int) -> void: _on_trait_picked())
+		tr_row.add_child(ob)
+		trait_opts.append(ob)
+	trait_note = Label.new()
+	trait_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	trait_note.add_theme_font_size_override("font_size", 12)
+	trait_note.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	right_v.add_child(trait_note)
+	_refresh_traits()
 
 	var story := HBoxContainer.new()
 	right_v.add_child(story)
@@ -396,6 +418,7 @@ func _ready() -> void:
 
 
 func open_studio() -> void:
+	_refresh_traits()
 	UIStyle.fade_in(self)
 	_refresh_vault_dropdown()
 	_reload_preview_model()
@@ -410,6 +433,7 @@ func select_class_by_name(cls_name: String) -> void:
 	for i in range(class_opt.item_count):
 		if class_opt.get_item_text(i).to_lower() == cls_name.to_lower():
 			class_opt.select(i)
+			_refresh_traits()
 			_reload_preview_model()
 			return
 
@@ -557,6 +581,7 @@ func _build_current_spec() -> Dictionary:
 		"level": int(level_spin.value),
 		"attributes": attrs.duplicate(true),
 		"bio": bio_edit.text.strip_edges(),
+		"traits": picked_traits(),
 		"pronouns": pronouns.text.strip_edges(),
 		"bodyType": appearance_spec().get("bodyType", "average"),
 		"tint": str(look.cloth) if not str(look.cloth).is_empty() else "#ffffff",
@@ -627,6 +652,73 @@ func _on_load_vault_hero() -> void:
 
 
 # ─────────────────────────────────────────────── appearance
+
+## Traits this race and class may take, from the server's list.
+func _allowed_traits() -> Array:
+	var cls := class_opt.get_item_text(class_opt.selected).to_lower() if class_opt and class_opt.item_count > 0 else "vanguard"
+	var out: Array = []
+	for t: Dictionary in GameBridge.trait_defs:
+		var cat := str(t.get("category", "universal"))
+		if cat == "class" and not cls in (t.get("allowedClasses", []) as Array):
+			continue
+		if cat == "race" and not _race() in (t.get("allowedRaces", []) as Array):
+			continue
+		out.append(t)
+	return out
+
+
+func _refresh_traits() -> void:
+	if trait_opts.is_empty():
+		return
+	var allowed := _allowed_traits()
+	for i in range(trait_opts.size()):
+		var ob := trait_opts[i]
+		var keep := _picked_trait(i)
+		ob.clear()
+		ob.add_item("Trait %s: none" % ["I", "II"][i])
+		ob.set_item_metadata(0, "")
+		for t: Dictionary in allowed:
+			ob.add_item("%s %s" % [str(t.get("icon", "")), str(t.get("name", ""))])
+			var idx := ob.item_count - 1
+			ob.set_item_metadata(idx, str(t.get("id", "")))
+			ob.set_item_tooltip(idx, str(t.get("effectSummary", "")))
+			if str(t.get("id", "")) == keep:
+				ob.select(idx)
+		ob.disabled = allowed.is_empty()
+	_on_trait_picked()
+
+
+func _picked_trait(i: int) -> String:
+	var ob := trait_opts[i]
+	if ob.item_count == 0 or ob.selected < 0:
+		return ""
+	return str(ob.get_item_metadata(ob.selected))
+
+
+func picked_traits() -> Array:
+	var out: Array = []
+	for i in range(trait_opts.size()):
+		var id := _picked_trait(i)
+		if not id.is_empty() and not id in out:
+			out.append(id)
+	return out
+
+
+func _on_trait_picked() -> void:
+	if trait_note == null:
+		return
+	var lines: PackedStringArray = []
+	for id: String in picked_traits():
+		for t: Dictionary in GameBridge.trait_defs:
+			if str(t.get("id", "")) == id:
+				lines.append("%s %s: %s" % [str(t.get("icon", "")), str(t.get("name", "")), str(t.get("effectSummary", ""))])
+	if GameBridge.trait_defs.is_empty():
+		trait_note.text = "Traits load once the game server is running."
+	elif lines.is_empty():
+		trait_note.text = "Pick up to two traits. Some belong to your class or race."
+	else:
+		trait_note.text = "\n".join(lines)
+
 
 func _race() -> String:
 	return race_opt.get_item_text(race_opt.selected).to_lower() if race_opt and race_opt.item_count > 0 else "human"
