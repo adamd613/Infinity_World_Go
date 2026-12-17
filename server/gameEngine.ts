@@ -49,6 +49,8 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  resolveSaveAbility,
+  DEATH_BURST,
   hasSunlightSensitivity,
   areaHitsAllies,
   hasSculptSpells,
@@ -448,6 +450,25 @@ function grantPartyXp(state: GameState, amount: number, reason: string, events: 
   pushCombatLog(state, events, `+${amount} XP (${reason})`)
 }
 
+/** Death Burst: some creatures explode as they fall, and everyone close by makes an Agility save for half. */
+function deathBurst(state: GameState, dead: Entity, events: EventSink): void {
+  const burst = dead.template ? DEATH_BURST[dead.template] : undefined
+  if (!burst) return
+  const ab: Ability = { id: 'death_burst', name: burst.name, icon: '💥', cost: 'bonus', kind: 'save', target: 'any', range: 0, radius: burst.radius, attribute: 'resilience', saveAttribute: 'agility', dice: burst.dice, damageType: burst.damageType as Ability['damageType'], description: '' } as unknown as Ability
+  const caught = Object.values(state.entities).filter((e) => e.id !== dead.id && e.hp > 0 && chebyshev(dead, e) <= burst.radius && (e.faction === 'party' || e.faction === 'enemy'))
+  pushCombatLog(state, events, `💥 ${dead.name} bursts apart as it falls: ${burst.name}!`)
+  if (state.scene && burst.surface) applyEffect(state, { type: 'spawn_surface', x: dead.x, z: dead.z, surface: burst.surface, radius: 1 })
+  for (const t of caught) {
+    const out = resolveSaveAbility(dead, t, ab, Math.random, { others: Object.values(state.entities), scene: state.scene || undefined })
+    for (const line of out.lines) pushCombatLog(state, events, line)
+    events.rolls.push(...out.rolls)
+    for (const fx of out.effects) {
+      logConcentration(state, events, applyEffect(state, fx))
+      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, color: '#f97316' })
+    }
+  }
+}
+
 function processSlainEnemies(state: GameState, killer: Entity | undefined, candidates: Entity[], events: EventSink) {
   const partyLvl = Math.max(1, ...party(state).map((p) => p.level || 1))
   const isFiendWarlock = Boolean(
@@ -477,6 +498,7 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
           events.floatingTexts.push({ x: killer.x, z: killer.z, text: '+4 Temp HP', color: '#c084fc' })
           pushCombatLog(state, events, `Dark One's Blessing: ${killer.name} gains 4 Temp HP on slaying ${targetAfter.name}!`)
         }
+        deathBurst(state, targetAfter, events)
         const earnedXp = targetAfter.xpValue || (targetAfter as any).xp || 60
         grantPartyXp(state, earnedXp, `Defeated ${targetAfter.name}`, events)
 
@@ -1785,6 +1807,7 @@ function affinityNote(target: Entity, damageType?: string): string {
   if (target.recharging?.length) parts.push(`Recharging (5-6 on a d6 each turn): ${target.recharging.map((id) => ABILITIES[id]?.name || id).join(', ')}`)
   if (target.template && LEADERSHIP.has(target.template)) parts.push(target.leadershipUsed ? 'Leadership: rallying cry used' : 'Leadership: rallies nearby allies (+2) on its first turn')
   if (target.template && FOE_SHIELD.has(target.template)) parts.push(`Shield: +5 Defense against one hit a round (${target.shieldsLeft ?? 2} left)`)
+  if (target.template && DEATH_BURST[target.template]) parts.push(`Death Burst: explodes as it falls (${DEATH_BURST[target.template]!.dice} ${DEATH_BURST[target.template]!.damageType}, ${DEATH_BURST[target.template]!.radius} cell${DEATH_BURST[target.template]!.radius > 1 ? 's' : ''})`)
   if (hasSunlightSensitivity(target)) parts.push('Sunlight Sensitivity: attacks at disadvantage while standing in bright light')
   if (target.template && RAMPAGE.has(target.template)) parts.push('Rampage: when it drops a hero, it lunges at another beside it')
   if (target.template && PARRY.has(target.template)) parts.push(target.parryUsed ? 'Parry spent until its turn' : 'Parry: +2 Defense against one melee hit a round')

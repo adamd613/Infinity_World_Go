@@ -3737,6 +3737,13 @@ export function hasSunlightSensitivity(e: Entity): boolean {
   return e.template === 'vampire_spawn' || /drow|duergar|kobold|grimlock|vampire/i.test(`${e.template || ''} ${e.name || ''}`)
 }
 
+/** Creatures that explode as they fall (5e Death Burst): everyone within `radius` makes an Agility save for half. */
+export const DEATH_BURST: Partial<Record<string, { name: string; dice: string; damageType: string; radius: number; surface?: 'fire' | 'ice' | 'poison' }>> = {
+  volcanic_behemoth: { name: 'Magma Burst', dice: '4d6', damageType: 'fire', radius: 2, surface: 'fire' },
+  frost_wight: { name: 'Shattering Rime', dice: '2d6', damageType: 'cold', radius: 1, surface: 'ice' },
+  sunstone_sentinel: { name: 'Solar Collapse', dice: '3d6', damageType: 'radiant', radius: 1 },
+}
+
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
 

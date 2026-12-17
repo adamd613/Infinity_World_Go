@@ -237,3 +237,30 @@ test('Sunlight Sensitivity: a vampire spawn attacks at disadvantage in bright li
   const dark = resolveAttack(v, h, { label: 'Bite', attribute: 'might', dice: '1d6', melee: true, scene: { ...scene, lightMap: '0000000000000000' }, others: [v, h], rng: () => 0.5 } as any)
   assert.ok(!/Sunlight/.test(dark.rolls[0].label))
 })
+
+test('Death Burst: a Frost Wight shatters as it falls and hurts heroes beside it', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.95
+  try {
+    const s: any = createStarterGameState()
+    for (const id of Object.keys(s.entities)) if (!s.partyIds.includes(id)) delete s.entities[id]
+    if (s.scene) { s.scene.obstacles = []; s.scene.heights = undefined; s.scene.surfaces = []; s.scene.interactables = [] }
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    a.x = 2; a.z = 2; b.x = 3; b.z = 3
+    a.hp = a.maxHp = b.hp = b.maxHp = 100
+    const w = createEnemy('frost_wight' as any, 'w', undefined, 3, 2, 3)
+    w.disposition = 'hostile'
+    w.hp = 1
+    s.entities.w = w
+    const r = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'basic_attack', targetId: 'w' } as any)
+    const text = r.state.log.map((l: any) => l.text).join(' | ')
+    assert.ok(r.state.entities.w.hp <= 0, text.slice(-400))
+    assert.ok(/Shattering Rime/.test(text), text.slice(-600))
+    assert.ok(r.state.entities[b.id].hp < 100)
+  } finally {
+    Math.random = realRandom
+  }
+})
