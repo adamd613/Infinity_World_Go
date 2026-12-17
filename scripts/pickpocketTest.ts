@@ -42,3 +42,16 @@ test('a deft thief gets paid, once', () => {
   }
   assert.ok(paid)
 })
+
+test('a charming face gets better prices', async () => {
+  const { buyPriceFor, sellPriceFor, itemPrice, sellPrice } = await import('../shared/trade.js')
+  const s = withMerchant(10)
+  const m = s.entities.m
+  for (const id of s.partyIds) s.entities[id].attributes.presence = 10
+  m.disposition = 'neutral'
+  const ware: any = { name: 'Healing Draught', kind: 'potion', quantity: 1, rarity: 'common' }
+  assert.equal(buyPriceFor(s, m, ware), itemPrice(ware))
+  s.entities[s.partyIds[0]].attributes.presence = 18
+  assert.ok(buyPriceFor(s, m, ware) < itemPrice(ware))
+  assert.ok(sellPriceFor(s, m, ware) >= sellPrice(ware))
+})

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createStarterGameState } from '../shared/state.js'
-import { buyFromMerchant, ensureShopStock, isMerchant, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
+import { buyFromMerchant, buyPriceFor, ensureShopStock, isMerchant, merchantKind, sellPriceFor, sellToMerchant } from '../shared/trade.js'
 import { executeGameAction } from '../server/gameEngine.js'
 
 function withMerchant(role = 'Blacksmith') {
@@ -27,14 +27,14 @@ test('stock is stable, and buying and selling move gold and items', () => {
   assert.ok(stock.length >= 3)
   assert.deepEqual(ensureShopStock(s, s.entities.npc_smith).map((i) => i.name), stock.map((i) => i.name))
   const ware = stock[0]
-  const price = itemPrice(ware)
+  const price = buyPriceFor(s, s.entities.npc_smith, ware)
   const res = buyFromMerchant(s, 'npc_smith', ware.name)
   assert.ok(res.ok, res.message)
   assert.equal(s.gold, 200 - price)
   assert.ok(s.inventory.some((i: any) => i.name === ware.name))
   const back = sellToMerchant(s, 'npc_smith', ware.name)
   assert.ok(back.ok)
-  assert.equal(s.gold, 200 - price + sellPrice(ware))
+  assert.equal(s.gold, 200 - price + sellPriceFor(s, s.entities.npc_smith, ware))
   s.inventory.push({ name: 'Gold Coins', quantity: 50, kind: 'treasure' })
   assert.equal(sellToMerchant(s, 'npc_smith', 'Gold Coins').ok, false, 'coins are not sold')
   s.gold = 0

@@ -1687,6 +1687,12 @@ func _render_trade() -> void:
 	if not shop.has("stock"):
 		_add_section_label("Laying out wares...")
 		return
+	var haggle := str(shop.get("haggle", ""))
+	if not haggle.is_empty():
+		var hl := Label.new()
+		hl.text = haggle
+		hl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+		content_box.add_child(hl)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 18)
 	content_box.add_child(cols)

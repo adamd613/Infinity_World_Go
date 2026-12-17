@@ -131,6 +131,26 @@ function takeOne(list: Item[], name: string): Item | undefined {
   return { ...it, quantity: 1 }
 }
 
+/**
+ * Haggling: the party's most charming conscious hero (best Presence) sets the terms. Each point of Presence
+ * modifier is 4% off what you buy and 4% more for what you sell; a friendly merchant adds 5%. Capped at 25%.
+ */
+export function haggleRate(state: GameState, npc?: Entity): { rate: number; face?: string } {
+  const heroes = (state.partyIds || []).map((id) => state.entities[id]).filter((h) => h && h.hp > 0)
+  const face = heroes.sort((a, b) => (b.attributes?.presence ?? 10) - (a.attributes?.presence ?? 10))[0]
+  const mod = face ? Math.floor(((face.attributes?.presence ?? 10) - 10) / 2) : 0
+  const rate = Math.max(-0.15, Math.min(0.25, mod * 0.04 + (npc?.disposition === 'friendly' ? 0.05 : 0)))
+  return { rate, face: face?.name }
+}
+
+export function buyPriceFor(state: GameState, npc: Entity | undefined, item: Item): number {
+  return Math.max(1, Math.round(itemPrice(item) * (1 - haggleRate(state, npc).rate)))
+}
+
+export function sellPriceFor(state: GameState, npc: Entity | undefined, item: Item): number {
+  return Math.max(1, Math.floor(sellPrice(item) * (1 + haggleRate(state, npc).rate)))
+}
+
 export function buyFromMerchant(state: GameState, npcId: string, itemName: string): TradeResult {
   const npc = state.entities[npcId]
   if (npc?.caughtThief) return { ok: false, message: `${npc.name} won't deal with thieves.` }
@@ -138,7 +158,7 @@ export function buyFromMerchant(state: GameState, npcId: string, itemName: strin
   const stock = ensureShopStock(state, npc)
   const ware = stock.find((i) => i.name.toLowerCase() === itemName.toLowerCase())
   if (!ware) return { ok: false, message: `${npc.name} has no ${itemName} left.` }
-  const price = itemPrice(ware)
+  const price = buyPriceFor(state, npc, ware)
   if ((state.gold ?? 0) < price) return { ok: false, message: `${ware.name} costs ${price} gp; you have ${state.gold ?? 0}.` }
   const bought = takeOne(stock, ware.name)!
   state.gold = (state.gold ?? 0) - price
@@ -154,7 +174,7 @@ export function sellToMerchant(state: GameState, npcId: string, itemName: string
   const own = state.inventory.find((i) => i.name.toLowerCase() === itemName.toLowerCase())
   if (!own) return { ok: false, message: `You have no ${itemName}.` }
   if (!isSellable(own)) return { ok: false, message: `${npc.name} won't buy ${own.name}.` }
-  const price = sellPrice(own)
+  const price = sellPriceFor(state, npc, own)
   const sold = takeOne(state.inventory, own.name)!
   state.gold = (state.gold ?? 0) + price
   const back = stock.find((i) => i.name.toLowerCase() === sold.name.toLowerCase())

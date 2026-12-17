@@ -1,7 +1,7 @@
 import { annotateGear } from '../shared/equipment.js'
 import { baseLight, BRIGHT, computeLightMap, DARK, lightAt, torchbearerOf } from '../shared/light.js'
 import { advanceSentries, ensureFacings, inVision } from '../shared/stealth.js'
-import { buyFromMerchant, ensureShopStock, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellToMerchant } from '../shared/trade.js'
+import { buyFromMerchant, buyPriceFor, ensureShopStock, haggleRate, isMerchant, isSellable, itemPrice, merchantKind, sellPrice, sellPriceFor, sellToMerchant } from '../shared/trade.js'
 import { pickCompanionBanter, type BanterTrigger } from '../shared/storyEngine.js'
 import type {
   Ability,
@@ -681,6 +681,16 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
 
   const livingParty = party(state).filter((p) => p.hp > 0)
   if (livingParty.length === 0) return
+  // A badly hurt foe with a Healing Draught drinks it (a bonus action) before acting.
+  if ((enemy.potions || 0) > 0 && enemy.hp <= Math.ceil(enemy.maxHp * 0.35)) {
+    enemy.potions = (enemy.potions || 0) - 1
+    const amt = Math.floor(Math.random() * 4) + 1 + Math.floor(Math.random() * 4) + 1 + 2 + (enemy.level || 1)
+    applyEffect(state, { type: 'heal', targetId: enemy.id, amount: amt })
+    addSfx(events, 'SFX_HealChime')
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: `+${amt} HP`, color: '#2ecc71' })
+    pushCombatLog(state, events, `🧪 ${enemy.name} gulps down a Healing Draught and recovers ${amt} HP.`)
+  }
+
   if (checkEnemyMorale(state, enemy, events)) return
 
   // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
@@ -697,16 +707,6 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     addSfx(events, 'SFX_SpellImpact')
     events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'BLOODIED FURY!', color: '#dc2626' })
     pushCombatLog(state, events, `🩸 ${enemy.name} is bloodied and roars in fury: +${temp} temporary HP and +2 to attacks and saves for 3 turns. Heroes close by may be shaken.`)
-  }
-
-  // A badly hurt foe with a Healing Draught drinks it (a bonus action) before acting.
-  if ((enemy.potions || 0) > 0 && enemy.hp <= Math.ceil(enemy.maxHp * 0.35)) {
-    enemy.potions = (enemy.potions || 0) - 1
-    const amt = Math.floor(Math.random() * 4) + 1 + Math.floor(Math.random() * 4) + 1 + 2 + (enemy.level || 1)
-    applyEffect(state, { type: 'heal', targetId: enemy.id, amount: amt })
-    addSfx(events, 'SFX_HealChime')
-    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: `+${amt} HP`, color: '#2ecc71' })
-    pushCombatLog(state, events, `🧪 ${enemy.name} gulps down a Healing Draught and recovers ${amt} HP.`)
   }
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
@@ -2740,8 +2740,9 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         npcName: npc.name,
         kind: merchantKind(npc),
         gold: state.gold ?? 0,
-        stock: stock.map((it) => ({ ...it, price: itemPrice(it) })),
-        sellPrices: Object.fromEntries(state.inventory.map((it) => [it.name, isSellable(it) ? sellPrice(it) : 0])),
+        stock: stock.map((it) => ({ ...it, price: buyPriceFor(state, npc, it) })),
+        sellPrices: Object.fromEntries(state.inventory.map((it) => [it.name, isSellable(it) ? sellPriceFor(state, npc, it) : 0])),
+        haggle: (() => { const h = haggleRate(state, npc); return h.rate === 0 ? '' : `${h.face}'s ${h.rate > 0 ? 'charm' : 'manner'}: prices ${Math.round(Math.abs(h.rate) * 100)}% ${h.rate > 0 ? 'better' : 'worse'}` })(),
       }
     }
   } else if (action === 'get_level_up_options') {
