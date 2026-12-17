@@ -1,6 +1,7 @@
 // Plays whole campaigns through the rules engine with no AI: explore, fight every fight to the end,
 // loot, take exits into freshly generated areas, camp, rest, level up. Checks the state after every
 // step and reports anything broken. Usage: npx tsx scripts/playthrough.ts [campaigns=6] [areas=5] [seed]
+import { createPartyMember } from '../shared/rules.js'
 import { writeFileSync } from 'node:fs'
 import { executeGameAction } from '../server/gameEngine.js'
 import { createStarterGameState, applyEffect, rationsHeld } from '../shared/state.js'
@@ -71,6 +72,8 @@ let currentDiff = 'start'
 function newArea(s: any, partyLevel: number) {
   const theme = THEMES[Math.floor(rand() * THEMES.length)]
   currentDiff = ['light', 'medium', 'hard'][Math.floor(rand() * 3)]
+  // BOSS_RATE=0.3 makes about that share of areas boss fights, to check boss balance.
+  if (process.env.BOSS_RATE && rand() < Number(process.env.BOSS_RATE)) currentDiff = 'boss'
   const scene = generateScene(sanitizeSpec({ theme, difficulty: currentDiff, partyLevel, name: `${theme} test ${stats.areas}` }))
   applyEffect(s, { type: 'new_scene', scene } as any)
 }
@@ -187,6 +190,18 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
 
 for (let c = 0; c < CAMPAIGNS; c++) {
   let s: any = createStarterGameState()
+  // PARTY=4 fills the party out with two more heroes (a cleric-type and a caster), to test full-party balance.
+  if (Number(process.env.PARTY || 2) > s.partyIds.length) {
+    const extra: any[] = [['warden', 'Test Warden'], ['arcanist', 'Test Arcanist'], ['ranger', 'Test Ranger']]
+    const lead = s.entities[s.partyIds[0]]
+    for (let k = 0; s.partyIds.length < Number(process.env.PARTY) && k < extra.length; k++) {
+      const id = `pt_extra_${k}`
+      const m: any = createPartyMember(extra[k][0], extra[k][1], id)
+      m.x = lead.x + k + 1; m.z = lead.z + 1
+      s.entities[id] = m
+      s.partyIds.push(id)
+    }
+  }
   currentDiff = 'start'
   for (let a = 0; a < AREAS; a++) {
     const ctx = { campaign: c, area: a, step: 0 }

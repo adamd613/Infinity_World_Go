@@ -699,7 +699,7 @@ export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventS
 function legendaryActions(state: GameState, events: EventSink): void {
   for (const boss of hostiles(state)) {
     if (!(boss.isBoss || boss.tier === 'boss') || boss.hp <= 0 || boss.faction !== 'enemy') continue
-    if ((boss.legendaryActions ?? 2) <= 0) continue
+    if ((boss.legendaryActions ?? 1) <= 0) continue
     if (hasCondition(boss, 'stunned') || hasCondition(boss, 'frozen') || hasCondition(boss, 'turned') || hasCondition(boss, 'surprised')) continue
     const attacks = (boss.abilities || []).map((id) => ABILITIES[id]).filter((a): a is Ability => Boolean(a && a.kind === 'attack' && !a.uses && a.target === 'enemy'))
     let pick: { ab: Ability; target: Entity } | null = null
@@ -712,7 +712,7 @@ function legendaryActions(state: GameState, events: EventSink): void {
       }
     }
     if (!pick) continue
-    boss.legendaryActions = (boss.legendaryActions ?? 2) - 1
+    boss.legendaryActions = (boss.legendaryActions ?? 1) - 1
     pushCombatLog(state, events, `👑 Legendary Action: ${boss.name} strikes out of turn at ${pick.target.name}!`)
     events.actionAnims.push({ entityId: boss.id, actionType: (pick.ab.range || 1) > 1 ? 'cast' : 'attack', targetX: pick.target.x, targetZ: pick.target.z })
     const outcome = resolveAbility(boss, pick.ab, [pick.target], {
@@ -777,7 +777,8 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
   if (regen) enemy.regenBlocked = false
   if (enemy.displacementBroken) enemy.displacementBroken = false
-  if (enemy.isBoss || enemy.tier === 'boss') enemy.legendaryActions = 2
+  // One Legendary Action a round against low-level parties, two from party level 5.
+  if (enemy.isBoss || enemy.tier === 'boss') enemy.legendaryActions = Math.max(1, ...party(state).map((p) => p.level || 1)) >= 5 ? 2 : 1
 
   // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
   if ((enemy.isBoss || enemy.tier === 'boss') && !enemy.bloodied && enemy.hp <= Math.ceil(enemy.maxHp / 2)) {

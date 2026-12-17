@@ -2002,11 +2002,15 @@ export function buildEncounter(theme: Theme, difficulty: Difficulty, partyLevel:
 
     // Boss fights: boss + escorts tuned so the whole fight lands in the party's Deadly band
     const nonBossPool = fullPool.filter((t) => !ENEMY_TEMPLATES[t]?.isBoss)
-    const effectiveMinionPool = nonBossPool.length ? nonBossPool : fullPool
-    const maxEscort = lvl <= 2 ? 1 : lvl <= 5 ? 2 : 3
+    // Escorts stay near the party's level: a level 3 party's boss brings a lackey, not a second boss.
+    const nearLevel = nonBossPool.filter((t) => ENEMY_TEMPLATES[t].level <= lvl + 1)
+    const effectiveMinionPool = nearLevel.length ? nearLevel : nonBossPool.length ? nonBossPool : fullPool
+    const maxEscort = lvl <= 4 ? 1 : lvl <= 6 ? 2 : 3
     const bossTh = getPartyThresholds(Array.from({ length: 4 }, () => ({ level: lvl })))
-    const bossTarget = bossTh.deadly * 1.15
-    const bossCap = bossTh.deadly * 1.6
+    // Bosses bring Legendary Resistance, Legendary Actions and a Bloodied roar, so their XP budget sits at Deadly,
+    // not above it.
+    const bossTarget = bossTh.deadly * 0.9
+    const bossCap = bossTh.deadly * 1.2
     const picked: EnemyTemplateId[] = [bossId]
     const adjOf = (list: EnemyTemplateId[]) => list.reduce((acc, id) => acc + sx(id), 0) * getEncounterMultiplier(list.length, 4)
     let guard = 0

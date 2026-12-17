@@ -2090,6 +2090,21 @@ export function getScaledEnemyStats(
   const baseCr = t.cr ?? xpToCr(t.xp)
   const pl = Math.max(1, Math.min(20, Math.round(partyLevel || 1)))
   const levelDiff = Math.max(0, pl - t.level)
+  // A boss met long before its time (a lich at level 2) is scaled down to one level above the party,
+  // so an early story climax is a hard fight rather than a certain wipe.
+  if ((t.isBoss || t.tier === 'boss') && t.level > pl + 1) {
+    const gap = t.level - (pl + 1)
+    const cr = snapCr(Math.max(0.5, baseCr - gap * 0.85))
+    return {
+      level: pl + 1,
+      hp: Math.round(t.hp * Math.max(0.3, 1 - gap * 0.13)),
+      xp: crToXp(cr),
+      cr,
+      defenseBonus: -Math.ceil(gap / 2),
+      attrBonus: -Math.floor(gap / 2),
+      levelDiff: -gap,
+    }
+  }
   if (levelDiff === 0) {
     return { level: t.level, hp: t.hp, xp: t.xp, cr: baseCr, defenseBonus: 0, attrBonus: 0, levelDiff: 0 }
   }
@@ -2128,8 +2143,10 @@ export const DIFFICULTY_TUNING: Record<'explorer' | 'balanced' | 'tactician', { 
 export function applyDifficulty(e: Entity, mode: 'explorer' | 'balanced' | 'tactician' = 'balanced'): Entity {
   if (e.difficultyMod || e.faction === 'party') return e
   const t = DIFFICULTY_TUNING[mode] || DIFFICULTY_TUNING.balanced
-  e.maxHp = Math.max(1, Math.round(e.maxHp * t.hp))
-  e.hp = Math.max(1, Math.round(e.hp * t.hp))
+  // Bosses already carry their own legendary traits: only half the HP change applies to them.
+  const hpMult = e.isBoss || e.tier === 'boss' ? 1 + (t.hp - 1) / 2 : t.hp
+  e.maxHp = Math.max(1, Math.round(e.maxHp * hpMult))
+  e.hp = Math.max(1, Math.round(e.hp * hpMult))
   e.difficultyMod = { hit: t.hit, dmg: t.dmg }
   if (t.extraPotion && (e.potions || 0) > 0) e.potions = (e.potions || 0) + 1
   return e
@@ -2152,9 +2169,9 @@ export function createEnemy(template: EnemyTemplateId, id: string, name: string 
   const scaledHp = scaled.hp
   const scaledXp = scaled.xp
   const scaledAttrs = { ...t.attributes }
-  if (scaled.attrBonus > 0) {
+  if (scaled.attrBonus !== 0) {
     for (const k of ['might', 'agility', 'intellect', 'resilience'] as Attribute[]) {
-      scaledAttrs[k] = Math.min(24, (scaledAttrs[k] ?? 10) + scaled.attrBonus)
+      scaledAttrs[k] = Math.max(8, Math.min(24, (scaledAttrs[k] ?? 10) + scaled.attrBonus))
     }
   }
 
@@ -2168,6 +2185,7 @@ export function createEnemy(template: EnemyTemplateId, id: string, name: string 
     z,
     hp: scaledHp,
     maxHp: scaledHp,
+    ...(scaled.levelDiff < 0 ? { damageScale: Math.max(0.4, 1 + scaled.levelDiff * 0.12) } : {}),
     defense: t.defense + scaled.defenseBonus,
     speed: t.speed,
     attributes: scaledAttrs,
@@ -2893,7 +2911,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const bloodRageBonus = hasBloodRage && o.melee ? 3 : 0
   const gwmBonus = (o.melee && attacker.feats?.includes('great_weapon_master') ? 3 : 0) + (o.melee === false && attacker.feats?.includes('sharpshooter') ? 2 : 0)
 
-  let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant + (attacker.difficultyMod?.dmg ?? 0))
+  let amount = Math.max(1, Math.round((dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant) * (attacker.damageScale ?? 1)) + (attacker.difficultyMod?.dmg ?? 0))
   let dice = [...dmg.dice]
   if (o.bonusDice) {
     const extra = rollDice(o.bonusDice, rng, crit)
@@ -3400,7 +3418,8 @@ export function resolveSaveAbility(
     success: saved,
   })
   if (ability.dice) {
-    const dmg = rollDice(ability.dice, rng)
+    const dmgRaw = rollDice(ability.dice, rng)
+    const dmg = caster.damageScale ? { ...dmgRaw, total: Math.max(1, Math.round(dmgRaw.total * caster.damageScale)) } : dmgRaw
     // Evasion (Shadowblade and Monk, level 5): on an Agility save, success takes nothing and failure takes half.
     const evasion = saveAttr === 'agility' && target.faction === 'party' && (target.archetype === 'shadowblade' || target.archetype === 'monk') && (target.level || 1) >= 5
     const amount = evasion ? (saved ? 0 : Math.floor(dmg.total / 2)) : saved ? Math.floor(dmg.total / 2) : dmg.total

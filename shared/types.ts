@@ -348,6 +348,8 @@ export interface Entity {
   displacementBroken?: boolean
   /** Boss Legendary Actions left this round (two, refreshed on its turn). */
   legendaryActions?: number
+  /** A boss scaled down for an early meeting deals this share of its usual damage. */
+  damageScale?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
