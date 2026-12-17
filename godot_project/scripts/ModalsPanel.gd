@@ -384,7 +384,7 @@ func _render_sheet_stats(h: Dictionary) -> void:
 	for sk_spec in skill_defs:
 		var sk_name: String = sk_spec[0]
 		var ak: String = sk_spec[1]
-		var mod := floori((int(attrs.get(ak, 10)) - 10) / 2.0)
+		var mod := GameBridge.check_bonus(h, ak)
 		var b := Button.new()
 		b.text = "%s (%s%d)" % [sk_name, "+" if mod >= 0 else "", mod]
 		b.pressed.connect(func() -> void: GameBridge.send_action("skill_check", {"skill": sk_name}, false))

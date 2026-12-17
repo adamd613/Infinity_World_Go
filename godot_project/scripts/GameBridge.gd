@@ -487,6 +487,31 @@ func tts_speaker_for(presentation: Dictionary) -> Dictionary:
 	return {"name": nm, "gender": gender, "role": str(ent.get("role", ""))}
 
 
+## The bonus a hero adds to an ability check, as the server's rollCheck works it out:
+## attribute, proficiency (doubled with Expertise), Blessed +2, Lucky +1. Guidance (+1d4) is separate.
+func check_bonus(ent: Dictionary, attr: String) -> int:
+	var amod := floori((int(ent.get("attributes", {}).get(attr, 10)) - 10) / 2.0)
+	if str(ent.get("faction", "")) != "party":
+		return amod
+	var prof := 2 + floori((maxi(1, int(ent.get("level", 1))) - 1) / 4.0)
+	var arch := str(ent.get("archetype", ""))
+	if (arch == "shadowblade" and attr == "agility") or (arch == "bard" and attr == "presence"):
+		prof *= 2
+	var bonus := amod + prof
+	if has_condition(ent, "blessed"):
+		bonus += 2
+	if "lucky" in (ent.get("feats", []) as Array):
+		bonus += 1
+	return bonus
+
+
+func has_condition(ent: Dictionary, cid: String) -> bool:
+	for c in ent.get("conditions", []):
+		if (str(c.get("id", "")) if typeof(c) == TYPE_DICTIONARY else str(c)) == cid:
+			return true
+	return false
+
+
 func request_tts(text: String, speaker: Dictionary = {}) -> void:
 	if not AudioManager.voice_enabled:
 		return

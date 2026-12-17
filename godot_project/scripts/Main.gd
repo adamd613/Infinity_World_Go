@@ -1399,11 +1399,14 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 		]:
 			var sk_name: String = sk_spec[0]
 			var ak: String = sk_spec[1]
-			var mod := floori((int(attrs.get(ak, 10)) - 10) / 2.0)
+			# The same bonus the roll uses (attribute, proficiency, Expertise, Bless, Lucky), plus Guidance.
+			var mod := GameBridge.check_bonus(ent, ak)
+			var guided := GameBridge.has_condition(ent, "guided")
+			var tip := "Roll %s: %+d (%s %+d, proficiency and other bonuses)%s" % [sk_name, mod, ak.capitalize(), floori((int(attrs.get(ak, 10)) - 10) / 2.0), ", Guidance +1d4" if guided else ""]
 			var btn := Button.new()
-			_set_tile_content(btn, "%s %+d" % [sk_name, mod], "", IconSet.skill_texture(sk_name, ak))
+			_set_tile_content(btn, "%s %+d%s" % [sk_name, mod, " +d4" if guided else ""], "", IconSet.skill_texture(sk_name, ak))
 			btn.custom_minimum_size.y = 50
-			btn.tooltip_text = "Roll %s (%s modifier)" % [sk_name, ak.capitalize()]
+			btn.tooltip_text = tip
 			UIStyle.style_ability_tile(btn, false, false)
 			btn.pressed.connect(func() -> void:
 				AudioManager.play_sfx("SFX_UiClick")
