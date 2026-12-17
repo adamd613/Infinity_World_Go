@@ -215,6 +215,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         const near = Object.values(s.entities).filter((e: any) => e.hp > 0 && cheb(e, hero) <= 1 && e.id !== hero.id).map((e: any) => `${e.name}(${e.faction})@${e.x},${e.z}`)
         let hr = ''
         for (let dz = -1; dz <= 1; dz++) { for (let dx = -1; dx <= 1; dx++) { const x = hero.x + dx, z = hero.z + dz; hr += x < 0 || z < 0 || x >= g.w || z >= g.d ? '#' : !isWalkable(g, x, z) ? 'X' : String(s.scene.heights?.[z * g.w + x] ?? 0) + (g.stairs?.has(z * g.w + x) ? 's' : '') } hr += '/' }
+        if (process.env.DUMP_NOFIGHT) writeFileSync(process.env.DUMP_NOFIGHT, JSON.stringify(s))
         problems.push({ ...ctx, what: `could not start or finish a fight: ${detail.join(' ; ')} scene=${s.scene.theme}/${s.scene.layout} hero ${hero.name}@${hero.x},${hero.z} [${hr}] reach-with-entities=${reach} neighbours=${near.join(',')} combat=${s.combat?.active}` })
       }
       if (!party(s).some((p: any) => p.hp > 0)) {
