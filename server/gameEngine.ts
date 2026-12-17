@@ -692,6 +692,45 @@ export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventS
   return true
 }
 
+/**
+ * Legendary Actions: after a hero ends their turn, a boss may lash out with a quick at-will attack, twice a round,
+ * as 5e bosses do. No movement, and not while it is stunned, frozen or Turned.
+ */
+function legendaryActions(state: GameState, events: EventSink): void {
+  for (const boss of hostiles(state)) {
+    if (!(boss.isBoss || boss.tier === 'boss') || boss.hp <= 0 || boss.faction !== 'enemy') continue
+    if ((boss.legendaryActions ?? 2) <= 0) continue
+    if (hasCondition(boss, 'stunned') || hasCondition(boss, 'frozen') || hasCondition(boss, 'turned') || hasCondition(boss, 'surprised')) continue
+    const attacks = (boss.abilities || []).map((id) => ABILITIES[id]).filter((a): a is Ability => Boolean(a && a.kind === 'attack' && !a.uses && a.target === 'enemy'))
+    let pick: { ab: Ability; target: Entity } | null = null
+    for (const ab of attacks) {
+      for (const h of party(state).filter((p) => p.hp > 0).sort((a, b) => chebyshev(a, boss) - chebyshev(b, boss))) {
+        if (!isWithinAbilityRange(boss, h, ab)) continue
+        if (state.scene && checkAttackTerrain(boss, h, state.scene, (ab.range || 1) <= 1).blocked) continue
+        if (!pick || rollAverageDice(ab.dice) > rollAverageDice(pick.ab.dice)) pick = { ab, target: h }
+        break
+      }
+    }
+    if (!pick) continue
+    boss.legendaryActions = (boss.legendaryActions ?? 2) - 1
+    pushCombatLog(state, events, `👑 Legendary Action: ${boss.name} strikes out of turn at ${pick.target.name}!`)
+    events.actionAnims.push({ entityId: boss.id, actionType: (pick.ab.range || 1) > 1 ? 'cast' : 'attack', targetX: pick.target.x, targetZ: pick.target.z })
+    const outcome = resolveAbility(boss, pick.ab, [pick.target], {
+      others: Object.values(state.entities),
+      scene: state.scene || undefined,
+      combatantResources: state.combat?.combatantResources,
+      center: { x: pick.target.x, z: pick.target.z },
+    })
+    applyOutcomeWithFeedback(state, boss, pick.ab, { x: pick.target.x, z: pick.target.z }, [pick.target], outcome, events)
+  }
+}
+
+function rollAverageDice(expr?: string): number {
+  const m = (expr || '').match(/(\d*)d(\d+)([+-]\d+)?/)
+  if (!m) return 0
+  return parseInt(m[1] || '1', 10) * (parseInt(m[2], 10) + 1) / 2 + (m[3] ? parseInt(m[3], 10) : 0)
+}
+
 function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSink) {
   const enemy = state.entities[enemyId]
   if (!enemy || enemy.hp <= 0) return
@@ -738,6 +777,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
   if (regen) enemy.regenBlocked = false
   if (enemy.displacementBroken) enemy.displacementBroken = false
+  if (enemy.isBoss || enemy.tier === 'boss') enemy.legendaryActions = 2
 
   // Bloodied: the first time a boss falls to half HP it roars back, steeling itself for the rest of the fight.
   if ((enemy.isBoss || enemy.tier === 'boss') && !enemy.bloodied && enemy.hp <= Math.ceil(enemy.maxHp / 2)) {
@@ -2363,6 +2403,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         const res = ensureCombatantResource(state, actor)
         res.turnEnded = true
         res.movementLeft = 0
+        if (actor.faction === 'party') legendaryActions(state, events)
       }
       const block = getActiveSharedBlock(state)
       const remaining = block.filter((id) => !state.combat.combatantResources?.[id]?.turnEnded && (state.entities[id]?.hp ?? 0) > 0)

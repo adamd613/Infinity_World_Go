@@ -290,3 +290,22 @@ test('Displacement: disadvantage against a displacer beast until it is hit', asy
   const b = resolveAttack(hero, s.entities.db, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
   assert.ok(!/Displacement/.test(b.rolls[0].label))
 })
+
+test('a boss takes two Legendary Actions a round, after heroes end their turns', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    const [h1, h2] = s.partyIds.map((id: string) => s.entities[id])
+    h1.hp = h1.maxHp = 200; h2.hp = h2.maxHp = 200
+    s.entities.b = { id: 'b', name: 'Warlord', faction: 'enemy', disposition: 'hostile', isBoss: true, level: 4, hp: 300, maxHp: 300, defense: 15, speed: 0, x: h1.x + 1, z: h1.z, conditions: [], abilities: ['rusty_scimitar'], attributes: { might: 16 } }
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [h1.id, 'b', h2.id], combatantResources: {} }
+    const one = executeGameAction({ action: 'end_turn', state: s, actorId: h1.id } as any).state
+    const count = (st: any) => st.log.filter((l: any) => /Legendary Action/.test(l.text)).length
+    assert.equal(count(one), 1, one.log.slice(-6).map((l: any) => l.text).join(' | '))
+  } finally {
+    Math.random = realRandom
+  }
+})

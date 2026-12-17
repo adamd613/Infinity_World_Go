@@ -346,6 +346,8 @@ export interface Entity {
   regenSpent?: number
   /** Displacer beast: hit since its last turn, so its illusion no longer misleads. */
   displacementBroken?: boolean
+  /** Boss Legendary Actions left this round (two, refreshed on its turn). */
+  legendaryActions?: number
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */
