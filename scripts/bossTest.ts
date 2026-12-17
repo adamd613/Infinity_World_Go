@@ -1011,3 +1011,30 @@ test('companions get a personal quest, and finishing it raises approval', async 
   const after = r.state.companionApproval?.[compId]?.score ?? 0
   assert.ok(after > before, `approval ${before} -> ${after}`)
 })
+
+// Sleep: foes that fail fall asleep, bosses shrug it off, and damage wakes a sleeper.
+test('Sleep puts foes to sleep until hurt; bosses are immune', async () => {
+  const { createStarterGameState, applyEffect } = await import('../shared/state.js')
+  const { createEnemy, makeCondition } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const s: any = createStarterGameState({ character: { name: 'A', archetype: 'arcanist', race: 'human' } as any })
+  s.scene.obstacles = []; s.scene.surfaces = []
+  const a = s.entities[s.leaderId]
+  assert.ok(a.abilities.includes('sleep'))
+  const foe: any = createEnemy('gnarlkin_raider', 'f1', 'Raider', a.x + 3, a.z, 1)
+  foe.attributes.resilience = 1
+  s.entities.f1 = foe
+  let slept = false
+  for (let i = 0; i < 12 && !slept; i++) {
+    const st = JSON.parse(JSON.stringify(s))
+    const r = executeGameAction({ action: 'ability', state: st, actorId: a.id, abilityId: 'sleep', targetId: 'f1', x: foe.x, z: foe.z } as any)
+    slept = r.state.entities.f1.conditions.some((c: any) => c.id === 'asleep')
+  }
+  assert.ok(slept, 'a weak-willed foe falls asleep')
+  applyEffect(s, { type: 'condition', targetId: 'f1', condition: makeCondition('asleep', 2) } as any)
+  applyEffect(s, { type: 'damage', targetId: 'f1', amount: 1, damageType: 'fire' } as any)
+  assert.ok(!s.entities.f1.conditions.some((c: any) => c.id === 'asleep'), 'damage wakes it')
+  foe.isBoss = true
+  applyEffect(s, { type: 'condition', targetId: 'f1', condition: makeCondition('asleep', 2) } as any)
+  assert.ok(!s.entities.f1.conditions.some((c: any) => c.id === 'asleep'), 'bosses are immune')
+})

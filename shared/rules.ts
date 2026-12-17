@@ -107,6 +107,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   hidden: { name: 'Hidden', icon: '👁️‍🗨️', description: 'Next attack has advantage. Attacks against it have disadvantage.' },
   warded: { name: 'Warded', icon: '🛡️', description: '+2 Defense.' },
   stunned: { name: 'Stunned', icon: '💫', description: 'Loses its next turn.' },
+  asleep: { name: 'Asleep', icon: '💤', description: 'Magically asleep: loses its turns and is helpless until it takes damage or the spell ends.' },
   blessed: { name: 'Blessed', icon: '✨', description: '+2 to attack rolls and saving throws.' },
   guided: { name: 'Guided', icon: '🙏', description: '+1d4 on the next ability check (Guidance).' },
   frozen: { name: 'Frozen', icon: '❄️', description: 'Cannot move on its next turn.' },
@@ -280,6 +281,7 @@ export const ABILITIES: Record<string, Ability> = {
   // ─────────────────────────────────────────── Bard Abilities
   vicious_mockery: A({ id: 'vicious_mockery', name: 'Vicious Mockery', icon: '🎭', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'presence', saveAttribute: 'awareness', dice: '1d4+2', damageType: 'psychic', applies: makeCondition('viciously_mocked', 1), description: 'Psychic mockery (Awareness save): 1d4+2 psychic damage (half on save) and Rattled (Disadvantage on attacks for 1 turn).' }),
   guidance: A({ id: 'guidance', name: 'Guidance', icon: '🙏', cost: 'action', kind: 'buff', target: 'ally', range: 2, attribute: 'awareness', applies: makeCondition('guided', 10), description: 'Cantrip: touch an ally (or yourself). Their next ability check gets +1d4, BG3-style. Cast it before a dialogue roll or a lock.' }),
+  sleep: A({ id: 'sleep', name: 'Sleep', icon: '💤', cost: 'action', kind: 'save', target: 'enemy', range: 8, radius: 1, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('asleep', 2), uses: 1, recharge: 'long_rest', description: 'A drowsy haze in radius 1 (Resilience save): foes that fail fall asleep for 2 turns, helpless, until hurt. Bosses shrug it off (1/Long Rest).' }),
   command: A({ id: 'command', name: 'Command: Halt', icon: '✋', cost: 'action', kind: 'save', target: 'enemy', range: 6, attribute: 'awareness', saveAttribute: 'awareness', applies: makeCondition('stunned', 1), uses: 1, recharge: 'short_rest', description: 'Speak one word of divine authority (Awareness save): on a failure the foe halts and loses its next turn (1/Short Rest).' }),
   bardic_inspiration: A({ id: 'bardic_inspiration', name: 'Bardic Inspiration', icon: '🎵', cost: 'bonus', kind: 'buff', target: 'ally', range: 8, attribute: 'presence', applies: makeCondition('blessed', 3), uses: 3, recharge: 'short_rest', description: 'Inspire a companion with an uplifting melody: +2 to attacks and saving throws for 3 turns (3/Short Rest).' }),
   dissonant_whispers: A({ id: 'dissonant_whispers', name: 'Dissonant Whispers', icon: '🎶', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'presence', dice: '2d6', damageType: 'psychic', description: 'Whisper a discordant melody, dealing 2d6 + Presence psychic damage.' }),
@@ -532,7 +534,7 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     hpPerLevel: 4,
     defense: 12,
     speed: 6,
-    abilities: ['ember_bolt', 'frost_nova', 'arcane_ward', 'dash', 'healing_draught', 'shield_reaction'],
+    abilities: ['ember_bolt', 'frost_nova', 'arcane_ward', 'sleep', 'dash', 'healing_draught', 'shield_reaction'],
     color: '#2e86de',
     companionName: 'Ilyra Vey',
   },
@@ -2938,7 +2940,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       : 20
   const rawHit = d20.kept >= critThreshold || (d20.kept !== 1 && total >= def)
   // 5e: a melee hit on a paralysed (frozen or stunned) or unconscious foe is always a critical.
-  const helpless = o.melee !== false && (hasCondition(target, 'frozen') || hasCondition(target, 'stunned') || (target.hp <= 0 && target.faction === 'party'))
+  const helpless = o.melee !== false && (hasCondition(target, 'frozen') || hasCondition(target, 'stunned') || hasCondition(target, 'asleep') || (target.hp <= 0 && target.faction === 'party'))
   const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised')) || (rawHit && helpless)
   const hit = crit || rawHit
   if (attacker.faction === 'party') attacker.missStreak = hit ? 0 : (attacker.missStreak || 0) + 1
@@ -3869,7 +3871,8 @@ export function ensureCommonTactics(e: Entity): void {
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
   // Wardens and Bards know the Guidance cantrip (older heroes learn it here).
   if ((e.archetype === 'warden' || e.archetype === 'bard') && !e.abilities.includes('guidance')) e.abilities.push('guidance')
-  if (e.archetype === 'warden' && e.faction === 'party' && !e.abilities.includes('command')) e.abilities.push('command')
+  if (e.archetype === 'warden' && !e.abilities.includes('command')) e.abilities.push('command')
+  if (e.archetype === 'arcanist' && !e.abilities.includes('sleep')) e.abilities.push('sleep')
   // Anyone with a bow can loose special arrows.
   if (heroBowAbility(e) && !e.abilities.includes('special_arrow')) e.abilities.push('special_arrow')
   // Summons: Beast Wardens call their spirit wolf; warlocks from level 3 bind a pact imp.

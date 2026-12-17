@@ -183,6 +183,7 @@ export type ConditionId =
   | 'hidden'
   | 'warded'
   | 'stunned'
+  | 'asleep'
   | 'blessed'
   | 'guided'
   | 'frozen'

@@ -512,7 +512,7 @@ function callForHelp(state: GameState, enemy: Entity, events: EventSink): boolea
   // One call per fight: once help has been sent for, the rest of the pack fights on.
   if (state.combat.helpCalled) return false
   if ((state.combat.round || 1) < 2 || enemy.hp > enemy.maxHp * 0.6) return false
-  if (hasCondition(enemy, 'stunned') || hasCondition(enemy, 'frozen')) return false
+  if (hasCondition(enemy, 'stunned') || hasCondition(enemy, 'asleep') || hasCondition(enemy, 'frozen')) return false
   const heroes = party(state).filter((p) => p.hp > 0)
   if (!heroes.length) return false
   enemy.calledForHelp = true
@@ -1073,7 +1073,7 @@ function releaseBrokenGrapples(state: GameState, events: EventSink): void {
     if (hold) {
       const g = hold.sourceId ? state.entities[hold.sourceId] : undefined
       const broken = !g || g.hp <= 0 || e.hp <= 0 || chebyshev(g, e) > 1
-        || hasCondition(g, 'stunned') || hasCondition(g, 'frozen') || hasCondition(g, 'turned') || hasCondition(g, 'surrendered')
+        || hasCondition(g, 'stunned') || hasCondition(g, 'asleep') || hasCondition(g, 'frozen') || hasCondition(g, 'turned') || hasCondition(g, 'surrendered')
       if (broken) {
         e.conditions = e.conditions.filter((c) => c.id !== 'grappled')
         if (e.hp > 0) pushCombatLog(state, events, `${e.name} is no longer grappled.`)
@@ -1096,7 +1096,7 @@ function legendaryActions(state: GameState, events: EventSink): void {
   for (const boss of hostiles(state)) {
     if (!(boss.isBoss || boss.tier === 'boss') || boss.hp <= 0 || boss.faction !== 'enemy') continue
     if ((boss.legendaryActions ?? 1) <= 0) continue
-    if (hasCondition(boss, 'stunned') || hasCondition(boss, 'frozen') || hasCondition(boss, 'turned') || hasCondition(boss, 'surprised')) continue
+    if (hasCondition(boss, 'stunned') || hasCondition(boss, 'asleep') || hasCondition(boss, 'frozen') || hasCondition(boss, 'turned') || hasCondition(boss, 'surprised')) continue
     const attacks = (boss.abilities || []).map((id) => ABILITIES[id]).filter((a): a is Ability => Boolean(a && a.kind === 'attack' && !a.uses && a.target === 'enemy'))
     let pick: { ab: Ability; target: Entity } | null = null
     for (const ab of attacks) {
@@ -1564,7 +1564,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     if (isBigSpell) {
       const counter = party(state).find((p) => p.hp > 0 && p.abilities?.includes('counterspell') && reactionOn(p, 'counterspell') && (p.abilityUses?.counterspell ?? 1) > 0
         && chebyshev(p, enemy) <= 12 && (state.combat.combatantResources?.[p.id]?.reactionAvailable ?? true)
-        && !hasCondition(p, 'stunned') && !hasCondition(p, 'frozen') && !hasCondition(p, 'surprised'))
+        && !hasCondition(p, 'stunned') && !hasCondition(p, 'asleep') && !hasCondition(p, 'frozen') && !hasCondition(p, 'surprised'))
       if (counter) {
         if (!counter.abilityUses) counter.abilityUses = initialUses(counter.abilities || [])
         counter.abilityUses.counterspell = (counter.abilityUses.counterspell ?? 1) - 1
@@ -1785,8 +1785,8 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
           pushCombatLog(state, events, `${ent.name} is Surprised and cannot act this turn!`)
           events.floatingTexts.push({ x: ent.x, z: ent.z, text: 'SURPRISED', color: '#eab308' })
         }
-        if (ent.hp > 0 && hasCondition(ent, 'stunned')) {
-          ent.conditions = ent.conditions.filter((c) => c.id !== 'stunned')
+        if (ent.hp > 0 && (hasCondition(ent, 'stunned') || hasCondition(ent, 'asleep'))) {
+          ent.conditions = ent.conditions.filter((c) => c.id !== 'stunned' && c.id !== 'asleep')
           state.combat.combatantResources[id].actionAvailable = false
           state.combat.combatantResources[id].extraActionAvailable = false
           state.combat.combatantResources[id].movementLeft = 0
@@ -1850,6 +1850,11 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
         livingActor.conditions = livingActor.conditions.filter((c) => c.id !== 'surprised')
         pushCombatLog(state, events, `${livingActor.name} is Surprised and misses their turn!`)
         events.floatingTexts.push({ x: livingActor.x, z: livingActor.z, text: 'SURPRISED', color: '#eab308' })
+        skipTurn = true
+      }
+      if (!skipTurn && hasCondition(livingActor, 'asleep')) {
+        pushCombatLog(state, events, `${livingActor.name} is fast asleep.`)
+        events.floatingTexts.push({ x: livingActor.x, z: livingActor.z, text: 'ASLEEP', color: '#93c5fd' })
         skipTurn = true
       }
       if (!skipTurn && hasCondition(livingActor, 'stunned')) {
@@ -2790,7 +2795,7 @@ function executeAbilityAction(
   const isBigSpell = actor.faction === 'party' && ab.uses && (ab.kind === 'attack' || ab.kind === 'save' || ab.kind === 'heal') && ['intellect', 'awareness', 'presence'].includes(ab.attribute)
   const counterer = wasInCombat && isBigSpell
     ? Object.values(state.entities).find((e) => e.faction === 'enemy' && e.hp > 0 && e.template && FOE_COUNTERSPELL.has(e.template) && !e.counterspellUsed
-      && chebyshev(e, actor) <= 12 && !hasCondition(e, 'stunned') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surprised'))
+      && chebyshev(e, actor) <= 12 && !hasCondition(e, 'stunned') && !hasCondition(e, 'asleep') && !hasCondition(e, 'frozen') && !hasCondition(e, 'surprised'))
     : undefined
   if (counterer) {
     counterer.counterspellUsed = true

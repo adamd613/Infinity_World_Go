@@ -1273,6 +1273,10 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         lines.push(`${t.name}'s shimmering illusion falters: it can be seen plainly until its next turn.`)
       }
       t.hp = Math.max(0, t.hp - remainingDmg)
+      if (remainingDmg > 0 && t.conditions.some((c) => c.id === 'asleep')) {
+        t.conditions = t.conditions.filter((c) => c.id !== 'asleep')
+        if (t.hp > 0) lines.push(`💢 ${t.name} jolts awake!`)
+      }
       // Relentless Endurance (Half-Orc): once per long rest, a blow that would drop them leaves them at 1 HP,
       // unless it was enough to kill outright.
       if (wasUp && t.hp === 0 && t.faction === 'party' && t.race === 'orc' && !t.relentlessUsed && remainingDmg < t.maxHp * 2) {
@@ -1338,6 +1342,10 @@ export function applyEffect(state: GameState, fx: Effect): string[] {
         (t.subclass?.toLowerCase() === 'juggernaut' || t.passives?.some((p) => p.toLowerCase().includes('iron plate')))
       ) {
         lines.push(`🛡️ **Iron Plate**: ${t.name} stands firm and cannot be knocked Prone!`)
+        break
+      }
+      if (fx.condition.id === 'asleep' && (t.isBoss || t.tier === 'boss')) {
+        lines.push(`💤 ${t.name} shrugs off the drowsy haze.`)
         break
       }
       // Starting a new concentration spell drops the one being held.
