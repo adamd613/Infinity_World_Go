@@ -11,7 +11,10 @@ signal dismissed
 
 const READ_CHARS_PER_SEC := 70.0
 const BODY_PX := 19
-const SUBTITLE_WHITE := Color(0.97, 0.96, 0.93, 1.0)
+## Soft parchment yellow: easier on the eyes than pure white, still readable over any scene.
+const SUBTITLE_TEXT := Color(0.95, 0.89, 0.70, 1.0)
+## Extra space between the subtitles and the bottom bar, so they clear the hints and dock above it.
+const LIFT := 72.0
 ## Short lines (combat beats, system notes) stack this deep before the oldest drops off.
 const FEED_LINES := 3
 
@@ -101,7 +104,7 @@ func _ready() -> void:
 	body_lbl.add_theme_font_size_override("normal_font_size", BODY_PX)
 	body_lbl.add_theme_font_size_override("bold_font_size", BODY_PX)
 	body_lbl.add_theme_font_size_override("italics_font_size", BODY_PX)
-	body_lbl.add_theme_color_override("default_color", SUBTITLE_WHITE)
+	body_lbl.add_theme_color_override("default_color", SUBTITLE_TEXT)
 	body_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
 	body_lbl.add_theme_constant_override("outline_size", 6)
 	body_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
@@ -130,7 +133,7 @@ func _ready() -> void:
 	input_edit.custom_minimum_size.x = 420
 	input_edit.placeholder_text = "Say or do something else..."
 	input_edit.add_theme_font_override("font", UIStyle.font_body())
-	input_edit.add_theme_color_override("font_color", SUBTITLE_WHITE)
+	input_edit.add_theme_color_override("font_color", SUBTITLE_TEXT)
 	input_edit.add_theme_color_override("font_placeholder_color", Color(0.85, 0.86, 0.9, 0.55))
 	var field := StyleBoxFlat.new()
 	field.bg_color = Color(0, 0, 0, 0.38)
@@ -339,7 +342,7 @@ func _show_choices() -> void:
 		btn.add_theme_stylebox_override("normal", normal)
 		btn.add_theme_stylebox_override("hover", hover)
 		btn.add_theme_stylebox_override("pressed", hover)
-		btn.add_theme_color_override("font_color", Color("f0bc66") if is_check else (Color(0.8, 0.82, 0.88) if opt.get("local", false) else SUBTITLE_WHITE))
+		btn.add_theme_color_override("font_color", Color("f0bc66") if is_check else (Color(0.8, 0.82, 0.88) if opt.get("local", false) else SUBTITLE_TEXT))
 		btn.add_theme_color_override("font_hover_color", UIStyle.GOLD_LIGHT)
 		var o := opt
 		btn.pressed.connect(func() -> void: _pick(o))
@@ -471,7 +474,7 @@ func _layout() -> void:
 	panel.custom_minimum_size.x = w
 	panel.offset_left = -w * 0.5
 	panel.offset_right = w * 0.5
-	var bottom := bottom_margin
+	var bottom := bottom_margin + LIFT
 	if is_conversation():
 		bottom = vp.y * 0.085 + 18.0
 	# Bottom-anchored and growing upward, so the panel always fits its content.
