@@ -1239,8 +1239,10 @@ export interface Interactable {
   name: string
   description: string
   state?: InteractableState
-  /** Hidden interactables are not rendered until revealed by the DM. */
+  /** Hidden interactables are not rendered until revealed by the DM or spotted by a hero's Perception. */
   hidden?: boolean
+  /** Heroes who already rolled Perception for this hidden thing (each gets one try). */
+  perceivedBy?: string[]
   /** Cardinal facing rotation (0 = North/-Z, 90 = East/+X, 180 = South/+Z, 270 = West/-X). */
   rot?: 0 | 90 | 180 | 270
   /** Current state value (rune symbol, pitch tone, required key item name, etc.). */

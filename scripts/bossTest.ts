@@ -675,3 +675,32 @@ test('Boss wind-up: a big area attack is marked first and misses heroes who get 
     Math.random = realRandom
   }
 })
+
+test('Perception: a hero walking near a hidden cache can spot it, once per hero', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  try {
+    const s: any = createStarterGameState()
+    s.combat.active = false
+    const [a, b] = s.partyIds.map((id: string) => s.entities[id])
+    s.scene.interactables = [{ id: 'cache', type: 'chest', x: a.x + 2, z: a.z, name: 'Hidden Cache', description: '', hidden: true, inspectDC: 12 }]
+    b.x = a.x + 30; b.z = a.z // far away
+    Math.random = () => 0.0 // natural 1: miss
+    let st = executeGameAction({ action: 'end_turn', state: s, actorId: a.id } as any).state
+    let it = st.scene.interactables[0]
+    assert.equal(it.hidden, true)
+    assert.deepEqual(it.perceivedBy, [a.id])
+    Math.random = () => 0.99 // the same hero doesn't get a second try
+    st = executeGameAction({ action: 'end_turn', state: st, actorId: a.id } as any).state
+    assert.equal(st.scene.interactables[0].hidden, true)
+    // A second hero comes close and spots it.
+    st.entities[b.id].x = it.x; st.entities[b.id].z = it.z + 1
+    st = executeGameAction({ action: 'end_turn', state: st, actorId: a.id } as any).state
+    it = st.scene.interactables[0]
+    assert.equal(it.hidden, false)
+    assert.ok(st.log.some((l: any) => /notices something: Hidden Cache/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -643,6 +643,31 @@ function dismissSummon(state: GameState, s: Entity, events: EventSink, why: stri
   pushCombatLog(state, events, `${s.name} ${why}.`)
 }
 
+/**
+ * BG3-style Perception: a hero who comes within 3 cells of something hidden (a cache, a trap plate, a
+ * secret lever) rolls Awareness once against its DC; on a success it is revealed for the party.
+ */
+function passivePerception(state: GameState, events: EventSink): void {
+  const hidden = (state.scene?.interactables || []).filter((i) => i.hidden)
+  if (!hidden.length) return
+  const heroes = party(state).filter((p) => p.hp > 0 && !hasCondition(p, 'blinded'))
+  for (const it of hidden) {
+    for (const h of heroes) {
+      if (!it.hidden || chebyshev(h, it) > 3 || (it.perceivedBy || []).includes(h.id)) continue
+      it.perceivedBy = [...(it.perceivedBy || []), h.id]
+      const dc = it.inspectDC ?? 14
+      // Like BG3, only a success is shown: a failed roll would give away that something is there.
+      const roll = rollCheck(h, 'awareness', dc, `Perception`)
+      if (roll.success) {
+        events.rolls.push(roll)
+        it.hidden = false
+        events.floatingTexts.push({ x: it.x, z: it.z, text: 'DISCOVERED!', color: '#facc15' })
+        pushSystemLog(state, events, `🔍 ${h.name} notices something: ${it.name}! (Perception ${roll.total} vs DC ${dc})`)
+      }
+    }
+  }
+}
+
 /** Summons leave when they drop or when the fight is over; a fallen boss's wind-up fizzles. */
 function cleanupSummons(state: GameState, events: EventSink): void {
   if (state.combat.telegraphs?.length) {
@@ -3621,6 +3646,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   }
   releaseBrokenGrapples(state, events)
   cleanupSummons(state, events)
+  passivePerception(state, events)
   // However the last hero fell (a trap, a fall, their own blast, a parting blow as the last foe dies),
   // a party with nobody standing has lost, in or out of combat.
   const partyNow = party(state)
