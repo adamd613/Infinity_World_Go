@@ -49,6 +49,7 @@ import {
   PACK_TACTICS,
   hasMagicResistance,
   hasUndeadFortitude,
+  hasFrightfulPresence,
   isRechargeAbility,
   saveDC,
   NIMBLE_ESCAPE,
@@ -698,8 +699,21 @@ export function checkEnemyMorale(state: GameState, enemy: Entity, events: EventS
  * A grapple holds only while the grappler is up, free to act and beside its victim. Heroes who are held get an
  * Escape Grapple action on their bar for as long as the hold lasts.
  */
+function frightenedBlocksMove(state: GameState, actor: Entity, to: GridPoint): boolean {
+  const fear = actor.conditions?.find((c) => c.id === 'frightened')
+  const src = fear?.sourceId ? state.entities[fear.sourceId] : undefined
+  if (!fear || !src || src.hp <= 0 || !state.combat.active) return false
+  return chebyshev(to, src) < chebyshev(actor, src)
+}
+
 function releaseBrokenGrapples(state: GameState, events: EventSink): void {
   for (const e of Object.values(state.entities)) {
+    // Fear ends when its source falls.
+    const fear = e.conditions?.find((c) => c.id === 'frightened' && c.sourceId)
+    if (fear && !((state.entities[fear.sourceId!]?.hp ?? 0) > 0)) {
+      e.conditions = e.conditions.filter((c) => c !== fear)
+      if (e.hp > 0) pushCombatLog(state, events, `${e.name} is no longer frightened.`)
+    }
     const hold = e.conditions?.find((c) => c.id === 'grappled')
     if (hold) {
       const g = hold.sourceId ? state.entities[hold.sourceId] : undefined
@@ -831,6 +845,25 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     addSfx(events, 'SFX_SpellImpact')
     events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: 'BLOODIED FURY!', color: '#dc2626' })
     pushCombatLog(state, events, `🩸 ${enemy.name} is bloodied and roars in fury: +${temp} temporary HP and +2 to attacks and saves for 3 turns. Heroes close by may be shaken.`)
+  }
+
+  // Frightful Presence: the first time a dragon or boss acts, heroes within 6 make an Awareness save or are Frightened.
+  if (!enemy.frightfulUsed && hasFrightfulPresence(enemy)) {
+    enemy.frightfulUsed = true
+    const near = livingParty.filter((h) => chebyshev(h, enemy) <= 6)
+    if (near.length) {
+      const dc = saveDC(enemy, 'presence')
+      const scared: string[] = []
+      for (const p of near) {
+        const save = rollSavingThrow(p, 'awareness', dc, `Resist ${enemy.name}'s Frightful Presence`)
+        events.rolls.push(save)
+        if (!save.success) {
+          applyEffect(state, { type: 'condition', targetId: p.id, condition: { id: 'frightened', name: 'Frightened', turns: 2, sourceId: enemy.id } })
+          scared.push(p.name)
+        }
+      }
+      pushCombatLog(state, events, `😱 ${enemy.name}'s Frightful Presence washes over the party${scared.length ? `: ${scared.join(', ')} ${scared.length > 1 ? 'are' : 'is'} Frightened (disadvantage on attacks, cannot move closer)` : ', but everyone holds their nerve'}.`)
+    }
   }
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
@@ -2449,6 +2482,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     const actor = currentActor(state, payload.actorId)
     if (!actor || actor.faction !== 'party' || actor.hp <= 0) {
       pushSystemLog(state, events, 'No conscious party champion selected to move.')
+    } else if (payload.targetX !== undefined && payload.targetZ !== undefined && frightenedBlocksMove(state, actor, { x: payload.targetX, z: payload.targetZ })) {
+      pushSystemLog(state, events, `${actor.name} is too frightened of ${state.entities[actor.conditions.find((c) => c.id === 'frightened')?.sourceId || '']?.name ?? 'the terror'} to move any closer.`)
     } else if (payload.targetX !== undefined && payload.targetZ !== undefined) {
       const moveRes = moveActorWithPath(state, actor, { x: payload.targetX, z: payload.targetZ }, events)
       if (moveRes.spotterInfo && !state.combat.active) {

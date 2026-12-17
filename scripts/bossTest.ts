@@ -335,3 +335,35 @@ test('Recharge 5-6: a drake breathes once, then bites until a 5 or 6 brings the 
     Math.random = realRandom
   }
 })
+
+test('Frightful Presence: a boss frightens heroes who fail; they attack at disadvantage and cannot close in', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { resolveAttack } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.01 // every save fails
+  try {
+    const s: any = createStarterGameState()
+    const ids = s.partyIds
+    for (const id of ids) { s.entities[id].hp = s.entities[id].maxHp = 300 }
+    const h = s.entities[ids[0]]
+    s.entities.b = { id: 'b', name: 'Warlord', faction: 'enemy', disposition: 'hostile', isBoss: true, level: 4, hp: 300, maxHp: 300, defense: 15, speed: 0, x: h.x + 3, z: h.z, conditions: [], abilities: ['rusty_scimitar'], attributes: { might: 16, presence: 14 } }
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...ids, 'b'], combatantResources: {} }
+    let st = s
+    for (const id of ids) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    const hero = st.entities[ids[0]]
+    const fear = hero.conditions.find((c: any) => c.id === 'frightened')
+    assert.ok(fear, st.log.slice(-8).map((l: any) => l.text).join(' | '))
+    assert.equal(fear.sourceId, 'b')
+    const a = resolveAttack(hero, st.entities.b, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
+    assert.ok(/Frightened/.test(a.rolls[0].label))
+    const b = st.entities.b
+    hero.x = b.x - 4; hero.z = b.z
+    const before = { x: hero.x, z: hero.z }
+    st = executeGameAction({ action: 'move', state: st, actorId: hero.id, targetX: b.x - 2, targetZ: b.z } as any).state
+    assert.deepEqual({ x: st.entities[ids[0]].x, z: st.entities[ids[0]].z }, before)
+    assert.ok(st.log.some((l: any) => /too frightened/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})

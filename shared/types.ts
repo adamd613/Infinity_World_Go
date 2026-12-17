@@ -197,6 +197,7 @@ export type ConditionId =
   | 'rooted'
   | 'grappled'
   | 'helped'
+  | 'frightened'
   | 'raged'
   | 'dipped'
   | 'iron_bulwark'
@@ -354,6 +355,8 @@ export interface Entity {
   damageScale?: number
   /** Recharge abilities (breath weapons, big area blasts) spent and waiting on a 5-6. */
   recharging?: string[]
+  /** Frightful Presence already used this fight. */
+  frightfulUsed?: boolean
   /** Arcane Recovery has been used since the last long rest. */
   arcaneRecoveryUsed?: boolean
   /** A BG3-style elixir in effect until the next long rest (one at a time). */

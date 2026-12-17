@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createStarterGameState } from '../shared/state.js'
-import { createEnemy, effectiveSpeed, ABILITIES, resolveAbility } from '../shared/rules.js'
+import { createEnemy, effectiveSpeed, ABILITIES, resolveAbility, resolveAttack } from '../shared/rules.js'
 import { executeGameAction } from '../server/gameEngine.js'
 
 function setup() {
@@ -56,7 +56,7 @@ test('Help gives a conscious ally advantage on their next attack, used up by tha
   const help = resolveAbility(h, ABILITIES.help_ally, [ally], { others: Object.values(s.entities) as any, rng: () => 0.5 } as any)
   assert.ok(help.effects.some((fx: any) => fx.type === 'condition' && fx.condition.id === 'helped'))
   ally.conditions.push({ id: 'helped', name: 'Helped', turns: 2 })
-  const atk = resolveAbility(ally, ABILITIES[ally.abilities.find((a: string) => ABILITIES[a]?.kind === 'attack')], [s.entities.foe], { others: Object.values(s.entities) as any, rng: () => 0.5 } as any)
+  const atk = resolveAttack(ally, s.entities.foe, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.5 } as any)
   assert.ok(atk.rolls.some((r: any) => /Helped/.test(r.label)), atk.rolls.map((r: any) => r.label).join(' / '))
   assert.equal(atk.rolls[0].dice.length, 2)
   assert.ok(atk.effects.some((fx: any) => fx.type === 'remove_condition' && fx.conditionId === 'helped'))

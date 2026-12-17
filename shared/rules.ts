@@ -120,6 +120,7 @@ export const CONDITIONS: Record<ConditionId, { name: string; icon: string; descr
   hasted: { name: 'Temporal Haste', icon: '⌛', description: '+1 Action, +3 Speed, and +2 to attacks and saving throws.' },
   slowed: { name: 'Time Dilation', icon: '⏳', description: 'Movement speed is halved and Bonus Actions / Reactions are unavailable.' },
   rooted: { name: 'Pinned', icon: '🎯', description: 'Cannot move on its next turn (0 movement).' },
+  frightened: { name: 'Frightened', icon: '😱', description: 'Disadvantage on attacks while the source of the fear stands, and cannot move closer to it.' },
   helped: { name: 'Helped', icon: '🤝', description: 'An ally is lending a hand: advantage on the next attack.' },
   grappled: { name: 'Grappled', icon: '🤼', description: 'Held fast: 0 movement until it breaks free (Escape Grapple) or the grappler lets go, falls or is stunned.' },
   raged: { name: 'Blood Rage', icon: '🩸', description: '+3 melee damage, Advantage on melee attacks, and 50% physical damage resistance.' },
@@ -2736,7 +2737,9 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     hasPackTactics(attacker, target, o.others) ? 'advantage' : 'none',
     hasDisplacement(target) ? 'disadvantage' : 'none',
     hasCondition(attacker, 'helped') ? 'advantage' : 'none',
+    hasCondition(attacker, 'frightened') ? 'disadvantage' : 'none',
   )
+  if (hasCondition(attacker, 'frightened')) coverTag += ' [Frightened - Disadv]'
   if (hasCondition(attacker, 'helped')) {
     coverTag += ' [Helped]'
     out.effects.push({ type: 'remove_condition', targetId: attacker.id, conditionId: 'helped' })
@@ -3588,6 +3591,11 @@ export function isRechargeAbility(ab: Ability | undefined): boolean {
   if (!m) return false
   const avg = parseInt(m[1] || '1', 10) * (parseInt(m[2], 10) + 1) / 2 + (m[3] ? parseInt(m[3], 10) : 0)
   return avg >= 9
+}
+
+/** Dragons and every boss: the first time they act in a fight, nearby heroes must steel themselves or be Frightened. */
+export function hasFrightfulPresence(e: Entity): boolean {
+  return Boolean(e.isBoss || e.tier === 'boss' || /dragon|drake|wyrm/i.test(`${e.template || ''} ${e.name || ''}`))
 }
 
 /** Small, quick foes that disengage as a bonus action (5e Nimble Escape). */
