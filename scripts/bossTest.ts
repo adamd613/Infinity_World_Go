@@ -72,6 +72,9 @@ test('pack hunters get advantage with a friend beside the target', async () => {
 })
 
 test('a troll regenerates unless burned', async () => {
+  const realRandom = Math.random
+  Math.random = () => 0.42 // no natural 20s or stray hits: this test is about the rule, not the dice
+  try {
   const { createStarterGameState, applyEffect } = await import('../shared/state.js')
   const { executeGameAction } = await import('../server/gameEngine.js')
   const mk = () => {
@@ -87,6 +90,9 @@ test('a troll regenerates unless burned', async () => {
   const afterBurn = burned.entities.t.hp
   assert.ok(afterBurn < 50)
   assert.equal(run(burned).entities.t.hp, afterBurn)
+  } finally {
+    Math.random = realRandom
+  }
 })
 
 test('a bard\'s Cutting Words turn a hit on an ally into a miss, twice per short rest', async () => {
@@ -123,6 +129,9 @@ test('a level 3 monk deflects arrows; a level 5 shadowblade evades blasts', asyn
 })
 
 test('a warden turns nearby undead; turned undead flee and recover when hurt', async () => {
+  const realRandom = Math.random
+  Math.random = () => 0.42 // no natural 20s or stray hits: this test is about the rule, not the dice
+  try {
   const { createStarterGameState, applyEffect } = await import('../shared/state.js')
   const { executeGameAction } = await import('../server/gameEngine.js')
   const s: any = createStarterGameState()
@@ -137,6 +146,9 @@ test('a warden turns nearby undead; turned undead flee and recover when hurt', a
   assert.ok(!out.state.entities.gob.conditions.some((c: any) => c.id === 'turned'))
   applyEffect(out.state, { type: 'damage', targetId: 'sk', amount: 2, damageType: 'bludgeoning' } as any)
   assert.ok(!out.state.entities.sk.conditions.some((c: any) => c.id === 'turned'))
+  } finally {
+    Math.random = realRandom
+  }
 })
 
 test('Arcane Recovery restores one spent long-rest spell on a short rest, once per long rest', async () => {
