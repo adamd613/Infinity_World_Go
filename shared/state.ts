@@ -3005,9 +3005,11 @@ export function performShortRest(state: GameState): RestResult {
     if (m.deathSaves?.dead) continue // Irrevocably dead characters need high magic revivify
     const wasDown = m.hp <= 0
 
-    // In 5e: 1 Hit Die roll (1d8 + Resilience mod, min 4 HP)
+    // Hit Dice: one d8 + Resilience mod per two levels (rounded up), so short rests keep pace as heroes grow.
     const resMod = Math.max(0, attrMod(m.attributes.resilience ?? 10))
-    const hitDieRoll = Math.floor(Math.random() * 8) + 1 + resMod
+    const hitDice = Math.max(1, Math.ceil((m.level || 1) / 2))
+    let hitDieRoll = 0
+    for (let d = 0; d < hitDice; d++) hitDieRoll += Math.floor(Math.random() * 8) + 1 + resMod
     const healAmount = Math.max(4, hitDieRoll)
     const oldHp = m.hp
     m.hp = Math.min(m.maxHp, m.hp + healAmount)
