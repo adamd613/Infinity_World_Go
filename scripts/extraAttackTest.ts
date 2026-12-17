@@ -36,3 +36,13 @@ test('below level 5, or an arcanist, gets one swing', () => {
     assert.ok(two.systemMessages.some((m: string) => /already spent/.test(m)), `${arch} ${lvl}: ${two.systemMessages.join(' | ')}`)
   }
 })
+
+test('cantrips grow at levels 5 and 11; big spells and weapons do not', async () => {
+  const { scaleCantrip } = await import('../shared/rules.js')
+  const mage = (level: number): any => ({ faction: 'party', level })
+  assert.equal(scaleCantrip(mage(1), ABILITIES.ember_bolt).dice, '1d10')
+  assert.equal(scaleCantrip(mage(5), ABILITIES.ember_bolt).dice, '2d10')
+  assert.equal(scaleCantrip(mage(11), ABILITIES.eldritch_blast).dice, '3d10')
+  assert.equal(scaleCantrip(mage(11), ABILITIES.hurl_through_hell).dice, ABILITIES.hurl_through_hell.dice)
+  assert.equal(scaleCantrip(mage(11), ABILITIES.cleaving_strike).dice, ABILITIES.cleaving_strike.dice)
+})

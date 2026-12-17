@@ -3447,7 +3447,25 @@ export function applyAffinities(out: AbilityOutcome, entities: Entity[]): void {
   }
 }
 
-export function resolveAbility(actor: Entity, ability: Ability, targets: Entity[], ctx: AbilityContext = {}): AbilityOutcome {
+/**
+ * Cantrips grow with the caster, as in 5e: an at-will one-die damaging spell (no limited uses, cast with
+ * Intellect, Awareness or Presence) rolls two dice from level 5 and three from level 11.
+ */
+export function scaleCantrip(actor: Entity, ability: Ability): Ability {
+  if (actor.faction !== 'party' || ability.uses || !ability.dice) return ability
+  if (!['intellect', 'awareness', 'presence'].includes(ability.attribute)) return ability
+  if (ability.kind !== 'attack' && ability.kind !== 'save') return ability
+  const lvl = actor.level || 1
+  const mult = lvl >= 11 ? 3 : lvl >= 5 ? 2 : 1
+  if (mult === 1) return ability
+  // Only true cantrips roll a single die (Ember Bolt 1d10, Eldritch Blast 1d10); bigger at-will spells stay as they are.
+  const m = ability.dice.match(/^(1)d(\d+)(.*)$/)
+  if (!m) return ability
+  return { ...ability, dice: `${parseInt(m[1], 10) * mult}d${m[2]}${m[3]}` }
+}
+
+export function resolveAbility(actor: Entity, abilityIn: Ability, targets: Entity[], ctx: AbilityContext = {}): AbilityOutcome {
+  const ability = scaleCantrip(actor, abilityIn)
   const out = resolveAbilityCore(actor, ability, targets, ctx)
   applyAffinities(out, [...targets, ...(ctx.others || [])])
   // Concentration: tag what this casting put on its targets, and mark the caster as holding it.
@@ -4655,10 +4673,11 @@ export interface TacticalHitPreview {
 export function computeTacticalHitPreview(
   attacker: Entity,
   target: Entity,
-  ability: Ability,
+  abilityIn: Ability,
   scene?: SceneBlueprint,
   others?: Entity[]
 ): TacticalHitPreview {
+  const ability = scaleCantrip(attacker, abilityIn)
   const tags: string[] = []
   const inRange = ability.target === 'self' || isWithinAbilityRange(attacker, target, ability)
   if (!inRange) tags.push('Out of Range')
