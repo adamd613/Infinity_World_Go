@@ -1244,6 +1244,9 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		var raw_list: Variant = ent.get(key_name, [])
 		if typeof(raw_list) == TYPE_ARRAY:
 			for c_item: Variant in raw_list:
+				# An elixir lasts all day: it belongs on the character sheet, not the nameplate.
+				if typeof(c_item) == TYPE_DICTIONARY and str(c_item.get("id", "")) == "elixir":
+					continue
 				var c_str := str(c_item.get("name", c_item.get("id", "")) if typeof(c_item) == TYPE_DICTIONARY else c_item).strip_edges()
 				# "Concentrating: Hex" reads as "HOLDING HEX" and goes first, so the caster's spell is never hidden.
 				if c_str.begins_with("Concentrating: "):

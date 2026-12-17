@@ -99,6 +99,7 @@ export type { Race, RaceId, Trait, CompanionProfile }
 export const CONDITIONS: Record<ConditionId, { name: string; icon: string; description: string }> = {
   surrendered: { name: 'Surrendered', icon: '🏳️', description: 'Has thrown down their weapon and begs for mercy. Out of the fight.' },
   fleeing: { name: 'Fleeing', icon: '💨', description: 'Broke and ran from the fight.' },
+  elixir: { name: 'Elixir', icon: '⚗️', description: 'An elixir is in effect until the next long rest.' },
   turned: { name: 'Turned', icon: '✨', description: 'Undead driven back by holy power: it can only flee. Ends if it takes damage.' },
   prone: { name: 'Prone', icon: '🛌', description: 'Knocked down. Melee attacks against it have advantage; ranged attacks have disadvantage.' },
   burning: { name: 'Burning', icon: '🔥', description: 'Takes 1d4 fire damage at the start of each turn.' },

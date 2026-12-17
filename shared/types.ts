@@ -176,6 +176,7 @@ export type ConditionId =
   | 'surrendered'
   | 'fleeing'
   | 'turned'
+  | 'elixir'
   | 'burning'
   | 'poisoned'
   | 'hidden'

@@ -2702,6 +2702,7 @@ export function endElixir(e: Entity): void {
   if (!e.elixir) return
   if (e.elixir.id === 'giant_strength' && e.elixir.mightBoost) e.attributes.might = (e.attributes.might ?? 10) - e.elixir.mightBoost
   e.elixir = undefined
+  e.conditions = (e.conditions || []).filter((c) => c.id !== 'elixir')
 }
 
 export function standClear(state: GameState, t: Entity): void {
@@ -2882,6 +2883,8 @@ export function useInventoryItem(state: GameState, itemName: string, targetId?: 
         target.attributes.might = (target.attributes.might ?? 10) + target.elixir.mightBoost
       }
       const what = use.id === 'giant_strength' ? 'Might 21' : use.id === 'fire_resistance' ? 'resistance to fire' : '+5 initiative and no surprises'
+      // Shown on the hero like a condition, until the long rest ends it.
+      target.conditions.push({ id: 'elixir', name: item.name.replace(/^Elixir of /i, ''), turns: -1 })
       logText = `⚗️ **${target.name}** drinks **${item.name}**: ${what} until the next long rest.`
       break
     }
