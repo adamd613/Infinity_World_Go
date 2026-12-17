@@ -234,6 +234,7 @@ export const ABILITIES: Record<string, Ability> = {
   meteor_strike: A({ id: 'meteor_strike', name: 'Meteor Strike', icon: '☄️', cost: 'action', kind: 'save', target: 'any', range: 12, radius: 3, attribute: 'intellect', saveAttribute: 'agility', dice: '5d8', damageType: 'fire', applies: makeCondition('burning', 2), uses: 1, recharge: 'long_rest', description: 'Call down a celestial meteor in radius 3: 5d8 fire damage (Agility save for half) and Burning for 2 turns on fail (1/Long Rest).' }),
 
   // Subclass: Chronoturge
+  action_surge: A({ id: 'action_surge', name: 'Action Surge', icon: '💢', cost: 'bonus', kind: 'utility', target: 'self', range: 0, attribute: 'might', uses: 1, recharge: 'short_rest', description: 'Push past your limits: gain one extra Action this turn. Costs no Action or Bonus Action (1/Short Rest).' }),
   temporal_haste: A({ id: 'temporal_haste', name: 'Temporal Haste', icon: '⌛', cost: 'bonus', kind: 'buff', target: 'ally', range: 6, attribute: 'intellect', applies: makeCondition('hasted', 2), uses: 2, recharge: 'long_rest', description: 'Accelerate an ally for 2 turns: +1 Action, +3 Speed, and +2 to attacks and saving throws (2/Long Rest).' }),
   time_dilation: A({ id: 'time_dilation', name: 'Time Dilation', icon: '⏳', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('slowed', 2), uses: 2, recharge: 'long_rest', description: 'Warp time around a hostile (Resilience save): halves movement speed and prevents Bonus Actions & Reactions for 2 turns (2/Long Rest).' }),
   stasis_lock: A({ id: 'stasis_lock', name: 'Stasis Lock', icon: '🛑', cost: 'action', kind: 'save', target: 'enemy', range: 8, attribute: 'intellect', saveAttribute: 'resilience', applies: makeCondition('stunned', 1), uses: 1, recharge: 'long_rest', description: 'Trap a foe in zero-time stasis (Resilience save), Stunning them for 1 turn (1/Long Rest).' }),
@@ -3341,6 +3342,11 @@ export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'jump', 'hide', 'help_a
 export function ensureCommonTactics(e: Entity): void {
   if (e.faction !== 'party' || !e.abilities) return
   for (const t of COMMON_TACTICS) if (!e.abilities.includes(t)) e.abilities.push(t)
+  // Vanguards (fighters) learn Action Surge at level 2, as in 5e.
+  if (e.archetype === 'vanguard' && (e.level || 1) >= 2 && !e.abilities.includes('action_surge')) {
+    e.abilities.push('action_surge')
+    if (e.abilityUses && e.abilityUses.action_surge === undefined) e.abilityUses.action_surge = 1
+  }
 }
 
 export type WeaponFamily = 'bludgeon' | 'blade' | 'point' | 'staff' | 'bow'

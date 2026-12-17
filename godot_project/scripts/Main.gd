@@ -1312,7 +1312,7 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 				if seen_ids.has(low_id) or _is_spell_ability(ab_id):
 					continue
 				seen_ids[low_id] = true
-				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration"]) and not (extra_attack and _is_plain_weapon_attack(ab_id)))
+				_add_ability_tile(ab_id, action_used and not (low_id in ["second_wind", "bardic_inspiration", "action_surge"]) and not (extra_attack and _is_plain_weapon_attack(ab_id)))
 		if not seen_ids.has("dodge"):
 			seen_ids["dodge"] = true
 			_add_action_tile("◆\nDodge", "Take Dodge stance (+defensive evasion until next turn).", func() -> void:

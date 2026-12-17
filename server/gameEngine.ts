@@ -270,6 +270,12 @@ function isExtraAttackWeapon(ab: Ability): boolean {
 
 /** 5e Extra Attack: from level 5, martial heroes follow a weapon attack with a second one in the same Action. */
 function spendActionWithExtraAttack(state: GameState, actor: Entity, res: NonNullable<GameState["combat"]["combatantResources"]>[string], ab: Ability, events: EventSink): void {
+  if (ab.id === 'action_surge') {
+    // Free: it costs neither Action nor Bonus Action, and grants a fresh Action.
+    res.extraActionAvailable = true
+    pushSystemLog(state, events, `💢 Action Surge! ${actor.name} gains an extra Action this turn.`)
+    return
+  }
   if (ab.cost === 'action' && res.extraAttackReady && !res.actionAvailable && !res.extraActionAvailable && isExtraAttackWeapon(ab)) {
     res.extraAttackReady = false
     return
@@ -1695,7 +1701,7 @@ function executeAbilityAction(
         : `${actor.name} has already spent their Action this turn! Click End Turn to pass.`)
       return
     }
-    if (ab.cost === 'bonus' && !res.bonusAvailable) {
+    if (ab.cost === 'bonus' && !res.bonusAvailable && ab.id !== 'action_surge') {
       pushSystemLog(state, events, `${actor.name} has already spent their Bonus Action this turn!`)
       return
     }
