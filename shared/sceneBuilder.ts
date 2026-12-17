@@ -365,11 +365,11 @@ export const THEME_BOSS: Record<Theme, EnemyTemplateId> = {
 }
 
 export const THEME_ENEMIES: Record<Theme, EnemyTemplateId[]> = {
-  crypt: ['ash_ghoul', 'skeleton_warrior', 'skeleton_archer', 'hollow_cultist', 'mimic', 'crypt_wight', 'vampire_spawn', 'rune_knight', 'sepulcher_lich'],
+  crypt: ['ash_ghoul', 'skeleton_warrior', 'skeleton_archer', 'hollow_cultist', 'hollow_priest', 'mimic', 'crypt_wight', 'vampire_spawn', 'rune_knight', 'sepulcher_lich'],
   forest: ['gnarlkin_raider', 'gnarlkin_archer', 'gnoll_hunter', 'shadow_direwolf', 'owlbear', 'displacer_beast', 'dread_bear', 'ancient_treant', 'fey_shadow_lord'],
   tavern: ['gnarlkin_raider', 'gnarlkin_archer', 'gnoll_hunter', 'mimic'],
   cavern: ['bog_wretch', 'void_stalker', 'gelatinous_cube', 'phase_spider', 'basilisk', 'owlbear', 'cavern_troll', 'crystal_gargant'],
-  temple: ['hollow_cultist', 'skeleton_warrior', 'rune_knight', 'sunstone_sentinel', 'chrono_golem', 'vampire_spawn', 'high_inquisitor'],
+  temple: ['hollow_cultist', 'hollow_priest', 'skeleton_warrior', 'rune_knight', 'sunstone_sentinel', 'chrono_golem', 'vampire_spawn', 'high_inquisitor'],
   village: ['gnarlkin_raider', 'gnarlkin_archer', 'gnoll_hunter', 'shadow_direwolf', 'hobgoblin_warlord'],
   swamp: ['bog_wretch', 'ash_ghoul', 'gelatinous_cube', 'phase_spider', 'basilisk', 'mire_hag', 'swamp_hydra'],
   ruins: ['skeleton_warrior', 'skeleton_archer', 'mimic', 'rune_knight', 'void_stalker', 'crypt_wight', 'harpy', 'hobgoblin_warlord', 'sunstone_sentinel', 'spectator', 'high_inquisitor'],
@@ -382,10 +382,10 @@ export const THEME_ENEMIES: Record<Theme, EnemyTemplateId[]> = {
   celestial: ['sunstone_sentinel', 'rune_knight', 'chrono_golem', 'githyanki_warrior', 'sky_gryphon', 'solar_seraph'],
   ocean: ['sahuagin_raider', 'merfolk_skirmisher', 'harpy', 'sea_hag', 'siren_songstress', 'tide_elemental', 'deep_sea_kraken', 'leviathan_sea_dragon'],
   island: ['gnoll_hunter', 'sahuagin_raider', 'merfolk_skirmisher', 'mimic', 'harpy', 'siren_songstress', 'sea_hag', 'tide_elemental', 'leviathan_sea_dragon'],
-  city: ['hollow_cultist', 'rune_knight', 'chrono_golem', 'vampire_spawn', 'void_stalker', 'mimic', 'hobgoblin_warlord', 'mind_flayer', 'high_inquisitor'],
+  city: ['hollow_cultist', 'hollow_priest', 'rune_knight', 'chrono_golem', 'vampire_spawn', 'void_stalker', 'mimic', 'hobgoblin_warlord', 'mind_flayer', 'high_inquisitor'],
   cyberpunk: ['chrono_golem', 'rune_knight', 'void_stalker', 'intellect_devourer', 'astral_reaver', 'githyanki_warrior', 'spectator', 'mind_flayer', 'void_archon'],
   steampunk: ['chrono_golem', 'rune_knight', 'sunstone_sentinel', 'hobgoblin_warlord', 'mimic', 'hollow_cultist', 'fire_drake', 'high_inquisitor'],
-  sanguine: ['vampire_spawn', 'ash_ghoul', 'shadow_direwolf', 'hollow_cultist', 'crypt_wight', 'skeleton_warrior', 'sepulcher_lich'],
+  sanguine: ['vampire_spawn', 'ash_ghoul', 'shadow_direwolf', 'hollow_cultist', 'hollow_priest', 'crypt_wight', 'skeleton_warrior', 'sepulcher_lich'],
   castle: ['rune_knight', 'skeleton_warrior', 'skeleton_archer', 'hobgoblin_warlord', 'mimic', 'high_inquisitor'],
   sewer: ['bog_wretch', 'gelatinous_cube', 'phase_spider', 'ash_ghoul', 'cavern_troll', 'basilisk', 'swamp_hydra'],
   mountain: ['sky_gryphon', 'rime_drake', 'harpy', 'owlbear', 'dread_bear', 'cavern_troll', 'ancient_dragon'],

@@ -871,6 +871,25 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
 
+  // Support casters keep their side standing: heal the most badly hurt ally in reach before fighting.
+  const mend = (enemy.abilities || []).map((id) => ABILITIES[id]).find((a): a is Ability => Boolean(a && a.kind === 'heal' && a.target === 'ally'
+    && (!a.uses || (enemy.abilityUses?.[a.id] ?? a.uses) > 0)))
+  if (mend && !hasCondition(enemy, 'grappled')) {
+    const hurt = hostiles(state)
+      .filter((a) => a.hp > 0 && a.hp <= a.maxHp * 0.5 && chebyshev(a, enemy) <= (mend.range || 1) && a.faction === enemy.faction)
+      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]
+    if (hurt) {
+      if (mend.uses) {
+        if (!enemy.abilityUses) enemy.abilityUses = initialUses(enemy.abilities || [])
+        enemy.abilityUses[mend.id] = Math.max(0, (enemy.abilityUses[mend.id] ?? mend.uses) - 1)
+      }
+      events.actionAnims.push({ entityId: enemy.id, actionType: 'cast', targetX: hurt.x, targetZ: hurt.z })
+      const outcome = resolveAbility(enemy, mend, [hurt], { others: Object.values(state.entities), scene: state.scene || undefined })
+      applyOutcomeWithFeedback(state, enemy, mend, { x: hurt.x, z: hurt.z }, [hurt], outcome, events)
+      return
+    }
+  }
+
   // A held archer or caster spends its action wrenching free before it does anything else.
   const hold = enemy.conditions.find((c) => c.id === 'grappled')
   if (hold && tacticalPlan?.role === 'ranged') {
@@ -935,6 +954,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       if (a.cost === 'reaction') return false
       if (a.uses && enemy.abilityUses && enemy.abilityUses[a.id] !== undefined && enemy.abilityUses[a.id] <= 0) return false
       if (enemy.recharging?.includes(a.id)) return false
+      if (a.kind === 'heal' && a.target === 'ally') return false // ally heals are cast by the support step
       return true
     })
 

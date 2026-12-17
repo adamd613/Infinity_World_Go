@@ -385,3 +385,29 @@ test('Parry: a rune knight turns aside one close melee hit a round, but not a cl
   const c = resolveAttack(hero, knight, { label: 'Swing', attribute: 'might', dice: '1d8', melee: true, rng: () => 0.9 } as any)
   assert.ok(!/Parried/.test(c.rolls[0].label))
 })
+
+test('Hollow Star Priest heals a badly hurt ally instead of attacking', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const realRandom = Math.random
+  Math.random = () => 0.42
+  try {
+    const s: any = createStarterGameState()
+    const ids = s.partyIds
+    for (const id of ids) { s.entities[id].hp = s.entities[id].maxHp = 300 }
+    const h = s.entities[ids[0]]
+    const pr = createEnemy('hollow_priest' as any, 'pr', undefined, h.x + 3, h.z, 3)
+    const cu = createEnemy('hollow_cultist' as any, 'cu', undefined, h.x + 1, h.z, 3)
+    pr.disposition = 'hostile'; cu.disposition = 'hostile'
+    cu.hp = 2
+    s.entities.pr = pr; s.entities.cu = cu
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...ids, 'pr', 'cu'], combatantResources: {} }
+    let st = s
+    for (const id of ids) st = executeGameAction({ action: 'end_turn', state: st, actorId: id } as any).state
+    assert.ok(st.entities.cu.hp > 2, st.log.slice(-8).map((l: any) => l.text).join(' | '))
+    assert.equal(st.entities.pr.abilityUses.unholy_mend, 1)
+  } finally {
+    Math.random = realRandom
+  }
+})

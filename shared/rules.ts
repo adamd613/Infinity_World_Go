@@ -311,6 +311,7 @@ export const ABILITIES: Record<string, Ability> = {
   rusty_scimitar: A({ id: 'rusty_scimitar', name: 'Rusty Scimitar', icon: '🗡️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '1d6', damageType: 'slashing', description: '' }),
   crude_bow: A({ id: 'crude_bow', name: 'Crude Bow', icon: '🏹', cost: 'action', kind: 'attack', target: 'enemy', range: 10, attribute: 'agility', dice: '1d6', damageType: 'piercing', description: '' }),
   ghoul_claws: A({ id: 'ghoul_claws', name: 'Ashen Claws', icon: '🦴', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d6', damageType: 'slashing', applies: makeCondition('poisoned', 2), description: '' }),
+  unholy_mend: A({ id: 'unholy_mend', name: 'Unholy Mend', icon: '🕯️', cost: 'action', kind: 'heal', target: 'ally', range: 6, attribute: 'awareness', dice: '2d8+2', uses: 2, recharge: 'long_rest', description: 'A dead star\'s cold light knits a wounded ally\'s flesh (2/Long Rest).' }),
   hollow_flame: A({ id: 'hollow_flame', name: 'Hollow Flame', icon: '🔥', cost: 'action', kind: 'attack', target: 'enemy', range: 8, attribute: 'intellect', dice: '1d8', damageType: 'fire', description: '' }),
   runic_blade: A({ id: 'runic_blade', name: 'Runic Blade', icon: '⚔️', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'might', dice: '1d10', damageType: 'slashing', description: '' }),
   void_rend: A({ id: 'void_rend', name: 'Void Rend', icon: '🌀', cost: 'action', kind: 'attack', target: 'enemy', range: 1, attribute: 'agility', dice: '2d6', damageType: 'necrotic', description: '' }),
@@ -592,6 +593,7 @@ export const ENEMY_TEMPLATES: Record<EnemyTemplateId, EnemyTemplate> = {
   intellect_devourer: { id: 'intellect_devourer', name: 'Intellect Devourer', description: 'A horrifying walking brain on four clawed bestial legs, crackling with psionic hunger.', hp: 22, defense: 13, speed: 7, level: 2, attributes: attrs(8, 14, 13, 14, 11, 10), abilities: ['psychic_shred'], color: '#ec4899', xp: 120, aggroRadius: 6, scale: 0.85, tier: 'standard' },
   gnoll_hunter: { id: 'gnoll_hunter', name: 'Gnoll Pack Hunter', description: 'A savage hyena-headed carnivore with bristling fur, cackling wildly as it scents fresh blood.', hp: 24, defense: 13, speed: 6, level: 2, attributes: attrs(14, 12, 12, 6, 10, 7), abilities: ['frenzied_bite', 'rusty_scimitar'], color: '#b45309', xp: 130, aggroRadius: 7, scale: 1.05, tier: 'standard' },
   ash_ghoul: { id: 'ash_ghoul', name: 'Ash Ghoul', description: 'A cinder-crusted corpse whose claws carry rot.', hp: 18, defense: 12, speed: 6, level: 2, attributes: attrs(13, 12, 12, 6, 10, 6), abilities: ['ghoul_claws'], color: '#5d5d5d', xp: 100, aggroRadius: 5, scale: 1.0, tier: 'standard' },
+  hollow_priest: { id: 'hollow_priest', name: 'Hollow Star Priest', description: 'A cult priest who keeps the faithful standing with the cold light of a dead star. Strike it first.', hp: 22, defense: 13, speed: 6, level: 3, attributes: attrs(10, 10, 12, 11, 15, 14), abilities: ['hollow_flame', 'unholy_mend', 'rusty_scimitar'], color: '#5b2c6f', xp: 200, aggroRadius: 7, scale: 1.0, tier: 'standard' },
   hollow_cultist: { id: 'hollow_cultist', name: 'Hollow Star Cultist', description: 'Robed zealot channelling flame from a dead star.', hp: 15, defense: 12, speed: 6, level: 2, attributes: attrs(9, 12, 11, 14, 11, 13), abilities: ['hollow_flame', 'rusty_scimitar'], color: '#8e44ad', xp: 100, aggroRadius: 7, scale: 1.0, tier: 'standard' },
   bog_wretch: { id: 'bog_wretch', name: 'Bog Wretch', description: 'A hulking heap of peat and bones.', hp: 28, defense: 11, speed: 4, level: 2, attributes: attrs(16, 8, 15, 5, 9, 5), abilities: ['bog_slam'], color: '#3d5229', xp: 150, aggroRadius: 4, scale: 1.25, tier: 'standard' },
   gelatinous_cube: { id: 'gelatinous_cube', name: 'Gelatinous Cube', description: 'A translucent ten-foot cube of quivering acidic slime, sweeping dungeon corridors clear of flesh and bone.', hp: 55, defense: 9, speed: 4, level: 3, attributes: attrs(14, 4, 18, 1, 6, 1), abilities: ['acidic_engulf'], color: '#10b981', xp: 260, aggroRadius: 4, scale: 1.4, tier: 'standard' },
@@ -3703,6 +3705,7 @@ export const DAMAGE_AFFINITIES: Partial<Record<EnemyTemplateId, DamageAffinity>>
   vampire_spawn: { resist: ['necrotic'], vulnerable: ['radiant'] },
   void_stalker: { resist: ['force', 'psychic'], vulnerable: ['radiant'] },
   hollow_cultist: { resist: ['necrotic'] },
+  hollow_priest: { resist: ['necrotic'] },
   bog_wretch: { resist: ['poison', 'bludgeoning'], vulnerable: ['fire'] },
   mire_hag: { resist: ['poison', 'cold'], vulnerable: ['radiant'] },
   gelatinous_cube: { resist: ['piercing', 'slashing'], immune: ['poison', 'psychic'], vulnerable: ['cold'] },
@@ -5221,6 +5224,7 @@ export function chooseTacticalEnemyPlan(enemy: Entity, state: GameState): EnemyT
       if (!a || a.cost === 'reaction') return false
       if (a.uses && enemy.abilityUses && enemy.abilityUses[a.id] !== undefined && enemy.abilityUses[a.id] <= 0) return false
       if (enemy.recharging?.includes(a.id)) return false
+      if (a.kind === 'heal' && a.target === 'ally') return false // ally heals are cast by the support step
       return true
     })
   const abilities = available.length > 0 ? available : [ABILITIES['rusty_scimitar']]

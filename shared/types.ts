@@ -105,6 +105,7 @@ export type EnemyTemplateId =
   | 'gnarlkin_archer'
   | 'ash_ghoul'
   | 'hollow_cultist'
+  | 'hollow_priest'
   | 'rune_knight'
   | 'void_stalker'
   | 'bog_wretch'
