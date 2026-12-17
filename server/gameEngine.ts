@@ -78,6 +78,7 @@ import {
   performLongRest,
   performShortRest,
   RATIONS_DESC,
+  standClear,
   itemUse,
   pushPendingWorldEvent,
   sceneLogMeta,
@@ -446,6 +447,11 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
           events.floatingTexts.push({ x: targetAfter.x, z: targetAfter.z, text: `+${goldDrop} gp`, color: '#fbbf24' })
         }
 
+        if ((targetAfter.potions || 0) > 0) {
+          applyEffect(state, { type: 'give_item', item: { name: 'Healing Draught', quantity: targetAfter.potions || 1, kind: 'potion', description: 'Restores 2d4+2 HP.' } })
+          pushCombatLog(state, events, `${targetAfter.name} never got to drink their Healing Draught: the party takes it.`)
+          targetAfter.potions = 0
+        }
         const isBossFoe = Boolean(targetAfter.isBoss || (targetAfter.maxHp || 0) >= 40)
         const isEliteFoe = Boolean((targetAfter.maxHp || 0) >= 24)
         if (isBossFoe || isEliteFoe || Math.random() < 0.35) {
@@ -655,6 +661,16 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   const livingParty = party(state).filter((p) => p.hp > 0)
   if (livingParty.length === 0) return
   if (checkEnemyMorale(state, enemy, events)) return
+
+  // A badly hurt foe with a Healing Draught drinks it (a bonus action) before acting.
+  if ((enemy.potions || 0) > 0 && enemy.hp <= Math.ceil(enemy.maxHp * 0.35)) {
+    enemy.potions = (enemy.potions || 0) - 1
+    const amt = Math.floor(Math.random() * 4) + 1 + Math.floor(Math.random() * 4) + 1 + 2 + (enemy.level || 1)
+    applyEffect(state, { type: 'heal', targetId: enemy.id, amount: amt })
+    addSfx(events, 'SFX_HealChime')
+    events.floatingTexts.push({ x: enemy.x, z: enemy.z, text: `+${amt} HP`, color: '#2ecc71' })
+    pushCombatLog(state, events, `🧪 ${enemy.name} gulps down a Healing Draught and recovers ${amt} HP.`)
+  }
 
   livingParty.sort((a, b) => chebyshev(a, enemy) - chebyshev(b, enemy))
   const tacticalPlan = chooseTacticalEnemyPlan(enemy, state)
@@ -2180,6 +2196,8 @@ function returnPartyFromCamp(state: GameState, events: EventSink): string {
         state.entities[pid].z = pos.z
       }
     }
+    // The area's creatures are back at their posts; a hero whose old spot is taken steps beside it.
+    for (const pid of Object.keys(state.preCampPositions)) if (state.entities[pid]) standClear(state, state.entities[pid])
   }
   delete state.preCampSceneId
   delete state.preCampPositions

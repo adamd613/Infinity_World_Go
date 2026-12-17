@@ -2083,6 +2083,9 @@ function snapCr(cr: number): number {
   return Math.min(30, Math.floor(cr))
 }
 
+/** Foes who carry Healing Draughts into a fight: people, not beasts or undead. */
+export const POTION_CARRIERS = new Set<EnemyTemplateId>(['gnarlkin_raider', 'gnarlkin_archer', 'hollow_cultist', 'hobgoblin_warlord', 'githyanki_warrior', 'rune_knight', 'astral_reaver', 'mire_hag'])
+
 export function createEnemy(template: EnemyTemplateId, id: string, name: string | undefined, x: number, z: number, partyLevel?: number): Entity {
   const rawKey = (template || '').toLowerCase().trim() as EnemyTemplateId
   const searchStr = `${rawKey} ${(name || '').toLowerCase()}`
@@ -2108,6 +2111,7 @@ export function createEnemy(template: EnemyTemplateId, id: string, name: string 
     name: name || t.name,
     faction: 'enemy',
     template: t.id,
+    ...(POTION_CARRIERS.has(t.id) ? { potions: t.isBoss || t.tier === 'elite' || t.tier === 'boss' ? 2 : 1 } : {}),
     x,
     z,
     hp: scaledHp,

@@ -334,6 +334,8 @@ export interface Entity {
   moraleTested?: boolean
   /** Someone already tried their purse: one attempt per NPC. */
   pickpocketed?: boolean
+  /** Healing Draughts an enemy carries: drunk when badly hurt, dropped if unused. */
+  potions?: number
   /** Caught a hero stealing: merchants won't trade any more. */
   caughtThief?: boolean
 }
