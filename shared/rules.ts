@@ -2934,9 +2934,26 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     out.lines.push(`💨 REACTION: ${target.name} uses Uncanny Dodge! Halving incoming attack damage (${rawAmt} ➔ ${amount})!`)
   }
 
+  // Deflect Missiles (Monk, level 3): a reaction that bats aside arrows, bolts and thrown weapons.
+  let usedDeflect = false
+  if (!usedUncannyDodge && o.melee === false && isPhysicalDmg && target.archetype === 'monk' && (target.level || 1) >= 3
+    && defHasReaction && target.hp > 0 && o.allowReactions !== false
+    && !hasCondition(target, 'stunned') && !hasCondition(target, 'frozen') && !hasCondition(target, 'surprised')) {
+    if (o.defenderResource) o.defenderResource.reactionAvailable = false
+    out.effects.push({ type: 'reaction_spent', targetId: target.id })
+    usedDeflect = true
+    const catchRoll = rollDice('1d10', rng)
+    const cut = catchRoll.total + Math.max(0, attrMod(target.attributes.agility ?? 10)) + (target.level || 1)
+    const rawAmt = amount
+    amount = Math.max(0, amount - cut)
+    out.lines.push(amount === 0
+      ? `🥋 REACTION: ${target.name} snatches ${attacker.name}'s missile out of the air (Deflect Missiles -${cut}): no damage!`
+      : `🥋 REACTION: ${target.name} deflects ${attacker.name}'s missile (Deflect Missiles -${cut}): ${rawAmt} ➔ ${amount}.`)
+  }
+
   out.rolls.push({
     kind: 'damage',
-    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}`,
+    label: `${o.label} damage${o.damageType ? ` (${o.damageType})` : ''}${o.bonusDice ? ' + Ambush' : ''}${hasFrenzy ? ' + Frenzy' : ''}${bloodRageBonus ? ' + Blood Rage' : ''}${deathMarkBonus ? ' + Death Mark (+50%)' : ''}${hasHuntersMark ? " + Hunter's Mark" : ''}${primalBondBonus ? ' + Primal Bond' : ''}${hasHex ? ' + Hex' : ''}${sneakDice ? ' + Sneak Attack' : ''}${gwmBonus ? ' + GWM' : ''}${hasCoatedWeapon ? ' + Coated' : ''}${isExecuteTrigger ? ' [EXECUTE x2!]' : ''}${isPhysicalDmg && targetHasRage ? ' [Rage Resist]' : ''}${usedUncannyDodge ? ' [Uncanny Dodge]' : ''}${usedDeflect ? ' [Deflect Missiles]' : ''}`,
     actorName: attacker.name,
     dice,
     sides: dmg.sides,
@@ -2958,6 +2975,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const canHellishRebuke =
     defHasReaction &&
     !usedUncannyDodge &&
+    !usedDeflect &&
     target.hp > 0 &&
     !hasCondition(target, 'stunned') &&
     !hasCondition(target, 'frozen') &&
@@ -3345,8 +3363,11 @@ export function resolveSaveAbility(
   })
   if (ability.dice) {
     const dmg = rollDice(ability.dice, rng)
-    const amount = saved ? Math.floor(dmg.total / 2) : dmg.total
-    out.rolls.push({ kind: 'damage', label: `${ability.name} damage${saved ? ' (halved)' : ''}`, actorName: caster.name, dice: dmg.dice, sides: dmg.sides, modifier: dmg.bonus, total: amount })
+    // Evasion (Shadowblade and Monk, level 5): on an Agility save, success takes nothing and failure takes half.
+    const evasion = saveAttr === 'agility' && target.faction === 'party' && (target.archetype === 'shadowblade' || target.archetype === 'monk') && (target.level || 1) >= 5
+    const amount = evasion ? (saved ? 0 : Math.floor(dmg.total / 2)) : saved ? Math.floor(dmg.total / 2) : dmg.total
+    if (evasion) out.lines.push(`💨 Evasion: ${target.name} ${saved ? 'dives clear and takes no damage' : 'twists aside and takes half'}!`)
+    out.rolls.push({ kind: 'damage', label: `${ability.name} damage${evasion ? ' [Evasion]' : saved ? ' (halved)' : ''}`, actorName: caster.name, dice: dmg.dice, sides: dmg.sides, modifier: dmg.bonus, total: amount })
     if (amount > 0) out.effects.push({ type: 'damage', targetId: target.id, amount, damageType: ability.damageType })
     out.lines.push(`${target.name} ${saved ? 'partly resists' : 'is struck by'} ${ability.name} for ${amount} ${ability.damageType ?? ''} damage.`)
   } else {

@@ -107,3 +107,17 @@ test('a bard\'s Cutting Words turn a hit on an ally into a miss, twice per short
   const again = resolveAttack(ogre, ally, { label: 'Club', attribute: 'might', dice: '1d6', melee: true, others: [ogre, ally, bard], combatantResources: res, rng } as any)
   assert.equal(again.rolls[0].success, true, 'no reaction left this round')
 })
+
+test('a level 3 monk deflects arrows; a level 5 shadowblade evades blasts', async () => {
+  const { resolveAttack, resolveSaveAbility, ABILITIES } = await import('../shared/rules.js')
+  const archer: any = { id: 'a', name: 'Archer', faction: 'enemy', hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { agility: 10 } }
+  const monk: any = { id: 'm', name: 'Monk', faction: 'party', archetype: 'monk', level: 3, hp: 30, maxHp: 30, defense: 5, x: 5, z: 0, conditions: [], attributes: { agility: 16 } }
+  const res: any = { reactionAvailable: true }
+  const shot = resolveAttack(archer, monk, { label: 'Arrow', attribute: 'agility', dice: '1d6', damageType: 'piercing', melee: false, defenderResource: res, rng: () => 0.5 } as any)
+  assert.ok(shot.lines.some((l) => /Deflect Missiles/.test(l)), shot.lines.join(' | '))
+  assert.equal(res.reactionAvailable, false)
+  const blast = Object.values(ABILITIES).find((a: any) => a.kind === 'save' && a.dice && (a.saveAttribute ?? 'agility') === 'agility') as any
+  const rogue: any = { id: 'r', name: 'Rogue', faction: 'party', archetype: 'shadowblade', level: 5, hp: 30, maxHp: 30, x: 2, z: 0, conditions: [], attributes: { agility: 20 } }
+  const saved = resolveSaveAbility(archer, rogue, blast, () => 0.99)
+  assert.equal(saved.effects.filter((e: any) => e.type === 'damage').length, 0, saved.lines.join(' | '))
+})
