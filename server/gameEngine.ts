@@ -55,6 +55,7 @@ import {
   specialArrowSpec,
   heroBowAbility,
   makeCondition,
+  scrollSpellId,
   createEnemy,
   SUMMONS,
   weatherNote,
@@ -2464,6 +2465,29 @@ function executeAbilityAction(
   }
 
   const ab = resolveHeroAbility(actor, abilityId)
+  // Read Scroll: cast the spell written on a scroll from the pack (anyone can, as in BG3). The scroll is
+  // used up only if the spell went off; the reader's own uses of that spell aren't touched.
+  if (ab.id === 'read_scroll') {
+    const scrolls = state.inventory.filter((i) => i.quantity > 0 && scrollSpellId(i.name))
+    const scroll = itemName ? scrolls.find((i) => i.name.toLowerCase() === itemName.toLowerCase()) : scrolls[0]
+    const spellId = scroll && scrollSpellId(scroll.name)
+    if (!scroll || !spellId || !ABILITIES[spellId]) {
+      pushSystemLog(state, events, itemName ? `The party has no ${itemName}.` : 'The party has no spell scrolls to read.')
+      return
+    }
+    const hadUses = actor.abilityUses ? actor.abilityUses[spellId] : undefined
+    if (!actor.abilityUses) actor.abilityUses = {}
+    actor.abilityUses[spellId] = 1
+    const before = events.rolls.length + events.floatingTexts.length + events.actionAnims.length
+    executeAbilityAction(state, actor.id, spellId, targetId, targetX, targetZ, events)
+    if (hadUses === undefined) delete actor.abilityUses[spellId]
+    else actor.abilityUses[spellId] = hadUses
+    if (events.rolls.length + events.floatingTexts.length + events.actionAnims.length > before) {
+      applyEffect(state, { type: 'remove_item', itemName: scroll.name, quantity: 1 })
+      pushCombatLog(state, events, `📜 ${actor.name} reads ${scroll.name}; it crumbles to dust.`)
+    }
+    return
+  }
   if (ab.cost === 'reaction') {
     pushSystemLog(state, events, `${ab.name} is a Reaction ability that triggers automatically when provoked.`)
     return

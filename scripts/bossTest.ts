@@ -823,3 +823,29 @@ test('Special arrows: a bow hero shoots an Arrow of Fire, it burns the target an
     Math.random = realRandom
   }
 })
+
+test('Read Scroll: any hero casts the scroll spell once, the scroll is used up, own uses untouched', async () => {
+  const { createStarterGameState } = await import('../shared/state.js')
+  const { executeGameAction } = await import('../server/gameEngine.js')
+  const { createEnemy } = await import('../shared/rules.js')
+  const realRandom = Math.random
+  try {
+    Math.random = () => 0.1 // foes fail saves
+    const s: any = createStarterGameState()
+    s.scene.obstacles = []; s.scene.interactables = []; s.scene.surfaces = []
+    const a = s.entities[s.leaderId]
+    for (const id of s.partyIds) if (id !== a.id) { s.entities[id].x = a.x - 3; s.entities[id].z = a.z }
+    const foe = createEnemy('gnarlkin_archer' as any, 'foe', undefined, a.x + 5, a.z, 1)
+    foe.hp = foe.maxHp = 80
+    s.entities.foe = foe
+    s.inventory.push({ id: 'sf', name: 'Scroll of Fireball', quantity: 1, kind: 'scroll', description: '' })
+    s.combat = { active: true, round: 1, turnIndex: 0, order: [...s.partyIds, 'foe'], combatantResources: {} }
+    const r = executeGameAction({ action: 'ability', state: s, actorId: a.id, abilityId: 'read_scroll', targetX: foe.x, targetZ: foe.z, itemName: 'Scroll of Fireball' } as any)
+    assert.ok(r.state.entities.foe.hp < 80, r.state.log.slice(-4).map((l: any) => l.text).join(' | '))
+    assert.ok(!r.state.inventory.some((i: any) => i.name === 'Scroll of Fireball' && i.quantity > 0))
+    assert.equal(r.state.entities[a.id].abilityUses?.fireball, undefined)
+    assert.ok(r.state.log.some((l: any) => /crumbles to dust/.test(l.text)))
+  } finally {
+    Math.random = realRandom
+  }
+})

@@ -95,6 +95,10 @@ const WARES: Record<MerchantKind, Ware[]> = {
     { name: 'Lockpicks', kind: 'misc', qty: 1, rarity: 'common', description: 'Fine tools for stubborn locks.' },
     { name: 'Polished Garnet', kind: 'treasure', qty: 2, rarity: 'common', description: 'A deep red gem.' },
     { name: 'Scroll of Misty Step', kind: 'scroll', qty: 1, rarity: 'uncommon', description: 'Teleport a short distance.' },
+    { name: 'Scroll of Healing Word', kind: 'scroll', qty: 2, rarity: 'common', description: 'Anyone can read it: heals an ally 2d6 at range, as a bonus action.' },
+    { name: 'Scroll of Searing Light', kind: 'scroll', qty: 1, rarity: 'common', description: 'Anyone can read it: radiance falls on a foe (1d10).' },
+    { name: 'Scroll of Fireball', kind: 'scroll', qty: 1, rarity: 'rare', description: 'Anyone can read it: a 4d6 fireball, radius 2.', minLevel: 3 },
+    { name: 'Scroll of Chain Lightning', kind: 'scroll', qty: 1, rarity: 'rare', description: 'Anyone can read it: lightning that arcs between foes.', minLevel: 4 },
     { name: 'Pendant of the Silver Tongue', kind: 'treasure', slot: 'accessory', bonuses: { presence: 2 }, rarity: 'rare', description: 'People lean in when you speak.', minLevel: 2 },
   ],
   general: [

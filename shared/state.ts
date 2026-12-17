@@ -2761,6 +2761,7 @@ export function itemUse(item: Item): ItemUse {
   if (/\barrow of\b|\b(fire|ice|frost|acid|thunder) arrow/.test(n)) return { kind: 'none', cost: 'none', why: `Loose ${item.name} from a bow: pick Special Arrow on the action bar.` }
   if (/revivify/.test(n)) return { kind: 'revivify', cost: 'action' }
   if (/antitoxin|antidote/.test(n)) return { kind: 'cure_poison', cost: 'bonus' }
+  if (/scroll of (fireball|healing word|chain lightning|searing light)/.test(n)) return { kind: 'none', cost: 'none', why: `Read ${item.name} with Read Scroll on the action bar, then pick a target.` }
   if (/scroll of shield/.test(n)) return { kind: 'shield', cost: 'action' }
   if (/scroll of misty step/.test(n)) return { kind: 'misty_step', cost: 'bonus' }
   if (/elixir/.test(n) && /giant strength/.test(n)) return { kind: 'elixir', id: 'giant_strength', cost: 'bonus' }

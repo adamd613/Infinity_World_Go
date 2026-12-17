@@ -181,6 +181,7 @@ export const ABILITIES: Record<string, Ability> = {
   healing_draught: A({ id: 'healing_draught', name: 'Healing Draught', icon: '🧪', cost: 'bonus', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', dice: '2d4+2', description: 'Drink or administer a Healing Draught from the party pack.' }),
   disengage: A({ id: 'disengage', name: 'Disengage', icon: '🏃💨', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('disengaged', 1), description: 'Focus on defensive positioning (Action). Moving does not provoke opportunity attacks for the rest of this turn.' }),
   cunning_disengage: A({ id: 'cunning_disengage', name: 'Cunning Disengage', icon: '👟💨', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('disengaged', 1), description: 'Use rogue agility to slip away as a bonus action. Moving does not provoke opportunity attacks for the rest of this turn.' }),
+  read_scroll: A({ id: 'read_scroll', name: 'Read Scroll', icon: '📜', cost: 'action', kind: 'utility', target: 'any', range: 10, attribute: 'intellect', description: 'Anyone can read a spell scroll from the pack (as in BG3): it casts the spell written on it and crumbles to dust.' }),
   special_arrow: A({ id: 'special_arrow', name: 'Special Arrow', icon: '🏹', cost: 'action', kind: 'attack', target: 'tile', range: 12, radius: 1, attribute: 'agility', dice: '1d6', damageType: 'piercing', description: 'Loose a special arrow from your pack (fire, ice, acid or thunder): a bow shot plus its element, and it leaves a surface where it lands.' }),
   throw_item: A({ id: 'throw_item', name: 'Throw', icon: '☄️', cost: 'action', kind: 'utility', target: 'tile', range: 6, radius: 1, attribute: 'might', description: 'Hurl a flask, healing potion, or improvised stone up to 30 ft (6 cells). Splash Healing Draughts to revive downed allies or shatter Oil/Alchemist\'s Fire to trigger elemental chains!' }),
 
@@ -3795,7 +3796,18 @@ export function wearsHeavyArmor(e: Entity): boolean {
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
 /** The BG3-style toolkit every hero has. */
-export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'grapple', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item']
+export const COMMON_TACTICS = ['dash', 'dodge', 'shove', 'grapple', 'jump', 'hide', 'help_ally', 'dip', 'healing_draught', 'disengage', 'throw_item', 'read_scroll']
+
+/** Spell scrolls anyone can read, and the spell each one casts. */
+export const SPELL_SCROLLS: { match: RegExp; abilityId: string }[] = [
+  { match: /scroll of fireball/i, abilityId: 'fireball' },
+  { match: /scroll of healing word/i, abilityId: 'healing_word' },
+  { match: /scroll of chain lightning/i, abilityId: 'chain_lightning' },
+  { match: /scroll of searing light/i, abilityId: 'searing_light' },
+]
+export function scrollSpellId(itemName: string): string | undefined {
+  return SPELL_SCROLLS.find((s) => s.match.test(itemName))?.abilityId
+}
 
 /** BG3's special arrows: a bow shot with an elemental kick, leaving a surface where it lands. */
 export const SPECIAL_ARROWS: { match: RegExp; name: string; dice: string; damageType: string; surface?: SurfaceType; push?: number; condition?: ConditionId }[] = [

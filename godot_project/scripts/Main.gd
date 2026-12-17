@@ -1578,7 +1578,29 @@ func _special_arrows() -> Array:
 	return out
 
 
+## Spell scrolls anyone can read, with the spell each one casts (matches the server's SPELL_SCROLLS).
+const SCROLL_SPELLS := {"scroll of fireball": "fireball", "scroll of healing word": "healing_word", "scroll of chain lightning": "chain_lightning", "scroll of searing light": "searing_light"}
+
+
+func _scroll_spell(item_name: String) -> String:
+	var n := item_name.to_lower()
+	for k: String in SCROLL_SPELLS:
+		if n.contains(k):
+			return SCROLL_SPELLS[k]
+	return ""
+
+
+func _spell_scrolls() -> Array:
+	var out: Array = []
+	for it in GameBridge.game_state.get("inventory", []):
+		if typeof(it) == TYPE_DICTIONARY and int(it.get("quantity", 0)) > 0 and not _scroll_spell(str(it.get("name", ""))).is_empty():
+			out.append({"name": str(it.get("name")), "qty": int(it.get("quantity", 0))})
+	return out
+
+
 func _menu_items() -> Array:
+	if throw_menu_ability == "read_scroll":
+		return _spell_scrolls()
 	return _special_arrows() if throw_menu_ability == "special_arrow" else _throwables()
 
 
@@ -1586,6 +1608,9 @@ func _open_throw_menu(ab_id: String = "throw_item") -> void:
 	throw_menu_ability = ab_id
 	if ab_id == "special_arrow" and _special_arrows().is_empty():
 		_show_xp_banner("No special arrows in the pack. Arms merchants sell them.")
+		return
+	if ab_id == "read_scroll" and _spell_scrolls().is_empty():
+		_show_xp_banner("No spell scrolls in the pack. Curio merchants sell them.")
 		return
 	if throw_menu == null:
 		throw_menu = PopupMenu.new()
@@ -1599,7 +1624,8 @@ func _open_throw_menu(ab_id: String = "throw_item") -> void:
 			GameBridge.pending_ability_id = throw_menu_ability
 			_sync_targeting_ui()
 			_rebuild_hero_dock(GameBridge.game_state)
-			_show_xp_banner("%s %s: pick a target" % ["Shoot" if throw_menu_ability == "special_arrow" else "Throw", throw_item_name])
+			var verb := "Shoot" if throw_menu_ability == "special_arrow" else "Read" if throw_menu_ability == "read_scroll" else "Throw"
+			_show_xp_banner("%s %s: pick a target" % [verb, throw_item_name])
 		)
 	throw_menu.clear()
 	var items := _menu_items()
@@ -1614,7 +1640,7 @@ func _open_throw_menu(ab_id: String = "throw_item") -> void:
 func _trigger_ability(ab_id: String) -> void:
 	var spec: Dictionary = GameBridge.abilities.get(ab_id, {})
 	AudioManager.play_sfx("SFX_UiClick")
-	if ab_id == "throw_item" or ab_id == "special_arrow":
+	if ab_id in ["throw_item", "special_arrow", "read_scroll"]:
 		_open_throw_menu(ab_id)
 		return
 	if spec.get("target") == "self" or ab_id in ["second_wind", "dash", "dodge"]:
@@ -2046,10 +2072,13 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 	if GameBridge.pending_action == "ability":
 		var ability := GameBridge.pending_ability_id
 		var spec: Dictionary = GameBridge.abilities.get(ability, {})
+		# A scroll aims like the spell written on it.
+		if ability == "read_scroll":
+			spec = GameBridge.abilities.get(_scroll_spell(throw_item_name), spec)
 		if spec.get("target") == "tile" or int(spec.get("radius", 0)) > 0:
 			_cancel_targeting()
 			var tp := {"abilityId": ability, "targetX": cx, "targetZ": cz}
-			if ability in ["throw_item", "special_arrow"] and not throw_item_name.is_empty():
+			if ability in ["throw_item", "special_arrow", "read_scroll"] and not throw_item_name.is_empty():
 				tp["itemName"] = throw_item_name
 			GameBridge.send_action("ability", tp)
 		elif scene_builder.aiming_single_target() and not _prop_under_cursor(cx, cz).is_empty():
@@ -2130,7 +2159,7 @@ func _on_entity_clicked(eid: String) -> void:
 		var ab := GameBridge.pending_ability_id
 		_cancel_targeting()
 		var ep := {"abilityId": ab, "targetId": eid}
-		if ab in ["throw_item", "special_arrow"] and not throw_item_name.is_empty():
+		if ab in ["throw_item", "special_arrow", "read_scroll"] and not throw_item_name.is_empty():
 			ep["itemName"] = throw_item_name
 		GameBridge.send_action("ability", ep, true)
 	elif mode == "cast":
