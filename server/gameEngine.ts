@@ -1502,6 +1502,17 @@ function pickpocket(state: GameState, actorId: string | undefined, npcId: string
   }
 }
 
+/** Who can see the hero right now, and how lit their square is: what a Hide attempt is up against. */
+function hideContext(state: GameState, actor: Entity): { watchers: Entity[]; lightHere: 0 | 1 | 2 } {
+  if (!state.scene) return { watchers: [], lightHere: 2 }
+  const lights = computeLightMap(state)
+  const carriesTorch = baseLight(state.scene) === DARK && torchbearerOf(state)?.id === actor.id
+  const lightHere = (carriesTorch ? BRIGHT : lightAt(lights, state.scene, actor.x, actor.z)) as 0 | 1 | 2
+  const g = buildGrid(state.scene)
+  const watchers = hostiles(state).filter((en) => en.hp > 0 && !hasCondition(en, 'blinded') && inVision(en, actor, false, lightHere) && lineOfSight(g, { x: en.x, z: en.z }, { x: actor.x, z: actor.z }))
+  return { watchers, lightHere }
+}
+
 function hasLockpicks(state: GameState): boolean {
   return (state.inventory || []).some((i) => /lockpick|thieves.? tools/i.test(i.name) && (i.quantity || 1) > 0)
 }
@@ -1833,6 +1844,7 @@ function executeAbilityAction(
     scene: state.scene || undefined,
     combatantResources: state.combat?.combatantResources,
     center: { x: target.x, z: target.z },
+    ...(ab.id === 'hide' ? hideContext(state, actor) : {}),
   })
 
   applyOutcomeWithFeedback(state, actor, ab, { x: target.x, z: target.z }, aoeTargets, outcome, events)

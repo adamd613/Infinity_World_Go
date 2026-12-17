@@ -168,7 +168,7 @@ export const ABILITIES: Record<string, Ability> = {
   jump: A({ id: 'jump', name: 'Jump', icon: '🦘', cost: 'bonus', kind: 'utility', target: 'tile', range: 5, attribute: 'might', description: 'Leap across the battlefield (up to 25 ft / 5 cells), clearing difficult terrain, ground hazards, and reaching elevated platforms (Bonus Action).' }),
   dodge: A({ id: 'dodge', name: 'Dodge', icon: '🌀', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dodging', 1), description: 'Focus entirely on defense: attacks against you have disadvantage until your next turn (Action).' }),
   help_ally: A({ id: 'help_ally', name: 'Help', icon: '🤝', cost: 'action', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', description: 'Aid an adjacent downed ally (0 HP), reviving them to 1 HP, halting death saves, and standing them up (Action). Also cleanses prone or burning from conscious allies.' }),
-  hide: A({ id: 'hide', name: 'Hide', icon: '👤', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('hidden', 2), description: 'Conceal yourself in the shadows as a bonus action. Grants advantage on your next attack and prevents enemies from directly targeting you until revealed.' }),
+  hide: A({ id: 'hide', name: 'Hide', icon: '👤', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('hidden', 2), description: 'Conceal yourself as a bonus action. If an enemy can see you, it takes a Stealth check against their Perception (easier in darkness, harder in heavy armor). Grants advantage on your next attack and prevents enemies from directly targeting you until revealed.' }),
   dip: A({ id: 'dip', name: 'Dip Weapon', icon: '🗡️🔥', cost: 'bonus', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('dipped', 3), description: 'Coat your melee weapon in nearby embers, fire, or toxins: melee weapon attacks deal +1d4 bonus elemental damage for 3 turns (Bonus Action).' }),
   healing_draught: A({ id: 'healing_draught', name: 'Healing Draught', icon: '🧪', cost: 'bonus', kind: 'heal', target: 'ally', range: 1, attribute: 'resilience', dice: '2d4+2', description: 'Drink or administer a Healing Draught from the party pack.' }),
   disengage: A({ id: 'disengage', name: 'Disengage', icon: '🏃💨', cost: 'action', kind: 'buff', target: 'self', range: 0, attribute: 'agility', applies: makeCondition('disengaged', 1), description: 'Focus on defensive positioning (Action). Moving does not provoke opportunity attacks for the rest of this turn.' }),
@@ -3303,6 +3303,15 @@ export interface AbilityContext {
   scene?: SceneBlueprint
   combatantResources?: Record<string, CombatantResource>
   center?: { x: number; z: number }
+  /** For Hide: hostiles that can see the actor right now, and the light where the actor stands (0 dark, 1 dim, 2 bright). */
+  watchers?: Entity[]
+  lightHere?: 0 | 1 | 2
+}
+
+/** Plate, splint, chain mail and other heavy armor make sneaking hard (5e: disadvantage on Stealth). */
+export function wearsHeavyArmor(e: Entity): boolean {
+  const n = (e.equipment?.armor?.name || '').toLowerCase()
+  return /\b(plate|splint|chain ?mail|banded|full ?harness|heavy|cuirass)\b/.test(n)
 }
 
 /** Resolve any ability. `targets` already filtered by range/radius by the caller. */
@@ -3705,6 +3714,18 @@ function resolveAbilityCore(actor: Entity, ability: Ability, targets: Entity[], 
         break
       }
       if (ability.id === 'hide') {
+        // Slipping out of sight of someone watching takes a Stealth check against their Perception.
+        const watchers = (ctx.watchers || []).filter((w) => w.hp > 0)
+        if (watchers.length) {
+          const dc = Math.max(...watchers.map((w) => 10 + attrMod(w.attributes?.awareness ?? 10)))
+          const adv = combineAdvantage(ctx.lightHere === 0 ? 'advantage' : 'none', wearsHeavyArmor(actor) ? 'disadvantage' : 'none')
+          const roll = rollCheck(actor, 'agility', dc, `Stealth${wearsHeavyArmor(actor) ? ' (heavy armor)' : ''}${ctx.lightHere === 0 ? ' (darkness)' : ''}`, adv, rng)
+          out.rolls.push(roll)
+          if (!roll.success) {
+            out.lines.push(`👁️ **${actor.name}** tries to slip out of sight, but **${watchers[0].name}** is watching (Stealth ${roll.total} vs ${dc}).`)
+            break
+          }
+        }
         out.effects.push({ type: 'condition', targetId: actor.id, condition: makeCondition('hidden', 2) })
         out.lines.push(`👤 **${actor.name}** conceals themselves in the shadows, becoming Hidden from enemy sight!`)
         break
