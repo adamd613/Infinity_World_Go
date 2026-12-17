@@ -129,3 +129,15 @@ test('Out of combat, a bear trap pin wears off after a walk order', () => {
   st = executeGameAction({ action: 'move', state: st, actorId: h.id, targetX: h.x + 1, targetZ: h.z } as any).state
   assert.equal(st.entities[h.id].x, h.x + 1)
 })
+
+test('Creatures give half cover: a shot past someone in the way meets +2 Defense', () => {
+  const archer: any = { id: 'a', name: 'Archer', faction: 'party', level: 1, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], attributes: { agility: 14 } }
+  const tank: any = { id: 't', name: 'Tank', faction: 'enemy', level: 1, hp: 20, maxHp: 20, x: 2, z: 0, conditions: [], attributes: {} }
+  const mage: any = { id: 'm', name: 'Mage', faction: 'enemy', level: 1, hp: 20, maxHp: 20, defense: 12, x: 4, z: 0, conditions: [], attributes: {} }
+  const shot = resolveAttack(archer, mage, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, others: [archer, tank, mage], rng: () => 0.5 } as any)
+  assert.ok(/Half Cover: Tank/.test(shot.rolls[0].label))
+  assert.equal(shot.rolls[0].dc, 14)
+  tank.z = 3
+  const clear = resolveAttack(archer, mage, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, others: [archer, tank, mage], rng: () => 0.5 } as any)
+  assert.ok(!/Half Cover/.test(clear.rolls[0].label))
+})

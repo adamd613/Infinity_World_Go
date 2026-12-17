@@ -2718,6 +2718,15 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       coverTag += ` [${terrain.obscuredReason} - Disadv]`
     }
   }
+  // Creatures give half cover (5e): a ranged shot past someone standing in the way meets +2 Defense,
+  // unless terrain cover already applies or the shooter is a Sharpshooter.
+  if (o.melee === false && defBonus === 0 && !attacker.feats?.includes('sharpshooter')) {
+    const shield = creatureInTheWay(attacker, target, o.others)
+    if (shield) {
+      defBonus += 2
+      coverTag += ` [Half Cover: ${shield.name} +2]`
+    }
+  }
 
   const hasAssassinate =
     attacker.subclass?.toLowerCase() === 'assassin' ||
@@ -3669,6 +3678,22 @@ export function layOnHandsLeft(e: Entity): number {
 
 /** Commanders who rally their troops once a fight (5e hobgoblin captain's Leadership). */
 export const LEADERSHIP: ReadonlySet<string> = new Set(['hobgoblin_warlord', 'high_inquisitor'])
+
+/** The first living creature standing on the line between a shooter and its target (endpoints excluded). */
+export function creatureInTheWay(from: Entity, to: Entity, others?: Entity[]): Entity | undefined {
+  if (!others?.length) return undefined
+  const dx = to.x - from.x
+  const dz = to.z - from.z
+  const steps = Math.max(Math.abs(dx), Math.abs(dz))
+  if (steps <= 1) return undefined
+  for (let i = 1; i < steps; i++) {
+    const x = Math.round(from.x + (dx * i) / steps)
+    const z = Math.round(from.z + (dz * i) / steps)
+    const c = others.find((e) => e.id !== from.id && e.id !== to.id && e.hp > 0 && e.x === x && e.z === z)
+    if (c) return c
+  }
+  return undefined
+}
 
 /** Blood-crazed hunters that lunge at a second victim when one falls (5e gnoll Rampage). */
 export const RAMPAGE: ReadonlySet<string> = new Set(['gnoll_hunter', 'shadow_direwolf', 'dread_bear'])
@@ -5116,7 +5141,11 @@ export function computeTacticalHitPreview(
   }
 
   const isMelee = (ability.range || 1) <= 1
-  const terrain = scene ? checkAttackTerrain(attacker, target, scene, isMelee) : { blocked: false, coverBonus: 0, obscured: false }
+  let terrain: TerrainAttackModifier = scene ? checkAttackTerrain(attacker, target, scene, isMelee) : { blocked: false, coverBonus: 0, obscured: false }
+  if (!terrain.blocked && !isMelee && !terrain.coverBonus && !attacker.feats?.includes('sharpshooter')) {
+    const shield = creatureInTheWay(attacker, target, others)
+    if (shield) terrain = { ...terrain, coverBonus: 2, coverReason: `Half Cover: ${shield.name} +2` }
+  }
   if (terrain.blocked) {
     return {
       inRange,
