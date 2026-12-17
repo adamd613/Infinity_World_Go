@@ -545,7 +545,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	env_node.environment.fog_light_color = pal["fog"]
 	env_node.environment.volumetric_fog_albedo = pal["fog"].lightened(0.25)
 	sun_light.light_color = pal["sun"]
-	sun_light.light_energy = 1.35 if is_camp else 1.15
+	sun_light.light_energy = 0.7 if is_camp else 1.15
 
 	# Pick Poly Haven PBR material for floor & wall
 	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"]).duplicate()
@@ -638,7 +638,7 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	# Camp hearth light or atmospheric dungeon sconces
 	if is_camp:
 		var camp_mid := Vector3(w * 0.5 * tile_size, 2.8, d * 0.5 * tile_size)
-		_add_torch_light(camp_mid, Color(1.0, 0.68, 0.30), 7.0, 26.0, false)
+		_add_torch_light(camp_mid, Color(1.0, 0.64, 0.30), 4.2, 15.0, false)
 	else:
 		_add_torch_light(Vector3(w * 0.28 * tile_size, 3.0, d * 0.72 * tile_size), pal["torch"], 4.6, 18.0, false)
 		_add_torch_light(Vector3(w * 0.72 * tile_size, 3.0, d * 0.28 * tile_size), pal["torch"], 4.6, 18.0, false)
@@ -1974,7 +1974,18 @@ func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:
 
 
 func _base_palette(theme: String, is_camp: bool) -> Dictionary:
-	if is_camp or "tavern" in theme:
+	if is_camp:
+		# Night under the open sky: cool moonlight on earth and grass, a warm pool of firelight in the middle.
+		return {
+			"sky": Color(0.02, 0.03, 0.06),
+			"ambient": Color(0.17, 0.19, 0.27),
+			"fog": Color(0.05, 0.06, 0.10),
+			"sun": Color(0.58, 0.66, 0.90),
+			"floor_mat": "forest_ground",
+			"wall_mat": "crypt_wall",
+			"torch": Color(1.0, 0.62, 0.28),
+		}
+	if "tavern" in theme:
 		return {
 			"sky": Color(0.05, 0.04, 0.04),
 			"ambient": Color(0.36, 0.29, 0.23),
