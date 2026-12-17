@@ -1263,6 +1263,34 @@ export const FEATS: Record<string, Feat> = {
     description: 'Inexplicable fortune that favors you in moments of peril. Gain a +2 bonus to all d20 skill checks and saves.',
     effectSummary: '+2 to All D20 Skill Checks & Saves',
   },
+  great_weapon_master: {
+    id: 'great_weapon_master',
+    name: 'Great Weapon Master',
+    icon: '🪓',
+    description: 'You put your full weight behind every swing. Melee weapon hits deal +3 damage.',
+    effectSummary: '+3 Melee Damage',
+  },
+  sharpshooter: {
+    id: 'sharpshooter',
+    name: 'Sharpshooter',
+    icon: '🏹',
+    description: 'You thread shots past shields and battlements. Ranged attacks ignore cover and low ground, and deal +2 damage.',
+    effectSummary: 'Ranged: Ignore Cover & Low Ground, +2 Damage',
+  },
+  crossbow_expert: {
+    id: 'crossbow_expert',
+    name: 'Crossbow Expert',
+    icon: '🎯',
+    description: 'You fire point-blank without flinching. Being next to an enemy no longer gives your ranged attacks disadvantage.',
+    effectSummary: 'No Disadvantage Shooting in Melee',
+  },
+  sentinel: {
+    id: 'sentinel',
+    name: 'Sentinel',
+    icon: '🗿',
+    description: 'Nothing slips past you. A foe you hit with an opportunity attack is stopped in its tracks.',
+    effectSummary: 'Opportunity Attack Hits Stop Movement',
+  },
 }
 
 export const SUBCLASSES: Record<string, Subclass> = {
@@ -2624,7 +2652,9 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
       out.lines.push(`🧱 ${attacker.name}'s ${o.label} strikes solid terrain and cannot reach ${target.name}!`)
       return out
     }
-    if (terrain.coverBonus > 0) {
+    if (terrain.coverBonus > 0 && o.melee === false && attacker.feats?.includes('sharpshooter')) {
+      coverTag += ' [Sharpshooter: cover ignored]'
+    } else if (terrain.coverBonus > 0) {
       defBonus += terrain.coverBonus
       coverTag += ` [${terrain.coverReason}]`
     }
@@ -2658,7 +2688,8 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   )
   if (o.melee === false && isThreatened(attacker, o.others)) coverTag += ' [Threatened - Disadv]'
   const d20 = rollD20(adv, rng)
-  const highGroundBonus = o.highGround ? 2 : o.lowGround ? -2 : 0
+  const sharpshooter = o.melee === false && Boolean(attacker.feats?.includes('sharpshooter'))
+  const highGroundBonus = o.highGround ? 2 : o.lowGround && !sharpshooter ? -2 : 0
   const enchant = weaponAttackEnchant(attacker, o.attribute, o.damageType)
   const bonus = attackBonus(attacker, o.attribute) + highGroundBonus + enchant
   const total = d20.kept + bonus
@@ -2674,7 +2705,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
   const helpless = o.melee !== false && (hasCondition(target, 'frozen') || hasCondition(target, 'stunned') || (target.hp <= 0 && target.faction === 'party'))
   const crit = d20.kept >= critThreshold || (rawHit && hasAssassinate && hasCondition(target, 'surprised')) || (rawHit && helpless)
   const hit = crit || rawHit
-  const highGroundTag = o.highGround ? ' [High Ground +2]' : o.lowGround ? ' [Low Ground -2]' : ''
+  const highGroundTag = o.highGround ? ' [High Ground +2]' : o.lowGround && !sharpshooter ? ' [Low Ground -2]' : ''
   out.rolls.push({
     kind: 'attack',
     label: `${o.label} vs ${target.name}${adv !== 'none' ? ` (${adv})` : ''}${highGroundTag}${coverTag}${enchant ? ` [+${enchant} weapon]` : ''}${rawHit && helpless && d20.kept < critThreshold ? ' [Helpless - Auto Crit]' : ''}`,
@@ -2805,7 +2836,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
     attacker.hp <= Math.ceil(attacker.maxHp / 2)
   const frenzyBonus = hasFrenzy ? 2 : 0
   const bloodRageBonus = hasBloodRage && o.melee ? 3 : 0
-  const gwmBonus = o.melee && attacker.feats?.includes('great_weapon_master') ? 3 : 0
+  const gwmBonus = (o.melee && attacker.feats?.includes('great_weapon_master') ? 3 : 0) + (o.melee === false && attacker.feats?.includes('sharpshooter') ? 2 : 0)
 
   let amount = Math.max(1, dmg.total + mod + frenzyBonus + bloodRageBonus + gwmBonus + enchant)
   let dice = [...dmg.dice]

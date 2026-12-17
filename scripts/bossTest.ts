@@ -46,3 +46,16 @@ test('melee hits on a stunned foe are criticals; ranged ones are not', async () 
   const ranged = resolveAttack(hero, foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, rng } as any)
   assert.equal(ranged.rolls[0].critical, false)
 })
+
+test('feats: Sharpshooter ignores low ground and adds damage; all four can be picked', async () => {
+  const { resolveAttack, FEATS } = await import('../shared/rules.js')
+  for (const f of ['great_weapon_master', 'sharpshooter', 'crossbow_expert', 'sentinel']) assert.ok(FEATS[f], f)
+  const mk = (feats: string[]): any => ({ id: 'h', name: 'Archer', faction: 'party', level: 3, hp: 20, maxHp: 20, x: 0, z: 0, conditions: [], feats, attributes: { agility: 16 } })
+  const foe: any = { id: 'f', name: 'Ogre', faction: 'enemy', hp: 50, maxHp: 50, defense: 5, x: 5, z: 0, conditions: [], attributes: {} }
+  const rng = () => 0.5
+  const plain = resolveAttack(mk([]), foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, lowGround: true, rng } as any)
+  const sharp = resolveAttack(mk(['sharpshooter']), foe, { label: 'Shot', attribute: 'agility', dice: '1d8', melee: false, lowGround: true, rng } as any)
+  assert.equal(sharp.rolls[0].modifier, plain.rolls[0].modifier + 2)
+  const dmg = (o: any) => o.effects.find((e: any) => e.type === 'damage')?.amount ?? 0
+  assert.equal(dmg(sharp), dmg(plain) + 2)
+})

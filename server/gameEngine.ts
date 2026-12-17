@@ -859,6 +859,13 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
                   processSlainEnemies(state, hero, [enemy], events)
                   break
                 }
+                // Sentinel: a foe hit by the opportunity attack stops where it stands.
+                if (hero.feats?.includes('sentinel') && oppRes.outcome.rolls[0]?.success) {
+                  enemyInterrupted = true
+                  events.floatingTexts.push({ x: currentPt.x, z: currentPt.z, text: 'HALTED!', color: '#facc15' })
+                  pushCombatLog(state, events, `🗿 Sentinel: ${hero.name} stops ${enemy.name} in its tracks!`)
+                  break
+                }
               }
             }
           }
