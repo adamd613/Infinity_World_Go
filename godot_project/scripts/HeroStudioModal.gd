@@ -177,6 +177,23 @@ func _ready() -> void:
 	save_v_btn.text = "Save Hero"
 	save_v_btn.pressed.connect(_on_save_vault_hero)
 	vault_row.add_child(save_v_btn)
+	var del_v_btn := Button.new()
+	del_v_btn.text = "✕"
+	del_v_btn.tooltip_text = "Delete the selected hero from the vault (click twice)"
+	del_v_btn.pressed.connect(func() -> void:
+		var vault := GameBridge.load_hero_vault()
+		var idx := vault_opt.selected
+		if idx < 0 or idx >= vault.size():
+			return
+		if del_v_btn.text == "✕":
+			del_v_btn.text = "Delete?"
+			return
+		del_v_btn.text = "✕"
+		GameBridge.delete_hero_from_vault(idx)
+		_refresh_vault_dropdown()
+		status_lbl.text = "Removed '%s' from the Hero Vault." % str(vault[idx].get("name", "Hero"))
+	)
+	vault_row.add_child(del_v_btn)
 
 	_build_appearance_column(cols)
 

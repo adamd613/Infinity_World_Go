@@ -1181,8 +1181,9 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 ## when something that changes its layout differs (name, active hero, faction, collapse, group).
 func _sync_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 	var pgroups: Dictionary = GameBridge.game_state.get("partyGroups", {})
-	var sig := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [ent.get("name", ""), eid == GameBridge.active_entity_id, ent.get("faction", ""),
-		ent.get("disposition", ""), roster_collapsed, pgroups.get(eid, "group1"), ent.get("defense", 12), is_party, _portrait_version(eid)]
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [ent.get("name", ""), eid == GameBridge.active_entity_id, ent.get("faction", ""),
+		ent.get("disposition", ""), roster_collapsed, pgroups.get(eid, "group1"), ent.get("defense", 12), is_party, _portrait_version(eid),
+		int(ent.get("hp", 0)) > 0]
 	var card: Control = roster_cards.get(eid)
 	var hp := int(ent.get("hp", 0))
 	var mhp := maxi(1, int(ent.get("maxHp", 10)))
@@ -1269,6 +1270,20 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 		var hp_bar := UIStyle.make_hp_bar(hp, mhp, hp_col, 15, "%d/%d" % [hp, mhp])
 		card_p.set_meta("hp_bar", hp_bar)
 		v.add_child(hp_bar)
+		if is_party and hp <= 0:
+			# As in the original roster: a conscious ally can help a downed one up from here.
+			var rescuer := _nearest_conscious_ally(eid)
+			if not rescuer.is_empty():
+				var help_btn := Button.new()
+				help_btn.text = "✚ %s helps them up" % str(GameBridge.game_state.entities[rescuer].get("name", "Ally")).get_slice(" ", 0)
+				help_btn.tooltip_text = "Use the Help action to revive them to 1 HP (the helper must be next to them)"
+				help_btn.add_theme_font_size_override("font_size", 11)
+				UIStyle.style_button_emerald(help_btn)
+				var downed := eid
+				help_btn.pressed.connect(func() -> void:
+					GameBridge.send_action("ability", {"abilityId": "help_ally", "actorId": rescuer, "targetId": downed}, false)
+				)
+				v.add_child(help_btn)
 		hbox.add_child(v)
 
 	# Clickable overlay button inside panel
@@ -1279,6 +1294,23 @@ func _add_roster_card(eid: String, ent: Dictionary, is_party: bool) -> Control:
 	card_p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	party_list.add_child(card_p)
 	return card_p
+
+
+## The conscious party member standing closest to `eid`, or "" if none.
+func _nearest_conscious_ally(eid: String) -> String:
+	var ents: Dictionary = GameBridge.game_state.get("entities", {})
+	var target: Dictionary = ents.get(eid, {})
+	var best := ""
+	var best_d := 9999
+	for pid: String in GameBridge.game_state.get("partyIds", []):
+		var p: Dictionary = ents.get(pid, {})
+		if pid == eid or p.is_empty() or int(p.get("hp", 0)) <= 0:
+			continue
+		var d := maxi(absi(int(p.get("x", 0)) - int(target.get("x", 0))), absi(int(p.get("z", 0)) - int(target.get("z", 0))))
+		if d < best_d:
+			best_d = d
+			best = pid
+	return best
 
 
 func _rebuild_hero_dock(state: Dictionary) -> void:
@@ -4296,7 +4328,48 @@ func _test_parity() -> bool:
 		return false
 	var popup: PopupMenu = menus[0].get_popup()
 	await _capture_shot("camp_swap.png")
-	return popup.item_count == 1 and popup.get_item_metadata(0) == "second"
+	if not (popup.item_count == 1 and popup.get_item_metadata(0) == "second"):
+		return false
+	modals_overlay.close()
+	return await _test_saves_and_chronicle()
+
+
+## Saves can be exported, moved to the Trash and imported again; the journal shows the campaign chronicle.
+func _test_saves_and_chronicle() -> bool:
+	var real_dir := GameBridge.SAVES_DIR
+	GameBridge.game_state = {"scene": {"name": "Test Hall", "exits": []}, "entities": {}, "combat": {"active": false}, "partyIds": [],
+		"campaignArc": {"act": 2, "title": "The Salt Crown", "overarchingThreat": "The tide-king wakes.",
+			"beats": [{"id": "b1", "title": "Found the bell", "status": "resolved", "resolvedNote": "It rang twice."}],
+			"worldConsequences": [{"id": "w1", "summary": "The harbour burned.", "ts": 1}]},
+		"factions": {"guild": {"id": "guild", "name": "Lock Guild", "reputation": 35, "tier": "Friendly", "notes": ["Owes you a favour"]}}}
+	modals_overlay.current_journal_tab = "chronicle"
+	modals_overlay.open_mode("journal")
+	await get_tree().create_timer(0.4).timeout
+	var text := ""
+	for l: Node in modals_overlay.content_box.find_children("*", "", true, false):
+		if l is Label:
+			text += (l as Label).text + "\n"
+		elif l is RichTextLabel:
+			text += (l as RichTextLabel).get_parsed_text() + "\n"
+	await _capture_shot("journal_chronicle.png")
+	modals_overlay.close()
+	if not ("The Salt Crown" in text and "The harbour burned." in text and "Found the bell" in text and "Lock Guild" in text):
+		print("[IWAutoTest] CHRONICLE missing: ", text.left(300))
+		return false
+	# Save files: write to a throwaway folder so real saves are never touched.
+	GameBridge.SAVES_DIR = "user://test_saves_%d" % OS.get_process_id()
+	GameBridge.game_state = {"scene": {"name": "Test Hall"}, "entities": {}, "combat": {"active": false}, "partyIds": []}
+	var ok := GameBridge.save_to_slot(1)
+	var out := ProjectSettings.globalize_path("user://test_export_%d.json" % OS.get_process_id())
+	ok = ok and GameBridge.export_slot(1, out)
+	ok = ok and GameBridge.delete_slot(1, false) and not FileAccess.file_exists("%s/slot_1.json" % GameBridge.SAVES_DIR)
+	ok = ok and GameBridge.import_save(out) == 1
+	print("[IWAutoTest] SAVES export/delete/import ", ok)
+	DirAccess.remove_absolute(out)
+	DirAccess.remove_absolute("%s/slot_1.json" % GameBridge.SAVES_DIR)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(GameBridge.SAVES_DIR))
+	GameBridge.SAVES_DIR = real_dir
+	return ok
 
 
 ## Plays real DM turns (the live AI DM and voice service) and measures, per reply, how long the words

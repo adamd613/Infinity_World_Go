@@ -129,7 +129,9 @@ import {
   useInventoryItem,
   advanceClock,
   sleepUntilMorning,
+  buildPostCombatNarrationPrompt,
 } from '../shared/state.js'
+import { removeDuplicateCompanyMembers } from '../shared/recruitment.js'
 import {
   checkPassivePerception,
   disarmTrap,
@@ -3203,6 +3205,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   const state = clone(payload.state && payload.state.scene ? payload.state : createStarterGameState())
   const events = makeEventSink()
   const action = (payload.action || '').toLowerCase().trim()
+  // As in the original, a companion that somehow joined twice is folded back into one.
+  removeDuplicateCompanyMembers(state)
   let narration = ''
   let needsDmFollowUp = false
   let dmFollowUpPrompt = ''
@@ -3951,7 +3955,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
     !hostiles(state).some(enemy => enemy.hp > 0) && party(state).some(hero => hero.hp > 0)) {
     addBanter(state, events, 'combat_victory')
     needsDmFollowUp = true
-    dmFollowUpPrompt = 'Describe the aftermath using actual rewards and surviving characters. Do not distribute rewards again. Offer meaningful next steps.'
+    // As in the original: the aftermath prompt names the fallen foes, the wounded, what is left to search and the ways on.
+    dmFollowUpPrompt = `${buildPostCombatNarrationPrompt(state, 'victory')} Do not distribute rewards again.`
   } else if (payload.state && state.scene?.id !== payload.state.scene?.id && !state.combat.active) {
     addBanter(state, events, 'scene_enter')
   }

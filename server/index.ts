@@ -10,6 +10,7 @@ import dotenv from 'dotenv'
 import { DIFFICULT_TERRAIN, type GameState, type DMRequest, type Theme } from '../shared/types.js'
 import { askDM, getAvailableProviders, getDefaultProvider } from './ai/provider.js'
 import { geminiTierCandidates, openaiTierModel } from '../shared/modelTiers.js'
+import { canOfferRecruitment } from '../shared/recruitment.js'
 import { normalizeLiveGeminiModels } from '../shared/aiGeminiShared.js'
 import { synthesizeFreeNarration, getTtsEngineInfo } from './tts.js'
 import { detectCheckPrompt } from './checks.js'
@@ -359,6 +360,21 @@ async function handleDmChat(req: express.Request, res: express.Response, stream:
     const actorId = (rawBody.actorId || rawBody.activeEntityId || dmReq.state?.leaderId || '') as string
     dmReq.actorId = actorId
     if (!dmReq.kind) dmReq.kind = 'action'
+    // As in the original: opening a talk with an NPC tells the DM whether this is a natural moment
+    // for them to offer to join (rapport, gratitude, fear of being left alone) or an ordinary chat.
+    const parley = /^Parley with (.+?)\.?$/i.exec((dmReq.message || '').trim())
+    if (parley && dmReq.state) {
+      const who = parley[1].toLowerCase().trim()
+      const npc = Object.values(dmReq.state.entities || {}).find((e) => e.faction === 'npc' && e.hp > 0 && e.name.toLowerCase().trim() === who)
+      if (npc) {
+        const rec = canOfferRecruitment(dmReq.state, npc)
+        const note = rec.eligible && rec.proactiveOffer
+          ? ` (Natural recruitment moment: ${npc.name} may offer to travel with the party${rec.narrativeReason ? `, because ${rec.narrativeReason}` : ''}. Offer it as a [Recruit] choice; do not recruit them unless the player accepts.)`
+          : ' (Ordinary conversation: keep the choices to their work, local lore, rumours, advice or quest clues. Do not offer recruitment.)'
+        dmReq.message = `${dmReq.message}${note}`
+        dmReq.kind = 'interact'
+      }
+    }
 
     const check = dmReq.kind === 'action' ? detectCheckPrompt(dmReq.message || '') : null
     if (check) {

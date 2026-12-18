@@ -36,7 +36,8 @@ var stream_dm_replies := true
 signal narration_stream(text: String, tag: Dictionary)
 var SERVER_URL := "http://127.0.0.1:%d" % (int(OS.get_environment("IW_SERVER_PORT")) if OS.has_environment("IW_SERVER_PORT") else 8791)
 var config_path := "user://iw_settings.cfg"
-const SAVES_DIR := "user://saves"
+## A var so tests can point it at a throwaway folder.
+var SAVES_DIR := "user://saves"
 const HERO_VAULT_PATH := "user://hero_vault.json"
 
 var game_state: Dictionary = {}
@@ -581,7 +582,7 @@ const QUICKSAVE_SLOT := 99
 ## The latest autosave of each other campaign, newest first, listed as slots 200, 201, ...
 const OTHER_CAMPAIGN_BASE := 200
 const OTHER_CAMPAIGNS_KEPT := 6
-const CAMPAIGNS_DIR := SAVES_DIR + "/campaigns"
+const CAMPAIGNS_DIR := "user://saves/campaigns"
 
 
 func _campaign_key(state_or_save: Dictionary) -> String:
@@ -733,6 +734,49 @@ func load_from_slot(slot_idx: int) -> bool:
 		msg = "Resumed %s." % str(parsed["state"].get("campaignTitle", "that campaign"))
 	system_message_received.emit(msg)
 	return true
+
+
+## Moves a save to the system Trash (recoverable), as the original's delete did for a slot.
+func delete_slot(slot_idx: int, to_trash := true) -> bool:
+	var p := _slot_path(slot_idx)
+	if p.is_empty() or not FileAccess.file_exists(p):
+		return false
+	if not to_trash:
+		return DirAccess.remove_absolute(p) == OK
+	return OS.move_to_trash(ProjectSettings.globalize_path(p)) == OK
+
+
+## Writes a save as a standalone .json backup file the player can keep or move to another computer.
+func export_slot(slot_idx: int, dest: String) -> bool:
+	var p := _slot_path(slot_idx)
+	if p.is_empty() or not FileAccess.file_exists(p) or dest.is_empty():
+		return false
+	if not dest.to_lower().ends_with(".json"):
+		dest += ".json"
+	return DirAccess.copy_absolute(ProjectSettings.globalize_path(p), dest) == OK
+
+
+## Reads an exported .json adventure into the first empty manual slot (1-5). Returns the slot, or -1.
+func import_save(src: String) -> int:
+	var f := FileAccess.open(src, FileAccess.READ)
+	if f == null:
+		return -1
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY or not _valid_save(parsed):
+		return -1
+	for i in [1, 2, 3, 4, 5]:
+		var path := "%s/slot_%d.json" % [SAVES_DIR, i]
+		if not FileAccess.file_exists(path):
+			DirAccess.make_dir_recursive_absolute(SAVES_DIR)
+			parsed["slot"] = i
+			var w := FileAccess.open(path, FileAccess.WRITE)
+			if w == null:
+				return -1
+			w.store_string(JSON.stringify(parsed))
+			w.close()
+			return i
+	return 0
 
 
 func _valid_save(payload: Dictionary) -> bool:

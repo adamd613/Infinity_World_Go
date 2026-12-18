@@ -213,3 +213,25 @@ test('travelling through an exit arrives somewhere even when the DM sends no new
   const chat = applyDMResponseToState(after.state, { narration: 'Nothing happens.' } as any, { kind: 'action', message: 'look around' })
   assert.equal(chat.state.scene.id, after.state.scene.id)
 })
+
+test('winning a fight asks the DM for an aftermath naming the fallen foes', () => {
+  let out: any
+  let lastName = ''
+  // A natural 1 still misses, so try a few fresh fights.
+  for (let tries = 0; tries < 8; tries++) {
+    const state = createStarterGameState()
+    const foes = Object.keys(state.entities).filter((id) => state.entities[id].faction === 'enemy')
+    state.combat = { active: true, round: 1, turnIndex: 0, order: [state.leaderId, ...foes], combatantResources: {} } as any
+    for (const id of foes.slice(1)) state.entities[id].hp = 0
+    const last = state.entities[foes[0]]
+    last.hp = 1; last.defense = 1
+    const hero = state.entities[state.leaderId]
+    last.x = hero.x + 1; last.z = hero.z
+    lastName = last.name
+    out = executeGameAction({ state, action: 'ability', abilityId: 'attack', actorId: state.leaderId, targetId: last.id } as any)
+    if (!out.state.combat.active) break
+  }
+  assert.equal(out.state.combat.active, false, 'the last foe falls')
+  assert.ok(out.needsDmFollowUp)
+  assert.match(out.dmFollowUpPrompt || '', new RegExp(lastName))
+})

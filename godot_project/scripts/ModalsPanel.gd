@@ -11,6 +11,7 @@ var toast_lbl: Label
 var current_mode: String = ""
 var current_sheet_tab: String = "stats"
 var current_journal_tab: String = "quests"
+var journal_search := ""
 var current_settings_tab: String = "ai"
 var current_bag_filter: String = "all"
 var bag_search_query: String = ""
@@ -761,20 +762,38 @@ func _render_inventory_rows() -> void:
 func _render_journal() -> void:
 	title_lbl.text = "ADVENTURE JOURNAL"
 	tab_bar.visible = true
-	for t in [["quests", "Quests"], ["npcs", "NPCs"], ["lore", "Lore"], ["bestiary", "Bestiary"], ["zones", "Zones"]]:
+	for t in [["chronicle", "Chronicle"], ["quests", "Quests"], ["npcs", "NPCs"], ["lore", "Lore"], ["bestiary", "Bestiary"], ["zones", "Zones"]]:
 		var tk: String = t[0]
 		_add_tab_button(tk, t[1], current_journal_tab == tk, func() -> void:
 			current_journal_tab = tk
 			refresh()
 		)
 
-	if current_journal_tab == "quests":
+	if current_journal_tab == "chronicle":
+		_render_chronicle()
+	elif current_journal_tab == "quests":
 		var qs: Variant = GameBridge.game_state.get("quests", [])
+		# Search quests, objectives and clues, as in the original journal.
+		var search := LineEdit.new()
+		search.placeholder_text = "Search quests, objectives, clues…"
+		search.text = journal_search
+		search.clear_button_enabled = true
+		search.text_submitted.connect(func(t: String) -> void:
+			journal_search = t.strip_edges()
+			refresh()
+		)
+		search.text_changed.connect(func(t: String) -> void:
+			if t.is_empty() and not journal_search.is_empty():
+				journal_search = ""
+				refresh()
+		)
+		content_box.add_child(search)
 		if typeof(qs) != TYPE_ARRAY or qs.is_empty():
 			_add_section_label("No active quests recorded yet.")
 		else:
+			var needle := journal_search.to_lower()
 			for q in qs:
-				if typeof(q) == TYPE_DICTIONARY:
+				if typeof(q) == TYPE_DICTIONARY and (needle.is_empty() or needle in JSON.stringify(q).to_lower()):
 					var personal := str(q.get("category", "")) == "companion"
 					var qcard := _make_card_box(Color(0.72, 0.52, 0.95, 0.7) if personal else UIStyle.GOLD_BORDER)
 					var l := Label.new()
@@ -851,6 +870,86 @@ func _render_journal() -> void:
 				content_box.add_child(bcard)
 	elif current_journal_tab == "zones":
 		_render_map_rows()
+
+
+## The campaign's story spine, spoiler-safe: title and act, the looming threat, chapters already
+## resolved, the world consequences of the party's choices, and faction standings.
+func _render_chronicle() -> void:
+	var state := GameBridge.game_state
+	var arc: Dictionary = state.get("campaignArc", {}) if typeof(state.get("campaignArc")) == TYPE_DICTIONARY else {}
+	var card := _make_card_box(UIStyle.GOLD_PRIMARY)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	card.add_child(v)
+	content_box.add_child(card)
+	var head := RichTextLabel.new()
+	head.bbcode_enabled = true
+	head.fit_content = true
+	var act := int(arc.get("act", 1))
+	head.text = "[b][color=#f2d38a]📖 %s[/color][/b]   [color=#94a3b8]ACT %s[/color]" % [str(arc.get("title", "Living Campaign Chronicle")), ["I", "II", "III"][clampi(act, 1, 3) - 1]]
+	v.add_child(head)
+	if not str(arc.get("overarchingThreat", "")).is_empty():
+		var threat := Label.new()
+		threat.text = str(arc.overarchingThreat)
+		threat.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		threat.add_theme_color_override("font_color", Color(0.82, 0.80, 0.76))
+		v.add_child(threat)
+	var resolved: Array = []
+	for b in arc.get("beats", []):
+		if typeof(b) == TYPE_DICTIONARY and str(b.get("status", "")) == "resolved":
+			resolved.append(b)
+	if not resolved.is_empty():
+		_add_section_label("Resolved chapter milestones")
+		for b: Dictionary in resolved:
+			var l := Label.new()
+			l.text = "✓ %s%s" % [str(b.get("title", "")), (" — " + str(b.resolvedNote)) if not str(b.get("resolvedNote", "")).is_empty() else ""]
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.add_theme_color_override("font_color", Color("86efac"))
+			content_box.add_child(l)
+	_add_section_label("World consequences")
+	var wcs: Array = arc.get("worldConsequences", [])
+	if wcs.is_empty():
+		var none := Label.new()
+		none.text = "Major choices, bargains and realm-altering events will be recorded here as your adventure unfolds."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.add_theme_color_override("font_color", Color(0.6, 0.62, 0.68))
+		content_box.add_child(none)
+	else:
+		for i in range(wcs.size() - 1, -1, -1):
+			var wc: Dictionary = wcs[i]
+			var l := Label.new()
+			l.text = "• %s%s" % [str(wc.get("summary", "")), ("  (" + str(wc.sceneName) + ")") if not str(wc.get("sceneName", "")).is_empty() else ""]
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			content_box.add_child(l)
+	var factions: Dictionary = state.get("factions", {}) if typeof(state.get("factions")) == TYPE_DICTIONARY else {}
+	if not factions.is_empty():
+		_add_section_label("Faction standing")
+		for f: Dictionary in factions.values():
+			var row := VBoxContainer.new()
+			var name_l := RichTextLabel.new()
+			name_l.bbcode_enabled = true
+			name_l.fit_content = true
+			var tier := str(f.get("tier", "Neutral"))
+			var col: String = {"Allied": "#34d399", "Friendly": "#38bdf8", "Hostile": "#ef4444", "Unfriendly": "#f97316"}.get(tier, "#cbd5e1")
+			name_l.text = "[b]%s[/b]   [color=%s]%s (%+d)[/color]" % [str(f.get("name", "")), col, tier, int(f.get("reputation", 0))]
+			row.add_child(name_l)
+			var bar := ProgressBar.new()
+			bar.min_value = -100
+			bar.max_value = 100
+			bar.value = float(f.get("reputation", 0))
+			bar.show_percentage = false
+			bar.custom_minimum_size = Vector2(0, 8)
+			var fill := StyleBoxFlat.new()
+			fill.bg_color = Color(col)
+			bar.add_theme_stylebox_override("fill", fill)
+			row.add_child(bar)
+			for n in f.get("notes", []):
+				var nl := Label.new()
+				nl.text = "  · " + str(n)
+				nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				nl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.76))
+				row.add_child(nl)
+			content_box.add_child(row)
 
 
 func _render_camp_roster() -> void:
@@ -1337,6 +1436,25 @@ func _render_map_rows() -> void:
 
 func _render_saves() -> void:
 	title_lbl.text = "SAVED ADVENTURES"
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 8)
+	content_box.add_child(tools)
+	var import_btn := Button.new()
+	import_btn.text = "⬆  Import adventure file…"
+	UIStyle.style_button_gold(import_btn)
+	import_btn.pressed.connect(func() -> void:
+		_pick_file(FileDialog.FILE_MODE_OPEN_FILE, "", func(path: String) -> void:
+			var slot := GameBridge.import_save(path)
+			if slot > 0:
+				show_toast("Imported into Slot %d." % slot)
+				refresh()
+			elif slot == 0:
+				show_toast("Slots 1-5 are full. Delete one first.", true)
+			else:
+				show_toast("That file is not an Infinity World adventure.", true)
+		)
+	)
+	tools.add_child(import_btn)
 	for slot_info in GameBridge.list_save_slots():
 		var idx: int = int(slot_info.get("slot", 1))
 		var is_empty := bool(slot_info.get("empty", true))
@@ -1389,7 +1507,53 @@ func _render_saves() -> void:
 				show_toast("Wait for the current action to finish or choose another save.", true)
 		)
 		row.add_child(load_btn)
+		if not is_empty:
+			var export_btn := Button.new()
+			export_btn.text = "Export"
+			export_btn.tooltip_text = "Save this adventure to a .json file you can back up or move to another computer"
+			export_btn.pressed.connect(func() -> void:
+				var suggested := "%s.json" % str(slot_info.get("zone", "adventure")).validate_filename()
+				_pick_file(FileDialog.FILE_MODE_SAVE_FILE, suggested, func(path: String) -> void:
+					var ok := GameBridge.export_slot(idx, path)
+					show_toast(("Exported to %s." % path.get_file()) if ok else "Could not write that file.", not ok)
+				)
+			)
+			row.add_child(export_btn)
+			var del_btn := Button.new()
+			del_btn.text = "Delete"
+			del_btn.tooltip_text = "Move this save to the Trash"
+			del_btn.pressed.connect(func() -> void:
+				if del_btn.text == "Delete":
+					del_btn.text = "Confirm?"
+					UIStyle.style_button_primary_crimson(del_btn)
+					return
+				if GameBridge.delete_slot(idx):
+					show_toast("Moved the save to the Trash.")
+				else:
+					show_toast("Could not delete that save.", true)
+				refresh()
+			)
+			row.add_child(del_btn)
 		content_box.add_child(scard)
+
+
+## A native open/save dialog for .json adventure files.
+func _pick_file(mode: FileDialog.FileMode, suggested: String, done: Callable) -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = mode
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = PackedStringArray(["*.json ; Infinity World adventure"])
+	fd.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	if not suggested.is_empty():
+		fd.current_file = suggested
+	fd.file_selected.connect(func(path: String) -> void:
+		done.call(path)
+		fd.queue_free()
+	)
+	fd.canceled.connect(fd.queue_free)
+	add_child(fd)
+	fd.popup_centered(Vector2i(720, 480))
 
 
 func _render_api_guide() -> void:
