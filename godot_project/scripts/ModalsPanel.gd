@@ -1030,51 +1030,158 @@ func _render_level_up() -> void:
 			)
 		sc_cards[0].pressed.emit()
 
-	# Growth: two attribute points (with a live before → after preview) or a feat.
-	_add_section_label("Choose two attribute points or a feat")
+	# Growth, as in the original: two clickable modes, then either +/− steppers for two attribute
+	# points (live score and modifier) or a grid of feat cards. No dropdowns.
 	var feats: Array = opts.get("feats", [])
-	var growth := OptionButton.new()
-	growth.add_item("Attribute improvement")
-	for feat in feats:
-		growth.add_item(str(feat.name))
-	content_box.add_child(growth)
-	var points := HBoxContainer.new()
-	content_box.add_child(points)
 	var attrs := ["might", "agility", "resilience", "intellect", "awareness", "presence"]
-	var preview := RichTextLabel.new()
-	preview.bbcode_enabled = true
-	preview.fit_content = true
-	content_box.add_child(preview)
-	var refresh_preview := func() -> void:
-		if growth.selected > 0:
-			var f: Dictionary = feats[growth.selected - 1]
-			preview.text = "[color=#f2d38a]%s[/color]  %s" % [f.get("name", ""), str(f.get("effectSummary", f.get("description", "")))]
-			return
-		var boosts := {}
-		for pick in points.get_children():
-			var key := str(attrs[(pick as OptionButton).selected])
-			boosts[key] = int(boosts.get(key, 0)) + 1
-		var lines: Array[String] = []
-		for key: String in boosts.keys():
+	var attr_desc := {"might": "Melee hits, carrying, Athletics", "agility": "Ranged hits, AC, initiative, Stealth",
+		"resilience": "Hit points and toughness saves", "intellect": "Arcane power, Investigation, lore",
+		"awareness": "Perception, Insight, nature magic", "presence": "Persuasion, Intimidation, pacts"}
+	var g := {"mode": "attr", "feat": -1, "boosts": {}}
+	_add_section_label("Attributes & Feats")
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 10)
+	content_box.add_child(mode_row)
+	var attr_mode := Button.new()
+	attr_mode.text = "📈  Attribute Improvement (+2 points)"
+	var feat_mode := Button.new()
+	feat_mode.text = "✦  Choose a Feat"
+	for mb in [attr_mode, feat_mode]:
+		mb.custom_minimum_size = Vector2(0, 40)
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mode_row.add_child(mb)
+	feat_mode.visible = not feats.is_empty()
+	var points_lbl := Label.new()
+	points_lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	content_box.add_child(points_lbl)
+	var attr_grid := GridContainer.new()
+	attr_grid.columns = 2
+	attr_grid.add_theme_constant_override("h_separation", 10)
+	attr_grid.add_theme_constant_override("v_separation", 10)
+	content_box.add_child(attr_grid)
+	var feat_grid := GridContainer.new()
+	feat_grid.columns = 2
+	feat_grid.add_theme_constant_override("h_separation", 10)
+	feat_grid.add_theme_constant_override("v_separation", 10)
+	content_box.add_child(feat_grid)
+	var attr_rows: Array = []
+	var feat_cards: Array[Button] = []
+	var refresh := func() -> void:
+		var spent := 0
+		for k: String in g.boosts.keys():
+			spent += int(g.boosts[k])
+		var is_attr: bool = g.mode == "attr"
+		for mb: Button in [attr_mode, feat_mode]:
+			if (mb == attr_mode) == is_attr:
+				UIStyle.style_button_gold(mb)
+			else:
+				UIStyle.style_ability_tile(mb, false, false)
+		points_lbl.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+		attr_grid.visible = is_attr
+		feat_grid.visible = not is_attr
+		points_lbl.text = ("Points remaining: %d of 2" % (2 - spent)) if is_attr else "Pick one feat."
+		for row: Dictionary in attr_rows:
+			var key: String = row.key
 			var before := int(hero_attrs.get(key, 10))
-			var after := before + int(boosts[key])
-			var m_before := floori((before - 10) / 2.0)
-			var m_after := floori((after - 10) / 2.0)
-			var mod_txt := ("  modifier %+d → [b][color=#86efac]%+d[/color][/b]" % [m_before, m_after]) if m_after != m_before else "  modifier stays %+d" % m_before
-			lines.append("[color=#f2d38a]%s[/color]  %d → [b]%d[/b]%s" % [key.capitalize(), before, after, mod_txt])
-		preview.text = "\n".join(lines)
-	for i in range(2):
-		var pick := OptionButton.new()
-		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for attr in attrs:
-			pick.add_item("+1 " + str(attr).capitalize())
-		pick.item_selected.connect(func(_i: int) -> void: refresh_preview.call())
-		points.add_child(pick)
-	growth.item_selected.connect(func(index: int) -> void:
-		points.visible = index == 0
-		refresh_preview.call()
+			var add := int(g.boosts.get(key, 0))
+			var after := before + add
+			var m_b := floori((before - 10) / 2.0)
+			var m_a := floori((after - 10) / 2.0)
+			(row.value as RichTextLabel).text = ("[b]%d[/b] (%+d)" % [after, m_a]) if add == 0 else ("%d → [b][color=#86efac]%d[/color][/b] (%+d%s)" % [before, after, m_a, " ▲" if m_a > m_b else ""])
+			(row.minus as Button).disabled = add <= 0
+			(row.plus as Button).disabled = spent >= 2
+			UIStyle.style_ability_tile(row.card, add > 0, false)
+		for fi in feat_cards.size():
+			UIStyle.style_ability_tile(feat_cards[fi], fi == int(g.feat), false)
+			feat_cards[fi].button_pressed = fi == int(g.feat)
+	for key: String in attrs:
+		var card := Button.new()
+		card.focus_mode = Control.FOCUS_NONE
+		card.custom_minimum_size = Vector2(300, 64)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := HBoxContainer.new()
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+		var info := RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.fit_content = true
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info.text = "[b][color=#f2d38a]%s[/color][/b]\n[font_size=11][color=#94a3b8]%s[/color][/font_size]" % [key.to_upper(), attr_desc.get(key, "")]
+		row.add_child(info)
+		var value := RichTextLabel.new()
+		value.bbcode_enabled = true
+		value.fit_content = true
+		value.autowrap_mode = TextServer.AUTOWRAP_OFF
+		value.custom_minimum_size = Vector2(118, 0)
+		value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(value)
+		var minus := Button.new()
+		minus.text = "−"
+		var plus := Button.new()
+		plus.text = "+"
+		for sb in [minus, plus]:
+			sb.custom_minimum_size = Vector2(32, 32)
+			sb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			UIStyle.style_button_gold(sb)
+			row.add_child(sb)
+		var k := key
+		minus.pressed.connect(func() -> void:
+			if int(g.boosts.get(k, 0)) > 0:
+				g.boosts[k] = int(g.boosts[k]) - 1
+				refresh.call()
+		)
+		plus.pressed.connect(func() -> void:
+			var spent := 0
+			for kk: String in g.boosts.keys():
+				spent += int(g.boosts[kk])
+			if spent < 2:
+				g.boosts[k] = int(g.boosts.get(k, 0)) + 1
+				refresh.call()
+		)
+		attr_grid.add_child(card)
+		attr_rows.append({"key": key, "value": value, "minus": minus, "plus": plus, "card": card})
+	for fi in feats.size():
+		var f: Dictionary = feats[fi]
+		var fb := Button.new()
+		fb.toggle_mode = true
+		fb.focus_mode = Control.FOCUS_NONE
+		fb.custom_minimum_size = Vector2(300, 96)
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var fm := MarginContainer.new()
+		fm.set_anchors_preset(Control.PRESET_FULL_RECT)
+		fm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["left", "right", "top", "bottom"]:
+			fm.add_theme_constant_override("margin_" + side, 10)
+		fb.add_child(fm)
+		var ft := RichTextLabel.new()
+		ft.bbcode_enabled = true
+		ft.fit_content = true
+		ft.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ft.add_theme_font_size_override("normal_font_size", 12)
+		ft.text = "[b][color=#f2d38a]%s[/color][/b]\n%s" % [f.get("name", ""), str(f.get("effectSummary", f.get("description", "")))]
+		fm.add_child(ft)
+		feat_grid.add_child(fb)
+		feat_cards.append(fb)
+		var idx := fi
+		fb.pressed.connect(func() -> void:
+			g.feat = idx
+			refresh.call()
+		)
+	attr_mode.pressed.connect(func() -> void:
+		g.mode = "attr"
+		refresh.call()
 	)
-	refresh_preview.call()
+	feat_mode.pressed.connect(func() -> void:
+		g.mode = "feat"
+		if int(g.feat) < 0 and not feats.is_empty():
+			g.feat = 0
+		refresh.call()
+	)
+	refresh.call()
 
 	var btn := Button.new()
 	btn.text = "Confirm Level %d" % next_lv
@@ -1085,14 +1192,17 @@ func _render_level_up() -> void:
 		var choices := {}
 		if int(chosen_sc.i) >= 0:
 			choices["chosenSubclassId"] = subclasses[int(chosen_sc.i)].id
-		if growth.selected > 0:
-			choices["chosenFeatId"] = feats[growth.selected - 1].id
+		if g.mode == "feat" and int(g.feat) >= 0:
+			choices["chosenFeatId"] = feats[int(g.feat)].id
 		else:
-			var boosts := {}
-			for pick in points.get_children():
-				var key := str(attrs[(pick as OptionButton).selected])
-				boosts[key] = int(boosts.get(key, 0)) + 1
-			choices["attributeBoosts"] = boosts
+			var spent := 0
+			for k: String in g.boosts.keys():
+				spent += int(g.boosts[k])
+			if spent < 2:
+				points_lbl.text = "Spend both attribute points first (%d left)." % (2 - spent)
+				points_lbl.add_theme_color_override("font_color", Color("f87171"))
+				return
+			choices["attributeBoosts"] = g.boosts.duplicate()
 		GameBridge.send_action("level_up", {"actorId": opts.heroId, "choices": choices}, false)
 		visible = false
 	)

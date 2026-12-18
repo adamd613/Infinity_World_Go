@@ -3414,7 +3414,16 @@ func _run_autotest_sequence() -> void:
 	modals_overlay.refresh()
 	await get_tree().create_timer(0.6).timeout
 	await _capture_shot("autotest_10c_level_up.png")
-	print("[IWAutoTest] LEVEL_UP Options=%s" % (not GameBridge.last_level_up_options.is_empty()))
+	var lu_drops := modals_overlay.content_box.find_children("*", "OptionButton", true, false).size()
+	var lu_plus := 0
+	for b_v: Node in modals_overlay.content_box.find_children("*", "Button", true, false):
+		if (b_v as Button).text == "+":
+			lu_plus += 1
+	print("[IWAutoTest] LEVEL_UP Options=%s Dropdowns=%d Steppers=%d" % [not GameBridge.last_level_up_options.is_empty(), lu_drops, lu_plus])
+	if lu_drops > 0 or (not GameBridge.last_level_up_options.is_empty() and lu_plus != 6):
+		push_error("Level-up screen should use cards and +/- steppers, not dropdowns")
+		get_tree().quit(1)
+		return
 	modals_overlay.close()
 	# Trade: drop a blacksmith into the scene, open the trade window and buy the first ware.
 	GameBridge.game_state["entities"]["npc_autotest_smith"] = {"id": "npc_autotest_smith", "name": "Hollis Brandt", "role": "Blacksmith", "faction": "npc",
