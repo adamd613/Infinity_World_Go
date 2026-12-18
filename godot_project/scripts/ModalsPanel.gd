@@ -784,7 +784,10 @@ func _render_journal() -> void:
 					if q.has("result"):
 						l.text += "\n" + str(q.result)
 					l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					qcard.add_child(l)
+					var details := VBoxContainer.new()
+					details.add_child(l)
+					_add_quest_details(details, q)
+					qcard.add_child(details)
 					content_box.add_child(qcard)
 	elif current_journal_tab == "npcs":
 		var ents: Dictionary = GameBridge.game_state.get("entities", {})
@@ -852,6 +855,14 @@ func _render_journal() -> void:
 
 func _render_camp_roster() -> void:
 	title_lbl.text = "CAMP & PARTY ROSTER"
+	var state := GameBridge.game_state
+	var in_camp := bool(state.get("scene", {}).get("isCamp", false))
+	var members: Array = state.get("partyIds", [])
+	var grouped := members.any(func(id): return state.get("partyGroups", {}).get(id, "group1") != "solo")
+	var group := Button.new()
+	group.text = "Unlink all for solo movement" if grouped else "Link all for group movement"
+	group.pressed.connect(func() -> void: GameBridge.send_action("set_party_group", {"group":"toggle_all"}, false))
+	content_box.add_child(group)
 	_add_section_label("Active Adventuring Party")
 	if not GameBridge.game_state.get("scene", {}).get("isCamp", false):
 		_add_section_label("Visit camp to change the party.")
@@ -897,6 +908,8 @@ func _render_camp_roster() -> void:
 		var cid := str(eid)
 		btn.pressed.connect(func() -> void: GameBridge.send_action("send_to_camp", {"memberId": cid}, false))
 		row.add_child(btn)
+		if not btn.disabled:
+			_add_departure_button(row, cid, str(e.name))
 		content_box.add_child(pcard)
 
 	_add_section_label("Bench Companions in Camp")
@@ -920,11 +933,26 @@ func _render_camp_roster() -> void:
 			row.add_child(lbl)
 			var btn := Button.new()
 			btn.text = "Bring to Party"
-			btn.disabled = not GameBridge.game_state.scene.get("isCamp", false)
+			btn.disabled = not in_camp or members.size() >= 4
 			UIStyle.style_button_gold(btn)
 			var cid := str(m.get("id", ""))
 			btn.pressed.connect(func() -> void: GameBridge.send_action("bring_to_party", {"memberId": cid}, false))
 			row.add_child(btn)
+			if in_camp:
+				var swap := MenuButton.new()
+				swap.text = "Swap with…"
+				var choices := swap.get_popup()
+				for id in members:
+					if id == state.get("leaderId") or ents.get(id, {}).get("isPlayer", false):
+						continue
+					choices.add_item(str(ents[id].name))
+					choices.set_item_metadata(choices.item_count - 1, id)
+				swap.disabled = choices.item_count == 0
+				choices.index_pressed.connect(func(index: int) -> void:
+					GameBridge.send_action("swap_camp_companion", {"memberId":choices.get_item_metadata(index), "campId":cid}, false)
+				)
+				row.add_child(swap)
+				_add_departure_button(row, cid, str(m.name))
 			content_box.add_child(bcard)
 
 
@@ -1877,3 +1905,74 @@ func _render_trade() -> void:
 			)
 			grid.add_child(tile)
 
+
+
+func _add_quest_details(details: VBoxContainer, quest: Dictionary) -> void:
+	var place := str(quest.get("location", "")).strip_edges()
+	var rewards: Dictionary = quest.get("rewards", {}) if quest.get("rewards") is Dictionary else {}
+	var summary := PackedStringArray()
+	if not place.is_empty():
+		summary.append(place)
+	if rewards.get("xp", 0) > 0:
+		summary.append("%d XP" % rewards.xp)
+	if rewards.get("inspiration", false):
+		summary.append("Inspiration")
+	for item in rewards.get("items", []):
+		summary.append(str(item))
+	if not summary.is_empty():
+		var info := Label.new()
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.text = "  ·  ".join(summary)
+		info.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+		details.add_child(info)
+	var actions := HBoxContainer.new()
+	details.add_child(actions)
+	var milestones := PackedStringArray()
+	for entry in quest.get("history", []):
+		if entry is Dictionary and not str(entry.get("text", "")).strip_edges().is_empty():
+			milestones.append("• " + str(entry.text))
+	if not milestones.is_empty():
+		var history := Label.new()
+		history.visible = false
+		history.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		history.text = "\n".join(milestones)
+		details.add_child(history)
+		var toggle := Button.new()
+		toggle.text = "History (%d)" % milestones.size()
+		toggle.toggle_mode = true
+		toggle.toggled.connect(func(on: bool) -> void: history.visible = on)
+		actions.add_child(toggle)
+	if quest.get("status", "active") == "active":
+		var ask := Button.new()
+		ask.text = "Ask the DM"
+		ask.tooltip_text = "Send the DM a question about the next lead for this quest."
+		ask.pressed.connect(func() -> void:
+			if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
+				show_toast("Finish the current action or check first.", true)
+				return
+			close()
+			GameBridge.send_dm_chat("What has the party learned about “%s”, and what lead could we follow next? Please avoid spoilers and keep us here." % quest.get("title", "this quest"), "chat")
+		)
+		actions.add_child(ask)
+
+
+func _add_departure_button(row: HBoxContainer, id: String, companion: String) -> void:
+	var depart := Button.new()
+	depart.text = "Part ways"
+	depart.pressed.connect(func() -> void:
+		var confirm := ConfirmationDialog.new()
+		confirm.title = "Part ways with %s?" % companion
+		confirm.dialog_text = "This removes %s from your company, including the camp roster. Their equipped gear will leave with them." % companion
+		confirm.ok_button_text = "Part ways"
+		confirm.confirmed.connect(func() -> void:
+			if GameBridge.game_state.get("scene", {}).get("isCamp", false):
+				GameBridge.send_action("dismiss_companion", {"memberId":id}, false)
+		)
+		confirm.visibility_changed.connect(func() -> void:
+			if not confirm.visible:
+				confirm.queue_free()
+		)
+		add_child(confirm)
+		confirm.popup_centered(Vector2i(520, 150))
+	)
+	row.add_child(depart)

@@ -137,7 +137,7 @@ func _load_config() -> void:
 		fast_enemy_turns = bool(cfg.get_value("settings", "fast_enemy_turns", false))
 		colorblind_factions = bool(cfg.get_value("settings", "colorblind_factions", false))
 		AudioManager.set_voice_enabled(bool(cfg.get_value("settings", "voice_enabled", true)))
-		AudioManager.set_music_enabled(bool(cfg.get_value("settings", "music_enabled", true)))
+		AudioManager.music_enabled = bool(cfg.get_value("settings", "music_enabled", true))
 		AudioManager.set_volumes(
 			float(cfg.get_value("settings", "music_volume", 0.70)),
 			float(cfg.get_value("settings", "sfx_volume", 0.85)),

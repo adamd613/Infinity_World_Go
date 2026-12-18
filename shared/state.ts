@@ -819,7 +819,15 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   }
   syncGoldItem(state)
   const partyLevel = Math.max(1, ...members.map((m) => m.level || 1))
-  for (const e of activeScene.enemies) state.entities[e.id] = applyDifficulty(createEnemy(e.template, e.id, e.name, e.x, e.z, partyLevel), state.difficulty)
+  for (const e of activeScene.enemies) {
+    const enemy = applyDifficulty(createEnemy(e.template, e.id, e.name, e.x, e.z, partyLevel), state.difficulty)
+    // Boss encounters budget for four heroes. Small parties lack extra attacks
+    // early on, so shorten the fight while preserving legendary actions and damage.
+    if ((enemy.isBoss || enemy.tier === 'boss') && members.length <= 2 && partyLevel <= 4) {
+      enemy.hp = enemy.maxHp = Math.max(1, Math.round(enemy.maxHp * 0.8))
+    }
+    state.entities[e.id] = enemy
+  }
   // A larger band of foes sometimes has a champion leading it: the strongest non-boss, picked from the scene id
   // so the same area always holds the same champion.
   const band = activeScene.enemies.map((e) => state.entities[e.id]).filter((e) => e && !e.isBoss && e.tier !== 'boss')
@@ -3359,8 +3367,10 @@ export function swapPartyAndCampMember(
   }
 
   // Swap coordinate positions if in tactical/camp space
+  const restingSpot = { x: activateEntity.x, z: activateEntity.z }
   activateEntity.x = benchEntity.x
   activateEntity.z = benchEntity.z
+  Object.assign(benchEntity, restingSpot)
 
   state.partyIds[partyIdx] = activateCampId
   state.campPartyIds[campIdx] = benchPartyId

@@ -371,10 +371,12 @@ func _ready() -> void:
 		_show_xp_banner("✦ %s" % msg.to_upper())
 	)
 	GameBridge.busy_changed.connect(func(b: bool) -> void:
-		menu_btn.disabled = b
-		level_up_btn.disabled = b
-		forge_btn.disabled = b
-		continue_btn.disabled = b
+		# Engine actions (a move, an attack) finish in a blink: greying the menu for them made it flash on every click.
+		var dm_busy := b and GameBridge.dm_reply_pending
+		menu_btn.disabled = dm_busy
+		level_up_btn.disabled = dm_busy
+		forge_btn.disabled = dm_busy
+		continue_btn.disabled = dm_busy
 		if dm_weaving_card:
 			# Only for a real DM reply: moving, attacking and other engine actions resolve on their own.
 			dm_weaving_card.visible = b and GameBridge.dm_reply_pending and game_hud.visible and not GameBridge.game_state.is_empty()
@@ -429,7 +431,11 @@ func _ready() -> void:
 	if not dm_collapsed:
 		_toggle_dm_collapse()
 
-	AudioManager.play_music_for_context("main")
+	# Wait for the first frame before starting the MP3 decoder on launch.
+	RenderingServer.frame_post_draw.connect(func() -> void:
+		if landing_panel.visible:
+			AudioManager.play_music_for_context("main")
+	, CONNECT_ONE_SHOT)
 	if is_autotest:
 		_run_autotest_sequence()
 
@@ -2753,8 +2759,17 @@ func _capture_shot(filename: String) -> void:
 
 func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] START")
+	if "--iw-parity-test" in OS.get_cmdline_user_args():
+		var passed := await _test_parity()
+		AudioManager.set_music_enabled(false)
+		await get_tree().create_timer(0.35).timeout
+		print("[IWAutoTest] PARITY ", passed)
+		get_tree().quit(0 if passed else 1)
+		return
 	if "--iw-voice-test" in OS.get_cmdline_user_args():
 		var ok := await _test_narration()
+		AudioManager.set_music_enabled(false)
+		await get_tree().create_timer(0.35).timeout
 		print("[IWAutoTest] VOICE_SYNC ", ok)
 		get_tree().quit(0 if ok else 1)
 		return
@@ -3282,6 +3297,9 @@ func _run_autotest_sequence() -> void:
 		return
 	hero_studio.trait_opts[0].select(warlock_traits.find("pact_vitality"))
 	hero_studio._on_trait_picked()
+	var saved_traits := hero_studio.picked_traits()
+	hero_studio._restore_traits([])
+	hero_studio._restore_traits(saved_traits)
 	if hero_studio.picked_traits() != ["pact_vitality"]:
 		push_error("Picked traits should reach the new hero: %s" % str(hero_studio.picked_traits()))
 		get_tree().quit(1)
@@ -3467,6 +3485,7 @@ func _test_movement_and_portal() -> bool:
 	simulated.merge(end, true)
 	unit.update_from_state(simulated, [turn, end], false)
 	if unit.path_queue.size() != 2:
+		print("[IWAutoTest] MOVE_FAIL route queue=%d" % unit.path_queue.size())
 		return false
 	unit.snap_to_grid(start.x, start.z)
 	turn.jump = true
@@ -3474,10 +3493,12 @@ func _test_movement_and_portal() -> bool:
 	unit.update_from_state(simulated, [start, turn], false)
 	await get_tree().create_timer(0.28).timeout
 	if unit.global_position.y < (origin.y + unit.jump_to.y) / 2 + 0.3:
+		print("[IWAutoTest] MOVE_FAIL jump height y=%.2f" % unit.global_position.y)
 		return false
 	await _capture_shot("autotest_02_jump.png")
 	await get_tree().create_timer(0.55).timeout
 	if unit.jump_duration > 0 or not unit.global_position.is_equal_approx(unit.jump_to):
+		print("[IWAutoTest] MOVE_FAIL jump landing dur=%.2f pos=%s to=%s" % [unit.jump_duration, str(unit.global_position), str(unit.jump_to)])
 		return false
 	unit.snap_to_grid(start.x, start.z)
 	var exits: Array = state.scene.get("exits", [])
@@ -3492,6 +3513,7 @@ func _test_movement_and_portal() -> bool:
 			child.hide()
 			print("[IWAutoTest] ROUTE_QUEUE JUMP_ARC TRAVEL_PROMPT passed")
 			return true
+	print("[IWAutoTest] MOVE_FAIL no travel prompt (moving=%s)" % str(unit.is_moving()))
 	return false
 
 
@@ -4160,8 +4182,80 @@ func _test_narration() -> bool:
 	await get_tree().create_timer(0.15).timeout
 	GameBridge.speech_coming = true
 	_present_dm("The door opens. ".repeat(50).strip_edges(), {"mode":"ambient"})
-	var until := Time.get_ticks_msec() + 6500
-	while GameBridge.narration.is_processing() and Time.get_ticks_msec() < until:
+	# A long reply is read in clips (each takes several seconds to synthesize): the words must stay hidden until
+	# the first clip plays, then follow it. Reading all of it would take about a minute, so skip once it is in step.
+	var until := Time.get_ticks_msec() + 20000
+	var hidden_before_voice := true
+	while not AudioManager.narrator_player.playing and Time.get_ticks_msec() < until:
+		if label.visible_ratio > 0.0:
+			hidden_before_voice = false
 		await get_tree().process_frame
-	print("[Voice] Completed ", GameBridge.narration.played, " chars at ratio ", label.visible_ratio)
-	return GameBridge.narration.played == 799 and not AudioManager.narrator_player.playing and label.visible_ratio >= 0.99 and label.get_parsed_text().begins_with("The door opens.")
+	var t_play := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t_play < 1500:
+		await get_tree().process_frame
+	var following := label.visible_ratio > 0.0 and label.visible_ratio < 0.5
+	dialogue_stage.skip_reveal()
+	await get_tree().process_frame
+	print("[Voice] Long passage hidden_before_voice=%s following=%s ratio_after_skip=%.2f playing=%s" % [hidden_before_voice, following, label.visible_ratio, AudioManager.narrator_player.playing])
+	return hidden_before_voice and following and label.visible_ratio >= 0.99 and not AudioManager.narrator_player.playing and label.get_parsed_text().begins_with("The door opens.")
+
+
+func _test_parity() -> bool:
+	hero_studio.premise_path = "user://test_premises_%d.json" % OS.get_process_id()
+	hero_studio._read_premises()
+	hero_studio.open_studio()
+	var hero := hero_studio.name_edit.text
+	hero_studio.title_edit.text = "The Salt Garden"
+	hero_studio.premise_edit.text = "A quiet reef rises from the sea."
+	hero_studio._save_premise()
+	hero_studio._read_premises()
+	if hero_studio.premises != [{"title":"The Salt Garden", "text":"A quiet reef rises from the sea."}]:
+		return false
+	hero_studio.premise_edit.text = ""
+	hero_studio._load_premise(1)
+	if hero_studio.name_edit.text != hero or hero_studio.premise_edit.text != "A quiet reef rises from the sea.":
+		return false
+	var unit := hero_studio.preview_unit
+	var entity := hero_studio._preview_entity()
+	entity.hp = 10
+	entity.conditions = [{"id":"warded"}, {"id":"blessed"}, {"id":"shielded"}]
+	unit.update_from_state(entity, [], false)
+	await get_tree().create_timer(0.7).timeout
+	if unit.condition_fx.layers.size() != 2:
+		return false
+	await _capture_shot("premise_and_wards.png")
+	entity.conditions = preload("res://scripts/ConditionFX.gd").COLORS.keys()
+	unit.update_from_state(entity, [], false)
+	await get_tree().process_frame
+	if unit.condition_fx.layers.size() != 11:
+		return false
+	entity.hp = 0
+	unit.update_from_state(entity, [], false)
+	if not unit.condition_fx.layers.is_empty():
+		return false
+	hero_studio._remove_premise(0)
+	hero_studio._read_premises()
+	DirAccess.remove_absolute(hero_studio.premise_path)
+	hero_studio.close_studio()
+	var details := VBoxContainer.new()
+	add_child(details)
+	modals_overlay._add_quest_details(details, {"status":"active", "history":[{"text":"Found the bell."}], "rewards":{"xp":50}})
+	var actions := details.get_child(1)
+	if actions.get_child_count() != 2:
+		return false
+	actions.get_child(0).button_pressed = true
+	if not details.get_child(2).visible or not hero_studio.premises.is_empty():
+		return false
+	details.queue_free()
+	GameBridge.game_state = {
+		"scene":{"isCamp":true}, "leaderId":"lead", "partyIds":["lead", "second"], "campPartyIds":["third"],
+		"entities":{"lead":{"id":"lead", "name":"Asha", "isPlayer":true}, "second":{"id":"second", "name":"Rowan"}, "third":{"id":"third", "name":"Wren"}}
+	}
+	modals_overlay.open_mode("camp_roster")
+	await get_tree().create_timer(0.45).timeout
+	var menus := modals_overlay.content_box.find_children("*", "MenuButton", true, false)
+	if menus.size() != 1:
+		return false
+	var popup: PopupMenu = menus[0].get_popup()
+	await _capture_shot("camp_swap.png")
+	return popup.item_count == 1 and popup.get_item_metadata(0) == "second"

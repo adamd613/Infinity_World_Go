@@ -1066,3 +1066,26 @@ test('Outdoor light follows the clock', async () => {
   s.scene.theme = 'crypt'; s.hour = 12; annotateLight(s)
   assert.equal(baseLight(s.scene), DARK)
 })
+
+test('early bosses have less endurance against a small party only', async () => {
+  const { createStarterGameState, enterScene } = await import('../shared/state.js')
+  const { createEnemy, applyDifficulty, createPartyMember } = await import('../shared/rules.js')
+  for (const [size, level, factor] of [[2, 1, 0.8], [3, 1, 1], [2, 5, 1]]) {
+    const s = createStarterGameState()
+    while (s.partyIds.length < size) {
+      const id = 'extra' + s.partyIds.length
+      s.entities[id] = createPartyMember('warden', 'Warden', id)
+      s.partyIds.push(id)
+    }
+    for (const id of s.partyIds) s.entities[id].level = level
+    const scene = structuredClone(s.scene)
+    scene.id = 'early-boss'
+    scene.name = 'The Rime Throne'
+    scene.enemies = [{ ...scene.enemies[0], id: 'drake', template: 'rime_colossus' }]
+    enterScene(s, scene)
+    const baseline = applyDifficulty(createEnemy('rime_colossus', 'drake', undefined, 0, 0, level), s.difficulty)
+    assert.equal(s.entities.drake.maxHp, Math.round(baseline.maxHp * factor))
+    assert.equal(s.entities.drake.hp, s.entities.drake.maxHp)
+    assert.equal(s.entities.drake.defense, baseline.defense)
+  }
+})

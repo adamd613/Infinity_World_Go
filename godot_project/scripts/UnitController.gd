@@ -163,6 +163,7 @@ var headgear_scale := 1.0
 static var _head_fits: Dictionary = {}
 const HEAD_FIT := 1.0
 var normalized_height := 1.82
+var condition_fx: Node3D
 var headgear: Node3D
 var weapon_glow: Node3D
 
@@ -1240,6 +1241,7 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		death_hold = 0.2
 	is_downed = (hp <= 0)
 	var cond_tags: Array[String] = []
+	var condition_ids: Array[String] = []
 	for key_name: String in ["statusEffects", "conditions"]:
 		var raw_list: Variant = ent.get(key_name, [])
 		if typeof(raw_list) == TYPE_ARRAY:
@@ -1248,6 +1250,7 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 				if typeof(c_item) == TYPE_DICTIONARY and str(c_item.get("id", "")) == "elixir":
 					continue
 				var c_str := str(c_item.get("name", c_item.get("id", "")) if typeof(c_item) == TYPE_DICTIONARY else c_item).strip_edges()
+				condition_ids.append(str(c_item.get("id", c_str)) if c_item is Dictionary else c_str)
 				# "Concentrating: Hex" reads as "HOLDING HEX" and goes first, so the caster's spell is never hidden.
 				if c_str.begins_with("Concentrating: "):
 					cond_tags.insert(0, "HOLDING " + c_str.substr(15).to_upper())
@@ -1261,6 +1264,13 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 		if typeof(c_any) == TYPE_DICTIONARY and str(c_any.get("id", "")) == "asleep":
 			asleep = true
 	_set_asleep(asleep and hp > 0)
+	if hp <= 0:
+		condition_ids.clear()
+	if not condition_ids.is_empty() and not condition_fx:
+		condition_fx = preload("res://scripts/ConditionFX.gd").new()
+		add_child(condition_fx)
+	if condition_fx:
+		condition_fx.sync(condition_ids, normalized_height)
 	var plate := str(ent.get("name", "Unit"))
 	if not cond_tags.is_empty():
 		plate += "\n" + " · ".join(cond_tags)

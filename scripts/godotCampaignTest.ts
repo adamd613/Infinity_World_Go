@@ -160,3 +160,24 @@ test('melting an ice effect leaves walkable ground while a thawed pool stays dee
     assert.equal(isWalkable(buildGrid(scene), x, 4), x === 3)
   }
 })
+
+test('camp swaps exchange both positions and protect the leader from dismissal', () => {
+  const state = createStarterGameState()
+  state.scene.isCamp = true
+  const memberId = state.partyIds.find(id => id !== state.leaderId)!
+  const outgoing = state.entities[memberId]
+  const campId = 'waiting'
+  state.campPartyIds = [campId]
+  state.entities[campId] = { ...outgoing, id: campId, name: 'Wren', x: 3, z: 2 }
+  const { x, z } = outgoing
+  const swapped = executeGameAction({ state, action: 'swap_camp_companion', memberId, campId }).state
+  assert.ok(swapped.partyIds.includes(campId))
+  assert.ok(swapped.campPartyIds?.includes(memberId))
+  assert.deepEqual([swapped.entities[campId].x, swapped.entities[campId].z], [x, z])
+  assert.deepEqual([swapped.entities[memberId].x, swapped.entities[memberId].z], [3, 2])
+  const kept = executeGameAction({ state: swapped, action: 'dismiss_companion', memberId: state.leaderId }).state
+  assert.ok(kept.entities[state.leaderId])
+  const dismissed = executeGameAction({ state: kept, action: 'dismiss_companion', memberId }).state
+  assert.equal(dismissed.entities[memberId], undefined)
+  assert.ok(!dismissed.campPartyIds?.includes(memberId))
+})

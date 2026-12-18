@@ -44,9 +44,6 @@ var vault_opt: OptionButton
 
 var bio_edit := LineEdit.new()
 var pronouns := LineEdit.new()
-var livery := ColorPickerButton.new()
-var frame := OptionButton.new()
-const FRAMES := ["average", "slender", "muscular", "bulky"]
 var name_edit: LineEdit
 var class_opt: OptionButton
 var race_opt: OptionButton
@@ -79,6 +76,11 @@ var theme_label: Label
 var selected_theme: String = "premise_driven"
 var premise_edit: TextEdit
 var status_lbl: Label
+var premise_path := "user://premises.json"
+var premises: Array = []
+var saved_premises: OptionButton
+var delete_premise: Button
+var save_premise: Button
 
 
 func _ready() -> void:
@@ -268,15 +270,6 @@ func _ready() -> void:
 	bio_edit.placeholder_text = "Backstory, ideals or a secret for the DM"
 	bio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.add_child(bio_edit)
-	for shape in FRAMES:
-		frame.add_item(str(shape).capitalize())
-	frame.item_selected.connect(func(_i: int) -> void: _reload_preview_model())
-	livery.color = Color.WHITE
-	livery.edit_alpha = false
-	livery.custom_minimum_size.x = 46
-	livery.tooltip_text = "Choose a character tint"
-	livery.popup_closed.connect(_reload_preview_model)
-
 	# 27-Point-Buy Attributes
 	var attr_hdr := HBoxContainer.new()
 	right_v.add_child(attr_hdr)
@@ -382,6 +375,26 @@ func _ready() -> void:
 	cancel_btn.text = "Cancel"
 	cancel_btn.pressed.connect(func() -> void: close_studio())
 	foot.add_child(cancel_btn)
+	saved_premises = OptionButton.new()
+	saved_premises.fit_to_longest_item = false
+	saved_premises.custom_minimum_size.x = 225
+	saved_premises.clip_text = true
+	saved_premises.item_selected.connect(_load_premise)
+	foot.add_child(saved_premises)
+	save_premise = Button.new()
+	save_premise.text = "Save Premise"
+	save_premise.tooltip_text = "Keep the title and adventure text on this device, separate from your hero."
+	save_premise.pressed.connect(_save_premise)
+	foot.add_child(save_premise)
+	delete_premise = Button.new()
+	delete_premise.text = "Delete Premise"
+	delete_premise.pressed.connect(func() -> void:
+		var index := saved_premises.selected - 1
+		if index >= 0:
+			_confirm_premise("Delete “%s” from saved premises?" % premises[index].title, _remove_premise.bind(index))
+	)
+	foot.add_child(delete_premise)
+	_read_premises()
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(spacer)
@@ -631,8 +644,6 @@ func _on_load_vault_hero() -> void:
 	bio_edit.text = str(h.get("bio", ""))
 	pronouns.text = str(h.get("pronouns", "they/them"))
 	level_spin.value = int(h.get("level", 1))
-	frame.select(maxi(0, FRAMES.find(h.get("bodyType", "average"))))
-	livery.color = Color.from_string(str(h.get("tint", "#ffffff")), Color.WHITE)
 	if typeof(h.get("look")) == TYPE_DICTIONARY:
 		for k: String in look:
 			if (h.look as Dictionary).has(k):
@@ -644,6 +655,7 @@ func _on_load_vault_hero() -> void:
 		if race_opt.get_item_text(i).to_lower() == h.get("race", "human"):
 			race_opt.select(i)
 	select_class_by_name(str(h.get("archetype", "vanguard")))
+	_restore_traits(h.get("traits", []))
 	var loaded_attrs: Variant = h.get("attributes", {})
 	if typeof(loaded_attrs) == TYPE_DICTIONARY:
 		for ak: String in attrs.keys():
@@ -938,3 +950,97 @@ func _sync_appearance_controls() -> void:
 		if pair[0]:
 			(pair[0] as HSlider).set_value_no_signal(float(look[pair[1]]))
 	_refresh_swatches()
+
+
+func _read_premises() -> void:
+	premises = []
+	save_premise.disabled = false
+	if FileAccess.file_exists(premise_path):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(premise_path))
+		if data is Array and data.all(func(p): return p is Dictionary and p.get("title") is String and p.get("text") is String):
+			premises = data
+		else:
+			save_premise.disabled = true
+			status_lbl.text = "Saved premises could not be read. The original file was preserved."
+	_refresh_premises(0)
+
+
+func _refresh_premises(selection: int) -> void:
+	saved_premises.clear()
+	saved_premises.add_item("Saved premises (%d)" % premises.size())
+	for entry in premises:
+		saved_premises.add_item(entry.title)
+	saved_premises.select(selection)
+	delete_premise.disabled = selection == 0
+
+
+func _load_premise(selection: int) -> void:
+	delete_premise.disabled = selection == 0
+	if selection > 0:
+		var entry: Dictionary = premises[selection - 1]
+		title_edit.text = entry.title
+		premise_edit.text = entry.text
+		selected_theme = "premise_driven"
+		status_lbl.text = "Loaded premise. Your hero is unchanged."
+
+
+func _confirm_premise(question: String, action: Callable) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Saved premises"
+	dialog.dialog_text = question
+	dialog.confirmed.connect(action)
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free()
+	)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+func _save_premise() -> void:
+	var entry := {"title": title_edit.text.strip_edges(), "text": premise_edit.text.strip_edges()}
+	if entry.title.is_empty() or entry.text.is_empty():
+		status_lbl.text = "Give your premise a title and a description before saving."
+		return
+	var updated := premises.duplicate()
+	for i in updated.size():
+		if updated[i].title.nocasecmp_to(entry.title) == 0:
+			updated[i] = entry
+			_confirm_premise("Replace the saved premise “%s”?" % entry.title, _write_premises.bind(updated, i + 1))
+			return
+	updated.append(entry)
+	_write_premises(updated, updated.size())
+
+
+func _remove_premise(index: int) -> void:
+	var updated := premises.duplicate()
+	updated.remove_at(index)
+	_write_premises(updated, 0)
+
+
+func _write_premises(updated: Array, selection: int) -> void:
+	var temp := premise_path + ".tmp"
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		status_lbl.text = "Could not open the premise library for writing."
+		return
+	var written := file.store_string(JSON.stringify(updated))
+	file.close()
+	if not written or DirAccess.rename_absolute(temp, premise_path) != OK:
+		status_lbl.text = "Could not save the changes to your premise library."
+		return
+	premises = updated
+	_refresh_premises(selection)
+	status_lbl.text = "Premise saved locally." if selection else "Premise removed. The current draft is still open."
+
+
+func _restore_traits(saved: Array) -> void:
+	for i in trait_opts.size():
+		var option := trait_opts[i]
+		option.select(0)
+		if i < saved.size():
+			for index in range(1, option.item_count):
+				if option.get_item_metadata(index) == saved[i]:
+					option.select(index)
+					break
+	_on_trait_picked()
