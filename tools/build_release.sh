@@ -15,7 +15,8 @@ for out in dist/macOS dist/Windows; do
     exit 1
   fi
 done
-rm -rf dist/macOS dist/Windows
+# Finder rewrites .DS_Store while the folder is open, which can make one rm pass fail.
+for _ in 1 2 3 4 5; do rm -rf dist/macOS dist/Windows 2>/dev/null && break; sleep 0.5; done
 mkdir -p dist/{macOS,Windows,cache} godot_project/export
 node_version=v24.11.1
 base=https://nodejs.org/dist/$node_version
