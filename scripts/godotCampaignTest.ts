@@ -1,3 +1,5 @@
+import { buildGrid, isWalkable } from '../shared/grid.js'
+import { resolveSurfaceAlchemy } from '../shared/surfaceAlchemy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyDMResponseToState, executeGameAction } from '../server/gameEngine.js'
@@ -125,4 +127,36 @@ test('Exit requires proximity, a valid unlocked gate and no combat', () => {
   state.combat.active = false
   delete state.entities.foe
   assert.ok(travel().needsDmFollowUp)
+})
+
+import { detectThemeFromPrompt, sanitizeSpec } from '../shared/sceneBuilder.js'
+
+test('offline themes distinguish airships from ships and floating islands from beaches', () => {
+  for (const [text, theme] of [
+    ['aboard a ship', 'ocean'], ['a reef', 'ocean'], ['a ship on the reef', 'ocean'],
+    ['an airship', 'sky'], ['floating islands', 'sky'], ['floating isle', 'sky'],
+    ['ancient oaks', 'forest'], ['fey', 'forest'], ['woods', 'forest'],
+    ['a tropical island', 'island'], ['spaceship', 'space'], ['clockwork foundry', 'steampunk'],
+  ]) assert.equal(detectThemeFromPrompt(text), theme, text)
+})
+
+test('explicit DM atmosphere survives scene creation, including false and none', () => {
+  const spec = sanitizeSpec({...defaultSpec('forest', 'Orchard', 'A peaceful orchard.', 'medium', 1),
+    skyPreset:'blood_moon', weather:'none', landmarkVista:'none', fogLevel:'spectral', godRays:false})
+  const a = generateScene(spec).ambient
+  assert.deepEqual([a.skyPreset, a.weather, a.landmarkVista, a.fogLevel, a.hasGodRays],
+    ['blood_moon', 'none', 'none', 'spectral', false])
+})
+
+test('melting an ice effect leaves walkable ground while a thawed pool stays deep', () => {
+  const scene = createStarterGameState().scene
+  scene.obstacles = []
+  scene.interactables = []
+  scene.heights = Array(scene.width * scene.depth).fill(0)
+  scene.surfaces = [{ x: 4, z: 4, type: 'water' }]
+  for (const x of [3, 4]) {
+    resolveSurfaceAlchemy(scene, x, 4, 'ice')
+    resolveSurfaceAlchemy(scene, x, 4, 'fire')
+    assert.equal(isWalkable(buildGrid(scene), x, 4), x === 3)
+  }
 })

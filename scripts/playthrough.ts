@@ -14,7 +14,10 @@ const CAMPAIGNS = Number(process.argv[2] || 6)
 const AREAS = Number(process.argv[3] || 5)
 let seed = Number(process.argv[4] || 1)
 const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-Math.random = rand  // the whole run replays from the seed
+Math.random = rand
+// Scene and actor IDs include timestamps, and feed into procedural generation.
+let clock = 1700000000000
+Date.now = () => clock++
 const THEMES = ['crypt', 'forest', 'cavern', 'ruins', 'village', 'swamp', 'temple', 'castle', 'sewer', 'desert', 'tavern', 'glacier']
 
 type Problem = { campaign: number; area: number; step: number; what: string }
@@ -56,7 +59,7 @@ function check(s: any, ctx: Omit<Problem, 'what'>) {
   }
   const g = buildGrid(sc)
   for (const e of Object.values(s.entities) as any[]) {
-    if (e && e.hp > 0 && !isWalkable(g, e.x, e.z)) add(`${e.name} stands inside an obstacle at ${e.x},${e.z}`)
+    if (e && e.hp > 0 && !isWalkable(g, e.x, e.z)) add(`${e.name} stands inside an obstacle at ${e.x},${e.z} in ${sc.theme} after ${lastAct} (${sc.surfaces?.find((t: any) => t.x === e.x && t.z === e.z)?.type ?? "solid"})`)
   }
   if (s.combat?.active) {
     const order = s.combat.order || []
@@ -138,7 +141,7 @@ function fight(s: any, ctx: Omit<Problem, 'what'>): any {
         const r = act(s, { action: 'ability', actorId: cur.id, abilityId: attackPick(s.entities[cur.id]), targetId: foe.id })
         s = r.state
         // Too far to strike this turn: close the distance as far as movement allows, like a player would.
-        if ((r.systemMessages || []).some((m: string) => /Out of range|cannot reach/.test(m))) {
+        if ((r.systemMessages || []).some((m: string) => /Out of range|cannot reach|No clear shot|Line of sight blocked/.test(m))) {
           const me = s.entities[cur.id]
           const left = s.combat.combatantResources?.[me.id]?.movementLeft ?? 0
           const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [me.id], passThrough: friendsOf(s) })
@@ -218,6 +221,18 @@ for (let c = 0; c < CAMPAIGNS; c++) {
           if (!foe) break
           s = act(s, { action: 'ability', actorId: hero.id, abilityId: attackPick(hero), targetId: foe.id }).state
           check(s, ctx)
+          // If an attack couldn't close the distance (e.g. behind cover), walk
+          // around it instead of issuing the same failed attack twelve times.
+          if (!s.combat?.active && s.entities[foe.id]?.hp > 0) {
+            const actor = s.entities[hero.id]
+            const grid = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id] })
+            const field = flood(grid, actor)
+            const near = adjacentReachable(grid, field, s.entities[foe.id])[0]
+            if (near && (near.x !== actor.x || near.z !== actor.z)) {
+              s = walkTo(s, actor, near.x, near.z)
+              check(s, ctx)
+            }
+          }
         }
         if (s.combat?.active) s = fight(s, ctx)
       }
@@ -320,7 +335,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         const ex = exits[Math.floor(rand() * exits.length)]
         const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: friendsOf(s) })
         const f = flood(g, { x: hero.x, z: hero.z })
-        const spot = party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1) ? null : adjacentReachable(g, f, ex, 1)[0]
+        const spot = party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1) ? null : adjacentReachable(g, f, ex, 1)[0] ?? (Number.isFinite(f.dist[ex.z * g.w + ex.x]) && !g.noStop?.has(ex.z * g.w + ex.x) ? ex : null)
         const why: string[] = []
         for (let leg = 0; spot && leg < 6 && cheb(s.entities[hero.id], ex) > 1; leg++) {
           const r = act(s, { action: 'move', actorId: hero.id, targetX: spot.x, targetZ: spot.z })

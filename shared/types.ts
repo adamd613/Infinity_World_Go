@@ -587,6 +587,8 @@ export type SurfaceType =
   | 'blood'
 
 export interface SurfaceTile {
+  /** A spill or meltwater on solid ground, distinct from a deep pool. */
+  shallow?: boolean
   x: number
   z: number
   type: SurfaceType
@@ -1532,6 +1534,8 @@ export interface SceneSpec {
   mood: 'bright' | 'dim' | 'dark' | 'eerie' | 'warm' | 'misty'
   skyPreset?: SkyPreset
   weather?: WeatherType
+  fogLevel?: FogLevel
+  godRays?: boolean
   landmarkVista?: LandmarkVista
   focalPoint?: GridPoint | 'north' | 'center' | 'high_ground'
   mapShape?: MapShape

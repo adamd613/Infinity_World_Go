@@ -331,6 +331,8 @@ export const GEMINI_TOOLS_CONFIG = [
             },
             size: { type: 'string', enum: ['small', 'medium', 'large', 'huge'], description: 'Board dimensions: small (16x18), medium (22x24), large (28x30), huge (34x36). Prefer large or huge for outdoor maps with walkable structures.' },
             mood: { type: 'string', enum: ['bright', 'dim', 'dark', 'eerie', 'warm', 'misty'], description: 'Atmospheric mood and lighting' },
+            fogLevel: { type: 'string', enum: ['clear', 'misty', 'dense', 'spectral'] },
+            godRays: { type: 'boolean', description: 'Show shafts of light filtering through the air.' },
             skyPreset: {
               type: 'string',
               enum: ['auto', 'golden_sunset', 'blood_moon', 'storm_tempest', 'aurora_borealis', 'crimson_eclipse', 'starry_nebula', 'sunlit_day', 'moonlit_night', 'ash_sky', 'abyssal_void', 'neon_smog', 'cathedral_shafts'],

@@ -73,7 +73,7 @@ var trait_defs: Array = []
 var server_online: bool = false
 var is_busy: bool = false
 var campaign_revision := 0
-var voice_request := 0
+var narration := preload("res://scripts/Narration.gd").new()
 
 var level_up_ready_ids: Array = []
 var last_level_up_options: Dictionary = {}
@@ -107,6 +107,7 @@ func rest_label(state: Dictionary) -> Dictionary:
 
 
 func _ready() -> void:
+	add_child(narration)
 	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
 	if "--iw-autotest" in OS.get_cmdline_user_args():
 		config_path = "user://iw_settings.cfg.test-%d" % OS.get_process_id()
@@ -273,8 +274,8 @@ func _notification(what: int) -> void:
 func _replace_campaign(state: Dictionary) -> void:
 	campaign_revision += 1
 	tactical_query_seq += 1
-	voice_request += 1
-	AudioManager.narrator_player.stop()
+	narration.stop()
+	speech_coming = false
 	game_state = state
 	active_entity_id = ""
 	pending_action = "move"
@@ -296,6 +297,7 @@ func quick_start_crypt() -> void:
 func start_custom_campaign(spec: Dictionary) -> void:
 	if is_busy:
 		return
+	narration.stop()
 	var default_attrs := {
 		"might": 14, "agility": 12, "resilience": 13,
 		"intellect": 10, "awareness": 12, "presence": 12,
@@ -351,12 +353,12 @@ func start_custom_campaign(spec: Dictionary) -> void:
 		else:
 			return
 		_sync_active_entity(data)
+		speech_coming = true
 		state_updated.emit(game_state, {})
 		AudioManager.play_sfx("SFX_UiClick")
 		var scene_dict: Dictionary = game_state.get("scene", {})
 		AudioManager.play_music_for_context(str(scene_dict.get("theme", "crypt")))
-		if bool(Prefs.get_v("auto_read_dm")):
-			_speak_latest_dm_log(game_state)
+		speech_coming = false
 		_autosave()
 	)
 
@@ -412,6 +414,7 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 	if not blocked.is_empty():
 		dm_failed.emit(blocked, clean_msg, kind)
 		return
+	narration.stop()
 	var wait := Prefs.ai_cooldown_left()
 	if wait > 0.0:
 		_set_busy(true)
@@ -567,39 +570,8 @@ func has_condition(ent: Dictionary, cid: String) -> bool:
 	return false
 
 
-func request_tts(text: String, speaker: Dictionary = {}) -> void:
-	if not AudioManager.voice_enabled:
-		return
-	var clean := text.strip_edges()
-	if clean.is_empty():
-		return
-	if str(Prefs.get_v("tts_engine")) == "system":
-		_speak_system(clean)
-		# The system voice starts at once; estimate its length from its speaking rate.
-		var rate := clampf(float(Prefs.get_v("voice_rate")), 0.6, 1.6)
-		AudioManager.narrator_started.emit(float(clean.length()) / (15.0 * rate), clean.length())
-		return
-	if clean.length() > 420:
-		clean = clean.substr(0, 420)
-	AudioManager.expect_speech(clean.length())
-
-	voice_request += 1
-	var ticket := voice_request
-	var req := HTTPRequest.new()
-	req.max_redirects = 0
-	req.timeout = 65.0
-	add_child(req)
-	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-		req.queue_free()
-		if ticket == voice_request and result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
-			AudioManager.play_narrator_wav(body)
-	)
-	var headers := _build_headers("/api/tts")
-	var payload := {"text": clean, "voice": selected_tts_voice}
-	if not speaker.is_empty():
-		payload["speaker"] = speaker
-	var body_str := JSON.stringify(payload)
-	req.request(SERVER_URL + "/api/tts", headers, HTTPClient.METHOD_POST, body_str)
+func request_tts(text: String, speaker: Dictionary = {}, progress: Callable = Callable()) -> void:
+	narration.speak(text, speaker, progress)
 
 
 ## Older autosaves kept behind slot 0, newest first (slots 100, 101, 102).
@@ -869,6 +841,8 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("walkedPaths") and typeof(data["walkedPaths"]) == TYPE_ARRAY == false and typeof(data["walkedPaths"]) == TYPE_DICTIONARY:
 		walked_paths = data["walkedPaths"]
 
+	if opening:
+		speech_coming = speak_narration
 	last_paths = walked_paths
 	state_updated.emit(game_state, walked_paths)
 
@@ -907,15 +881,10 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	last_presentation = data.get("presentation", {}) if typeof(data.get("presentation")) == TYPE_DICTIONARY else {}
 	var nar := str(data.get("narration", "")).strip_edges()
-	if not nar.is_empty():
-		# Tell the subtitles whether a voice will read this reply, so they wait for it in every mode.
-		speech_coming = speak_narration and bool(Prefs.get_v("auto_read_dm")) and AudioManager.voice_enabled
-		if not opening:
-			narration_received.emit(nar)
-		if speak_narration and bool(Prefs.get_v("auto_read_dm")):
-			request_tts(nar, tts_speaker_for(last_presentation))
-	elif opening and speak_narration and bool(Prefs.get_v("auto_read_dm")):
-		_speak_latest_dm_log(game_state)
+	if not nar.is_empty() and not opening:
+		speech_coming = speak_narration
+		narration_received.emit(nar)
+	speech_coming = false
 
 	var follow_prompt := str(data.get("dmFollowUpPrompt", "")).strip_edges()
 	if bool(data.get("needsDmFollowUp", false)) and not follow_prompt.is_empty() and not suppress_dm_followup:
@@ -948,16 +917,17 @@ func current_music_context() -> String:
 
 
 ## The operating system's own text-to-speech (Settings > Voice > Engine: System).
-func _speak_system(text: String) -> void:
+func _speak_system(text: String, ticket: int) -> bool:
 	var voice := str(Prefs.get_v("system_voice"))
 	var voices := DisplayServer.tts_get_voices_for_language(str(Prefs.get_v("voice_language")))
 	if voice.is_empty() or not voice in voices:
 		voice = _persona_system_voice(voices)
 	if voice.is_empty():
-		return
+		return false
 	DisplayServer.tts_stop()
 	DisplayServer.tts_speak(text.replace("*", ""), voice, int(AudioManager.voice_volume * 100.0),
-		clampf(float(Prefs.get_v("voice_pitch")), 0.5, 1.5) * 1.0, clampf(float(Prefs.get_v("voice_rate")), 0.6, 1.6))
+		clampf(float(Prefs.get_v("voice_pitch")), 0.5, 1.5) * 1.0, clampf(float(Prefs.get_v("voice_rate")), 0.6, 1.6), ticket, true)
+	return true
 
 
 ## A system voice whose name matches the persona (the original's keyword match), else the first.
@@ -988,19 +958,6 @@ func _sync_active_entity(data: Dictionary) -> void:
 	var pids: Variant = game_state.get("partyIds", [])
 	if typeof(pids) == TYPE_ARRAY and not pids.is_empty():
 		active_entity_id = str(pids[0])
-
-
-func _speak_latest_dm_log(state: Dictionary) -> void:
-	var logs: Variant = state.get("log", state.get("logs", []))
-	if typeof(logs) != TYPE_ARRAY or logs.is_empty():
-		return
-	for i in range(logs.size() - 1, -1, -1):
-		var entry: Variant = logs[i]
-		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("kind", "")) == "dm":
-			var txt := str(entry.get("text", "")).strip_edges()
-			if not txt.is_empty():
-				request_tts(txt)
-			return
 
 
 func selected_key() -> String:
@@ -1161,6 +1118,7 @@ func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 func cancel_dm_reply() -> void:
 	if not dm_reply_pending:
 		return
+	narration.stop()
 	dm_serial += 1
 	dm_reply_pending = false
 	_set_busy(false)

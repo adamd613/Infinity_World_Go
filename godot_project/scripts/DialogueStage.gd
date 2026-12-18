@@ -245,23 +245,6 @@ func _voice_sync() -> bool:
 
 
 var _voice_wait_serial: int = -1
-var _voice_len: float = 0.0
-var _voice_chars: int = 0
-
-
-func _ready_voice_hook() -> void:
-	if not AudioManager.narrator_started.is_connected(_on_narrator_started):
-		AudioManager.narrator_started.connect(_on_narrator_started)
-
-
-func _on_narrator_started(seconds: float, spoken_chars: int) -> void:
-	_voice_len = seconds
-	_voice_chars = spoken_chars
-	if _voice_wait_serial == _serial:
-		_voice_wait_serial = -1
-		_start_reveal(_serial, seconds, spoken_chars)
-
-
 ## Long narration stays a subtitle: at most this many lines show, scrolling on as the words come.
 const MAX_BODY_LINES := 4
 var _body_clamped := false
@@ -338,23 +321,29 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	body_lbl.visible_characters = -1
 	if _reveal_tw:
 		_reveal_tw.kill()
-	_ready_voice_hook()
 	var serial := _serial
-	var voiced := _voice_sync() and (mode != "ambient" or GameBridge.speech_coming)
+	var speak := GameBridge.speech_coming and AudioManager.voice_enabled and bool(Prefs.get_v("auto_read_dm"))
 	GameBridge.speech_coming = false
-	if voiced:
-		# Wait for the narrator's voice, then reveal the words at its pace. If no voice comes
-		# (an error, or speech switched off), show the text after a short wait anyway.
-		body_lbl.visible_ratio = 0.0
-		hint_lbl.text = "…"
-		_voice_wait_serial = serial
-		get_tree().create_timer(8.0).timeout.connect(func() -> void:
-			if _voice_wait_serial == serial and serial == _serial:
-				_voice_wait_serial = -1
-				_start_reveal(serial, 0.0, 0)
-		)
-		_layout.call_deferred()
-		return
+	if speak and not body.is_empty():
+		var plain := body_lbl.get_parsed_text()
+		var who := GameBridge.tts_speaker_for(GameBridge.last_presentation)
+		if _voice_sync():
+			body_lbl.visible_characters = 0
+			hint_lbl.text = "…"
+			_voice_wait_serial = serial
+			GameBridge.request_tts(plain, who, func(shown: int) -> void:
+				if serial != _serial or serial != _voice_wait_serial:
+					return
+				hint_lbl.text = ""
+				if shown < 0:
+					_voice_wait_serial = -1
+					_after_reveal(serial)
+				else:
+					body_lbl.visible_characters = maxi(body_lbl.visible_characters, shown)
+			)
+			_layout.call_deferred()
+			return
+		GameBridge.request_tts(plain, who)
 	var chars := body_lbl.get_total_character_count()
 	# Carry on from where the streamed preview had got to, instead of retyping it.
 	var start_ratio := clampf(streamed_chars / maxf(1.0, float(chars)), 0.0, 1.0)
@@ -368,29 +357,10 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	_layout.call_deferred()
 
 
-## Reveals the words in step with the voice: the part it reads over the clip's length, any
-## unread remainder (long replies are cut for speech) at reading speed after it.
-func _start_reveal(serial: int, voice_secs: float, spoken_chars: int) -> void:
-	if serial != _serial:
-		return
-	hint_lbl.text = ""
-	if _reveal_tw:
-		_reveal_tw.kill()
-	var chars := body_lbl.get_total_character_count()
-	var dur := clampf(chars / READ_CHARS_PER_SEC, 0.4, 5.0)
-	if voice_secs > 0.0:
-		var rate := maxf(4.0, float(maxi(1, mini(spoken_chars if spoken_chars > 0 else chars, chars))) / maxf(0.5, voice_secs * 0.95))
-		dur = clampf(float(chars) / rate, 0.4, 60.0)
-	body_lbl.visible_ratio = 0.0
-	_reveal_tw = create_tween()
-	_reveal_tw.tween_property(body_lbl, "visible_ratio", 1.0, dur)
-	_reveal_tw.tween_callback(func() -> void: _after_reveal(serial))
-
-
 func skip_reveal() -> void:
 	if _voice_wait_serial == _serial:
-		# Clicked through before the voice began: show the words now.
 		_voice_wait_serial = -1
+		GameBridge.narration.stop()
 		hint_lbl.text = ""
 		body_lbl.visible_ratio = 1.0
 		_after_reveal(_serial, true)
@@ -533,6 +503,8 @@ func choose_index(i: int) -> bool:
 
 ## Ends any presentation. Conversation exit is Main's job (camera, HUD), via leave_requested.
 func hide_now() -> void:
+	_voice_wait_serial = -1
+	GameBridge.narration.stop()
 	_streaming = false
 	_serial += 1
 	_waiting = false
@@ -612,7 +584,7 @@ static func _outline(l: Label, px: int) -> void:
 ## subtitle that stacks with the last few, and never over narration that is waiting for a choice.
 func show_line(text: String, color: Color = Color(0, 0, 0, 0)) -> void:
 	var t := text.strip_edges()
-	if t.is_empty() or _streaming or _waiting or (_reveal_tw and _reveal_tw.is_running()):
+	if t.is_empty() or _voice_wait_serial == _serial or _streaming or _waiting or (_reveal_tw and _reveal_tw.is_running()):
 		return
 	if panel.visible and mode != "ambient" and mode != "":
 		return

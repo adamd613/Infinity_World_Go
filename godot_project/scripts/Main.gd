@@ -272,6 +272,7 @@ func _ready() -> void:
 		GameBridge.send_action("end_turn" if in_combat else "toggle_turn_based", {}, false)
 	)
 	menu_btn.pressed.connect(func() -> void:
+		GameBridge.narration.stop()
 		game_hud.visible = false
 		hover_hud_panel.visible = false
 		landing_panel.visible = true
@@ -2479,6 +2480,7 @@ func _world_click_blocked() -> bool:
 
 
 func _present_dm(text: String, pres: Dictionary) -> void:
+	GameBridge.narration.stop()
 	var split := _split_choices(text)
 	var body := str(split.body)
 	var options: Array = split.options
@@ -2722,7 +2724,7 @@ func _spawn_log_card(entry: Dictionary) -> void:
 		spk.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		spk.tooltip_text = "Replay Narrator Voice"
 		spk.custom_minimum_size = Vector2(68, 20)
-		spk.pressed.connect(func() -> void: GameBridge.request_tts(raw_txt))
+		spk.pressed.connect(func() -> void: GameBridge.request_tts(rtl.get_parsed_text()))
 		header.add_child(spk)
 
 	log_cards_vbox.add_child(card)
@@ -2751,6 +2753,11 @@ func _capture_shot(filename: String) -> void:
 
 func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] START")
+	if "--iw-voice-test" in OS.get_cmdline_user_args():
+		var ok := await _test_narration()
+		print("[IWAutoTest] VOICE_SYNC ", ok)
+		get_tree().quit(0 if ok else 1)
+		return
 	await get_tree().create_timer(1.5).timeout
 	await _capture_shot("autotest_01_landing.png")
 	if "--iw-landing-only" in OS.get_cmdline_user_args():
@@ -4128,3 +4135,33 @@ func _shoot_exits() -> void:
 		await _capture_shot("autotest_02z_windup.png")
 		scene_builder._render_telegraphs([])
 		print("[IWAutoTest] WINDUP_SHOT")
+
+
+## Run via node scripts/voiceSyncTest.mjs with a local delayed PCM fixture.
+func _test_narration() -> bool:
+	await get_tree().create_timer(0.5).timeout
+	AudioManager.voice_enabled = true
+	Prefs.values["auto_read_dm"] = true
+	Prefs.values["tts_engine"] = "neural"
+	GameBridge.instant_text = false
+	GameBridge.speech_coming = true
+	_present_dm("The **old** bell rings.\n• [Travel] Leave.", {"mode":"ambient"})
+	var label := dialogue_stage.body_lbl
+	var start := Time.get_ticks_msec()
+	while (not AudioManager.narrator_player.playing or label.visible_ratio <= 0) and Time.get_ticks_msec() - start < 6000:
+		await get_tree().process_frame
+	print("[Voice] Initial reveal ", label.visible_ratio, " playing ", AudioManager.narrator_player.playing)
+	if not AudioManager.narrator_player.playing or label.visible_ratio <= 0 or label.visible_ratio >= 1:
+		return false
+	GameBridge.speech_coming = true
+	_present_dm("Delayed passage.", {"mode":"ambient"})
+	if AudioManager.narrator_player.playing:
+		return false
+	await get_tree().create_timer(0.15).timeout
+	GameBridge.speech_coming = true
+	_present_dm("The door opens. ".repeat(50).strip_edges(), {"mode":"ambient"})
+	var until := Time.get_ticks_msec() + 6500
+	while GameBridge.narration.is_processing() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	print("[Voice] Completed ", GameBridge.narration.played, " chars at ratio ", label.visible_ratio)
+	return GameBridge.narration.played == 799 and not AudioManager.narrator_player.playing and label.visible_ratio >= 0.99 and label.get_parsed_text().begins_with("The door opens.")

@@ -674,6 +674,11 @@ function passivePerception(state: GameState, events: EventSink): void {
       if (roll.success) {
         events.rolls.push(roll)
         it.hidden = false
+        // Searching can uncover a cache beneath an actor. Don't turn the
+        // occupied square into a solid obstacle while they stand on it.
+        if (it.type === 'chest' && Object.values(state.entities).some(e => e.hp > 0 && e.x === it.x && e.z === it.z)) {
+          it.blocksMovement = false
+        }
         events.floatingTexts.push({ x: it.x, z: it.z, text: 'DISCOVERED!', color: '#facc15' })
         pushSystemLog(state, events, `🔍 ${h.name} notices something: ${it.name}! (Perception ${roll.total} vs DC ${dc})`)
       }

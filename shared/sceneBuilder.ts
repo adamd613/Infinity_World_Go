@@ -1111,7 +1111,7 @@ const THEME_DETECTION_RULES: Array<{
     {
       theme: 'steampunk',
       patterns: [
-        { regex: /\b(steampunk|clockwork|brass\s*(city|boiler|citadel|gearworks|clocktower)|steam\s*(boiler|powered|mains|citadel)|steam-powered|airship|dirigible|zeppelin|cogwheel|gearworks|aetherworks|gaslamp|aether-airship)\b/gi, weight: 4 },
+        { regex: /\b(steampunk|clockwork|brass\s*(city|boiler|citadel|gearworks|clocktower)|steam\s*(boiler|powered|mains|citadel)|steam-powered|dirigible|zeppelin|cogwheel|gearworks|aetherworks|gaslamp|aether-airship)\b/gi, weight: 4 },
         { regex: /\b(victorian|automaton(s)?|foundry|locomotive|boiler|aether-dynamo|riveted brass)\b/gi, weight: 2 },
       ],
     },
@@ -1147,7 +1147,7 @@ const THEME_DETECTION_RULES: Array<{
     {
       theme: 'ocean',
       patterns: [
-        { regex: /\b(ocean|high\s*seas|deep\s*sea|nautical|maritime|galleon|flagship|ship\s*deck|pirate\s*ship|sahuagin|kraken|leviathan|buccaneer|corsair)\b/gi, weight: 4 },
+        { regex: /\b(ocean|ships?|reefs?|high\s*seas|deep\s*sea|nautical|maritime|galleon|flagship|ship\s*deck|pirate\s*ship|sahuagin|kraken|leviathan|buccaneer|corsair)\b/gi, weight: 4 },
         { regex: /\b(seas?|waters|pirate(s)?|sails?|naval|coral\s*reef|tide\s*pool|gun\s*deck|harbor)\b/gi, weight: 2 },
       ],
     },
@@ -1161,8 +1161,8 @@ const THEME_DETECTION_RULES: Array<{
     {
       theme: 'forest',
       patterns: [
-        { regex: /\b(forest|woodland|deep\s*woods|whispering\s*woods|pine\s*trees?|camp\s*in\s*the\s*woods|thornwood|greenwood)\b/gi, weight: 4 },
-        { regex: /\b(woods|trees?|grove|thicket|wilderness|pines?|ranger|elder-oak|lumberjacks?)\b/gi, weight: 2 },
+        { regex: /\b(forests?|woodlands?|oaks?|fey|woods|deep\s*woods|whispering\s*woods|pine\s*trees?|camp\s*in\s*the\s*woods|thornwood|greenwood)\b/gi, weight: 4 },
+        { regex: /\b(trees?|grove|thicket|wilderness|pines?|ranger|elder-oak|lumberjacks?)\b/gi, weight: 2 },
       ],
     },
     {
@@ -1224,7 +1224,8 @@ const THEME_DETECTION_RULES: Array<{
     {
       theme: 'sky',
       patterns: [
-        { regex: /\b(sky\s*realm|skyship|floating\s*(island|isles?|continent|sanctuary)|garden\s*in\s*the\s*sky|skyland|cloudbanks?|cloud-ocean)\b/gi, weight: 4 },
+        { regex: /\b(air[\s-]?ships?|sky[\s-]?ships?|floating[\s-]+(islands?|isles?|continents?|sanctuary))\b/gi, weight: 8 },
+        { regex: /\b(sky\s*realm|garden\s*in\s*the\s*sky|skyland|cloudbanks?|cloud-ocean)\b/gi, weight: 4 },
         { regex: /\b(clouds?|cloudy|aerial|aether(ia|ial)?|zephyr|heavens?|firmament|gravity-anchoring|wind\s*bridges?)\b/gi, weight: 2 },
       ],
     },
@@ -2795,6 +2796,8 @@ export function sanitizeSpec(raw: any, fallbackTheme: Theme = 'ruins'): SceneSpe
     ...(skyPreset ? { skyPreset } : {}),
     ...(weather ? { weather } : {}),
     ...(landmarkVista ? { landmarkVista } : {}),
+    ...(['clear', 'misty', 'dense', 'spectral'].includes(raw?.fogLevel) ? { fogLevel: raw.fogLevel } : {}),
+    ...(typeof raw?.godRays === 'boolean' ? { godRays: raw.godRays } : {}),
     ...(focalPoint ? { focalPoint } : {}),
     ...(waterway ? { waterway } : {}),
     ...(verticality ? { verticality } : {}),
@@ -10520,7 +10523,7 @@ export function resolveDefaultAtmosphere(
   return base
 }
 
-function ambientFor(theme: Theme, mood: SceneSpec['mood'], spec?: Pick<SceneSpec, 'name' | 'description' | 'skyPreset' | 'weather' | 'landmarkVista'>): SceneAmbient {
+function ambientFor(theme: Theme, mood: SceneSpec['mood'], spec?: Pick<SceneSpec, 'name' | 'description' | 'skyPreset' | 'weather' | 'landmarkVista' | 'fogLevel' | 'godRays'>): SceneAmbient {
   const base = { ...THEME_AMBIENT[theme] }
   const { floor: _floor, ...amb } = base
   const out: SceneAmbient = { ...amb }
@@ -10556,7 +10559,8 @@ function ambientFor(theme: Theme, mood: SceneSpec['mood'], spec?: Pick<SceneSpec
   out.skyPreset = spec?.skyPreset && spec.skyPreset !== 'auto' ? spec.skyPreset : resolvedAtmos.skyPreset
   out.weather = spec?.weather ?? resolvedAtmos.weather
   out.landmarkVista = spec?.landmarkVista && spec.landmarkVista !== 'auto' ? spec.landmarkVista : resolvedAtmos.landmarkVista
-  out.hasGodRays = resolvedAtmos.hasGodRays
+  out.fogLevel = spec?.fogLevel ?? out.fogLevel
+  out.hasGodRays = spec?.godRays ?? resolvedAtmos.hasGodRays
 
   return out
 }
@@ -10585,7 +10589,7 @@ function keepSpawnsReachable(scene: SceneBlueprint): void {
     const i = idx(g, e.x, e.z)
     // Archers and casters may keep a perch out of reach: they can still shoot, and be shot.
     const shooter = (ENEMY_TEMPLATES[e.template]?.abilities || []).some((a) => (ABILITIES[a]?.range || 1) >= 4)
-    if ((region[i] || shooter) && !taken.has(i)) {
+    if ((region[i] || (shooter && inBounds(g, e.x, e.z) && Number.isFinite(g.cost[i]))) && !taken.has(i)) {
       taken.add(i)
       continue
     }
@@ -10595,6 +10599,22 @@ function keepSpawnsReachable(scene: SceneBlueprint): void {
       e.z = spot.z
     }
     taken.add(idx(g, e.x, e.z))
+  }
+  // A ledge or a late prop can isolate the exit after the layout pass.
+  // Keep border portals in place when a reachable cell is already beside them.
+  for (const exit of scene.exits) {
+    if (exit.locked) continue
+    let accessible = false
+    for (let x = exit.x - 1; x <= exit.x + 1; x++) {
+      for (let z = exit.z - 1; z <= exit.z + 1; z++) {
+        if (inBounds(g, x, z) && region[idx(g, x, z)]) accessible = true
+      }
+    }
+    if (!accessible) {
+      const spot = nearestFree(g, exit.x, exit.z, taken)
+      if (spot) Object.assign(exit, spot)
+    }
+    taken.add(idx(g, exit.x, exit.z))
   }
 }
 

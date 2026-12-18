@@ -1,6 +1,9 @@
 extends Node3D
 class_name SceneBuilder
 
+const Realms = preload("res://scripts/RealmData.gd")
+const Scenery = preload("res://scripts/RealmScenery.gd")
+
 signal scene_rebuilt(focus_pos: Vector3)
 signal camera_shake_requested(amount: float)
 signal focus_requested(world_pos: Vector3)
@@ -401,6 +404,9 @@ func build_landing_diorama() -> Vector3:
 
 	# A forest clearing at night: moonlight, thick fog swallowing the edges, one campfire.
 	var env := env_node.environment
+	env.background_mode = Environment.BG_COLOR
+	env.sky = null
+	env.volumetric_fog_density = 0.012
 	env.background_color = Color(0.015, 0.02, 0.04)
 	env.ambient_light_color = Color(0.11, 0.14, 0.24)
 	env.fog_light_color = Color(0.035, 0.045, 0.08)
@@ -489,7 +495,7 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 
 	var sid := str(scene.get("id", ""))
 	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
-	var signature := hash([scene.get("obstacles"), scene.get("interactables"), scene.get("heights"), scene.get("exits"), scene.get("theme")])
+	var signature := hash([scene.get("obstacles"), scene.get("interactables"), scene.get("heights"), scene.get("exits"), scene.get("theme"), scene.get("isCamp"), scene.get("ambient"), scene.get("floorColor"), GameBridge.time_of_day(int(state.get("hour", 9)))])
 	if changed_scene:
 		current_scene_id = sid
 		_clear_children(unit_scene_container)
@@ -538,9 +544,25 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	var theme := str(scene.get("theme", "crypt")).to_lower()
 	var is_camp := bool(scene.get("isCamp", false))
 
-	var pal := _palette_for_theme(theme, is_camp)
+	var amb: Dictionary = Realms.THEMES.get(theme, Realms.THEMES.crypt).duplicate()
+	if scene.get("ambient") is Dictionary:
+		for key in scene.ambient:
+			if scene.ambient[key] != null:
+				amb[key] = scene.ambient[key]
+	var pal := _palette_for_theme(theme, is_camp, amb)
+	var scenery := Scenery.new()
+	scenery.name = "RealmScenery"
+	static_scene_container.add_child(scenery)
+	var center := Vector3(w,0,d) * tile_size * 0.5
+	var sky_id := str(amb.skyPreset)
+	var vista := str(amb.landmarkVista)
+	if not Realms.SKY.has(sky_id):
+		sky_id = Realms.THEMES.get(theme, Realms.THEMES.crypt).skyPreset
+	if vista == "auto":
+		vista = Realms.THEMES.get(theme, Realms.THEMES.crypt).landmarkVista
+	var exposure := 1.0
 	# The hour of the world clock lights open-air areas: warm at dawn and dusk, moonlit at night.
-	var sun_energy := 0.7 if is_camp else 1.15
+	var sun_energy := 0.7 if is_camp else clampf(float(amb.sunIntensity), 0.45, 2.2)
 	var outdoors := not is_camp and RegEx.create_from_string("crypt|cave|cavern|sewer|dungeon|catacomb|tomb|mine|abyss|vault|underdark|barrow|tavern|temple|castle|astral|space").search(theme) == null
 	if outdoors:
 		var tod := GameBridge.time_of_day(int(GameBridge.game_state.get("hour", 9)))
@@ -550,6 +572,9 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			pal.ambient = pal.ambient.lerp(Color(0.16, 0.2, 0.34), 0.6)
 			pal.sky = pal.sky.lerp(Color(0.02, 0.03, 0.07), 0.7)
 			pal.fog = pal.fog.lerp(Color(0.04, 0.05, 0.1), 0.6)
+			exposure = 0.25
+			if sky_id in ["sunlit_day", "golden_sunset"]:
+				sky_id = "moonlit_night"
 			sun_energy = 0.55 if tod == "night" else 0.75
 		elif tod == "dawn" or tod == "dusk":
 			var ember := Color(1.0, 0.62, 0.38)
@@ -557,7 +582,23 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			pal.ambient = pal.ambient.lerp(Color(0.36, 0.26, 0.26), 0.35)
 			pal.sky = pal.sky.lerp(Color(0.2, 0.09, 0.07), 0.5)
 			sun_energy = 0.9
-	env_node.environment.fog_density = 0.011
+	var fog_scale := float({"clear":0.24, "misty":0.68, "dense":1.0, "spectral":0.84}.get(amb.fogLevel, 0.7))
+	var density := 0.011 if is_camp else clampf(float(amb.fogDensity),0.0,0.035) * fog_scale
+	env_node.environment.fog_density = density
+	env_node.environment.volumetric_fog_density = density * 0.72
+	if is_camp:
+		env_node.environment.background_mode = Environment.BG_COLOR
+		env_node.environment.sky = null
+	else:
+		scenery.sky(env_node.environment, sky_id, exposure)
+		var preset: Dictionary = Realms.SKY[sky_id]
+		pal.sun = pal.sun.lerp(Color(preset.sunColor),0.24)
+		pal.fog = pal.fog.lerp(Color(preset.horizon),0.28 * exposure)
+		if amb.fogLevel == "spectral":
+			pal.fog = pal.fog.lerp(Color("7754ad"),0.35)
+		scenery.vista(vista, center, pal.fog)
+		scenery.lighting(center, pal.sun, bool(amb.get("godRays",amb.hasGodRays)), amb.weather == "heavy_storm")
+		_add_weather(str(amb.weather), w, d)
 	env_node.environment.background_color = pal["sky"]
 	env_node.environment.ambient_light_color = pal["ambient"]
 	env_node.environment.fog_light_color = pal["fog"]
@@ -565,12 +606,18 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	sun_light.light_color = pal["sun"]
 	sun_light.light_energy = sun_energy
 
-	# Pick Poly Haven PBR material for floor & wall
-	var floor_pbr: StandardMaterial3D = biome_mat_cache.get(pal["floor_mat"], biome_mat_cache["crypt_floor"]).duplicate()
-	if not is_camp:
-		floor_pbr.albedo_color = floor_pbr.albedo_color.lerp(Color.from_string(str(scene.get("floorColor", "")), pal["sun"]), 0.26)
-		_add_weather(theme, w, d)
-	var wall_pbr: StandardMaterial3D = biome_mat_cache.get(pal["wall_mat"], biome_mat_cache["crypt_wall"])
+	var ship := theme in ["sky","ocean","space"]
+	var floor_pbr := _realm_floor(theme) if not is_camp or ship else biome_mat_cache["forest_ground"] as StandardMaterial3D
+	var custom := str(scene.get("floorColor", ""))
+	if not is_camp and not custom.is_empty() and custom != amb.floor:
+		floor_pbr = floor_pbr.duplicate()
+		floor_pbr.albedo_color = floor_pbr.albedo_color.lerp(Color.from_string(custom, Color.WHITE),0.32)
+	var wall_pbr := biome_mat_cache["crypt_wall"].duplicate() as StandardMaterial3D
+	wall_pbr.albedo_color = wall_pbr.albedo_color.lerp(Color(amb.groundColor).lightened(0.25),0.52)
+	if theme in ["cyberpunk","space","steampunk"]:
+		wall_pbr.metallic = 0.56
+	if theme in ["ocean","sky","island"]:
+		scenery.sea(center, theme == "sky", pal.sun)
 
 	var tile_mm := MultiMesh.new()
 	tile_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -583,6 +630,9 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	var heights: Variant = scene.get("heights", [])
 	terrain_heights = heights if heights is Array else []
 	_find_stair_cells(scene)
+	var elevated_ship := ship and terrain_heights.any(func(h): return int(h) > 0)
+	var placed := 0
+	var deck_bounds := Rect2()
 	var idx_counter := 0
 	for z in range(d):
 		for x in range(w):
@@ -592,10 +642,22 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			# Under a flight of stairs the floor sits at the bottom, so the steps show.
 			if stair_cells.has(Vector2i(x, z)):
 				elev = int(stair_cells[Vector2i(x, z)].lo)
+			elif elevated_ship and elev <= 0:
+				nav_grid.set_point_solid(Vector2i(x,z))
+				idx_counter += 1
+				continue
+			if elevated_ship:
+				var cell := Rect2(x,z,1,1)
+				deck_bounds = deck_bounds.merge(cell) if placed else cell
 			var y_top := elev * 0.45 - 0.6
 			var xf := Transform3D(Basis(), Vector3((x + 0.5) * tile_size, y_top, (z + 0.5) * tile_size))
-			tile_mm.set_instance_transform(idx_counter, xf)
+			tile_mm.set_instance_transform(placed, xf)
+			placed += 1
 			idx_counter += 1
+	tile_mm.visible_instance_count = placed
+	if elevated_ship and theme != "space" and placed > 0:
+		var mid := deck_bounds.get_center() * tile_size
+		scenery.rig(Vector3(mid.x,0,mid.y), deck_bounds.size.x*tile_size/2, deck_bounds.size.y*tile_size/2, theme == "sky")
 
 	var mm_inst := MultiMeshInstance3D.new()
 	mm_inst.multimesh = tile_mm
@@ -632,6 +694,9 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 							nav_grid.set_point_solid(cell, true)
 						elif difficult:
 							nav_grid.set_point_weight_scale(cell, 2.0)
+			# The void and sea still block movement, but have no solid geometry.
+			if kind == "space_void" or (kind == "water" and theme in ["ocean", "island"]):
+				continue
 			_spawn_obstacle(obs, wall_pbr, passable)
 
 	# Interactables
@@ -660,7 +725,8 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 	else:
 		_add_torch_light(Vector3(w * 0.28 * tile_size, 3.0, d * 0.72 * tile_size), pal["torch"], 4.6, 18.0, false)
 		_add_torch_light(Vector3(w * 0.72 * tile_size, 3.0, d * 0.28 * tile_size), pal["torch"], 4.6, 18.0, false)
-	_spawn_ambient_motes(w, d, theme, is_camp)
+	if is_camp:
+		_spawn_ambient_motes(w, d, theme, is_camp)
 
 
 func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h: float, override_mat: Material) -> bool:
@@ -1016,6 +1082,9 @@ func _spawn_interactable(it: Dictionary) -> void:
 	elif prop_mesh_cache.has(mesh_key):
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_mesh_cache[mesh_key]
+		if kind == "chest" and not it.get("blocksMovement", true):
+			mi.scale = Vector3(0.55, 0.35, 0.55)
+			mi.position.x = tile_size * 0.28
 		if kind in ["chest", "bookstand", "sign", "lever", "campfire"]:
 			mi.material_override = weathered_wood_mat
 		else:
@@ -1957,117 +2026,100 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		)
 
 
-func _add_weather(theme: String, w: int, depth: int) -> void:
-	var snow := theme in ["glacier", "mountain"]
-	var sparks := theme in ["volcano", "abyssal", "sanguine"]
-	var rain := theme in ["swamp", "ocean", "cyberpunk", "sewer"]
-	if not snow and not sparks and not rain and theme not in ["forest", "astral", "celestial", "sky", "space", "island", "plains"]:
+func _realm_floor(theme: String) -> StandardMaterial3D:
+	if not Realms.THEMES.has(theme):
+		return biome_mat_cache.crypt_floor
+	if not biome_mat_cache.has(theme):
+		var path := "res://assets/textures/realms/" + theme
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = load(path + "_color.webp")
+		mat.normal_enabled = true
+		mat.normal_texture = load(path + "_normal.webp")
+		mat.normal_scale = 0.55 if theme in ["space","temple"] else 0.85
+		var orm := load(path + "_orm.webp") as Texture2D
+		mat.ao_enabled = true
+		mat.ao_texture = orm
+		mat.roughness_texture = orm
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		mat.metallic = float(Realms.THEMES[theme].metal)
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.uv1_scale = Vector3.ONE / (tile_size * (8.0 if theme == "city" else 2.0))
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if theme == "sky":
+			mat.albedo_color = Color("ffdaa2")
+		biome_mat_cache[theme] = mat
+	return biome_mat_cache[theme]
+
+
+func _add_weather(weather: String, w: int, depth: int) -> void:
+	if weather == "none" or not Realms.WEATHER.has(weather):
 		return
+	var profile: Dictionary = Realms.WEATHER[weather]
+	var mode: String = profile.mode
+	var falling := mode in ["rain","snow","petals"]
+	var rain := mode == "rain"
 	var motes := CPUParticles3D.new()
-	motes.position = Vector3(w * tile_size / 2, 0.1 if sparks else (8.0 if rain or snow else 2.0), depth * tile_size / 2)
-	motes.amount = mini(w * depth * (4 if rain else 1), 2600)
-	motes.lifetime = 1.1 if rain else 6.5
+	motes.name = "Weather_" + weather
+	motes.position = Vector3(w*tile_size/2, 9 if falling else 1, depth*tile_size/2)
+	motes.amount = clampi(int(w*depth*float(profile.countScale)*(3 if rain else 0.65)),40,2700)
+	motes.lifetime = 1.15 if rain else (2.0 if mode == "spray" else 7.5)
 	motes.preprocess = motes.lifetime
-	motes.visibility_aabb = AABB(Vector3(-w, -10, -depth), Vector3(2*w, 20, 2*depth))
-	var flow := motes
-	flow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	flow.emission_box_extents = Vector3(w, 0.5, depth)
-	flow.direction = Vector3(0.12, -1 if rain or snow else 1, 0.1)
-	flow.spread = 4 if rain else 26
-	flow.initial_velocity_min = 9.0 if rain else (1.4 if snow else 0.35)
-	flow.initial_velocity_max = flow.initial_velocity_min * 1.45
-	flow.gravity = Vector3.ZERO
-	flow.scale_amount_min = 0.45
+	motes.visibility_aabb = AABB(Vector3(-w-5,-14,-depth-5),Vector3(2*w+10,28,2*depth+10))
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	motes.emission_box_extents = Vector3(w*tile_size*0.52,0.5 if falling else 1.2,depth*tile_size*0.52)
+	motes.direction = Vector3(0.18,-1,0.1) if falling else Vector3(0.3,1,0.2)
+	motes.spread = 4 if rain else 24
+	motes.gravity = Vector3.ZERO
+	motes.initial_velocity_min = 9.0 if rain else (1.55 if falling else 0.31)
+	match mode:
+		"sandstorm":
+			motes.direction = Vector3(1,0.08,0.25)
+			motes.initial_velocity_min = 5
+			motes.lifetime = 3
+			motes.preprocess = 3
+		"spray":
+			motes.gravity = Vector3.DOWN * 4
+			motes.initial_velocity_min = 2.5
+		"fireflies", "arcane":
+			motes.spread = 110
+			motes.angular_velocity_max = 90
+		"petals":
+			motes.direction.x = 0.55
+			motes.angular_velocity_min = 40
+			motes.angular_velocity_max = 180
+	motes.initial_velocity_max = motes.initial_velocity_min * 1.45
+	motes.scale_amount_min = 0.48
+	var ramp := Gradient.new()
+	var a := Color(profile.colorA)
+	var b := Color(profile.colorB)
+	ramp.offsets = PackedFloat32Array([0,0.12,0.72,1])
+	ramp.colors = PackedColorArray([Color(a,0), Color(a,0.72), Color(b,0.55), Color(b,0)])
+	motes.color_ramp = ramp
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(0.014, 0.32) if rain else Vector2(0.11, 0.11)
+	mesh.size = Vector2(0.015,0.36) if rain else Vector2.ONE * float(profile.particleSize)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
 	if not rain:
 		mat.albedo_texture = VfxManager.soft_dot_texture()
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.albedo_color = Color("98cbff60") if rain else (Color("ff8439dc") if sparks else Color("edfffbb0"))
+	if mode in ["fireflies", "arcane", "embers"]:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mesh.material = mat
 	motes.mesh = mesh
 	static_scene_container.add_child(motes)
 
 
-func _palette_for_theme(theme: String, is_camp: bool) -> Dictionary:
-	var palette := _base_palette(theme, is_camp)
+func _palette_for_theme(theme: String, is_camp: bool, amb: Dictionary) -> Dictionary:
 	if is_camp:
-		return palette
-	var hues := {
-		"ocean":"60cce7", "island":"70e5c4", "glacier":"b5dfff", "mountain":"a7bcd6",
-		"astral":"bb85fe", "celestial":"ffe1a4", "space":"7169ff", "sky":"b5efff",
-		"cyberpunk":"ed58c6", "steampunk":"e79555", "city":"c4cde6", "sewer":"8aa750",
-		"sanguine":"ef414d", "castle":"c784b8", "volcano":"ff5827", "abyssal":"a855ff",
-		"forest":"86c66a", "swamp":"93a94b", "plains":"dbdb80", "desert":"ffbe76",
-		"dessert":"f4a8c1", "village":"f2c887", "ruins":"adbd98", "temple":"f9d47e",
-		"cavern":"599ace", "tavern":"ffb761", "crypt":"7b93bf"
-	}
-	var light := Color.from_string(hues.get(theme, "8795ad"), Color.WHITE)
-	palette.sun = palette.sun.lerp(light, 0.44)
-	palette.ambient = palette.ambient.lerp(light * 0.40, 0.42)
-	palette.fog = light.darkened(0.83)
-	palette.sky = light.darkened(0.91)
-	if theme in ["island", "village", "mountain", "desert", "dessert"]:
-		palette.floor_mat = "forest_ground"
-	elif theme in ["astral", "space", "cyberpunk", "sanguine"]:
-		palette.floor_mat = "abyss_floor"
-	return palette
-
-
-func _base_palette(theme: String, is_camp: bool) -> Dictionary:
-	if is_camp:
-		# Night under the open sky: cool moonlight on earth and grass, a warm pool of firelight in the middle.
-		return {
-			"sky": Color(0.02, 0.03, 0.06),
-			"ambient": Color(0.17, 0.19, 0.27),
-			"fog": Color(0.05, 0.06, 0.10),
-			"sun": Color(0.58, 0.66, 0.90),
-			"floor_mat": "forest_ground",
-			"wall_mat": "crypt_wall",
-			"torch": Color(1.0, 0.62, 0.28),
-		}
-	if "tavern" in theme:
-		return {
-			"sky": Color(0.05, 0.04, 0.04),
-			"ambient": Color(0.36, 0.29, 0.23),
-			"fog": Color(0.11, 0.08, 0.06),
-			"sun": Color(0.95, 0.80, 0.62),
-			"floor_mat": "wood_floor",
-			"wall_mat": "crypt_wall",
-			"torch": Color(1.0, 0.65, 0.28),
-		}
-	if "forest" in theme or "plains" in theme or "swamp" in theme:
-		return {
-			"sky": Color(0.04, 0.06, 0.07),
-			"ambient": Color(0.22, 0.28, 0.24),
-			"fog": Color(0.08, 0.12, 0.10),
-			"sun": Color(0.84, 0.90, 0.78),
-			"floor_mat": "forest_ground",
-			"wall_mat": "crypt_wall",
-			"torch": Color(0.96, 0.70, 0.34),
-		}
-	if "volcano" in theme or "abyss" in theme or "castle" in theme:
-		return {
-			"sky": Color(0.04, 0.02, 0.04),
-			"ambient": Color(0.22, 0.18, 0.26),
-			"fog": Color(0.09, 0.06, 0.11),
-			"sun": Color(0.88, 0.68, 0.76),
-			"floor_mat": "abyss_floor",
-			"wall_mat": "crypt_wall",
-			"torch": Color(1.0, 0.52, 0.30),
-		}
-	return {
-		"sky": Color(0.03, 0.03, 0.05),
-		"ambient": Color(0.19, 0.22, 0.32),
-		"fog": Color(0.07, 0.08, 0.13),
-		"sun": Color(0.72, 0.80, 0.98),
-		"floor_mat": "crypt_floor",
-		"wall_mat": "crypt_wall",
-		"torch": Color(0.98, 0.62, 0.24),
-	}
+		return {"sky":Color("05080f"), "ambient":Color("2b3045"), "fog":Color("0d0f19"), "sun":Color("94a8e6"), "torch":Color("ff9e47")}
+	var sky := Color(amb.skyColor)
+	var floor_color := Color(amb.groundColor)
+	var sun := Color(amb.sunColor)
+	return {"sky":sky, "ambient":floor_color.lerp(sky,0.32), "fog":Color(amb.fogColor),
+		"sun":sun, "torch":sun.lerp(Color("ffa452"),0.66 if theme != "cyberpunk" else 0.1)}
 
 
 var _aoe_node: MeshInstance3D

@@ -169,7 +169,7 @@ export function buildGrid(scene: SceneBlueprint, opts: GridOptions = {}): Grid {
     if (inBounds({ w, d }, s.x, s.z)) {
       const i = s.z * w + s.x
       if (bridged.has(i) || stairs.has(i)) continue
-      if (s.type === 'water') {
+      if (s.type === 'water' && !s.shallow) {
         cost[i] = Infinity
       } else if (s.type === 'fire' && (scene.theme === 'volcano' || scene.theme === 'abyssal')) {
         cost[i] = Infinity

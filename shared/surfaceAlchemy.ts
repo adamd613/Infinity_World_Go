@@ -80,10 +80,18 @@ function setSurfaceTile(scene: SceneBlueprint, x: number, z: number, type: Surfa
   if (!scene.surfaces) scene.surfaces = []
   const existing = scene.surfaces.find((s) => s.x === x && s.z === z)
   if (existing) {
+    // Keep the underlying depth across freeze/thaw cycles. Melting a combat
+    // effect on dry ground must never strand the unit standing on it.
+    if (type === 'water' && existing.type !== 'water' && existing.shallow === undefined) {
+      existing.shallow = (scene.heights?.[z * scene.width + x] ?? 0) >= 0
+    } else if (existing.type === 'water' && existing.shallow === undefined) {
+      existing.shallow = false
+    }
     existing.type = type
     return existing
   }
   const tile: SurfaceTile = { x, z, type }
+  if (type === 'water') tile.shallow = (scene.heights?.[z * scene.width + x] ?? 0) >= 0
   scene.surfaces.push(tile)
   return tile
 }

@@ -2,7 +2,6 @@
  * 100% Free Cross-Platform Expressive Narration Engine (Windows, Mac, Linux).
  *
  * Tier 1 (Optional, Free Tier): Google Gemini Flash TTS (`gemini-2.5-flash-preview-tts`)
- *   using natural-language Dark Fantasy director cues via the user's Gemini API key.
  * Tier 2 (Always-On Offline, $0 Forever, Apache 2.0): Local Kokoro-82M (`kokoro-js` / ONNX)
  *   running natively in Node.js across Windows, Mac, and Linux with zero API key required.
  *
@@ -21,7 +20,6 @@ export interface VoiceMapping {
   dialogueMaleKokoro: string
   dialogueFemaleKokoro: string
   geminiVoice: string
-  directorCue: string
 }
 
 const VOICE_MAP: Record<FreeNeuralVoiceId, VoiceMapping> = {
@@ -30,42 +28,36 @@ const VOICE_MAP: Record<FreeNeuralVoiceId, VoiceMapping> = {
     dialogueMaleKokoro: 'bm_daniel',
     dialogueFemaleKokoro: 'bf_emma',
     geminiVoice: 'Charon',
-    directorCue: 'Speak as a deep, gravelly British dark-fantasy Dungeon Master (Baldur\'s Gate 3 narrator style), unhurried and dramatic.',
   },
   fable: {
     narratorKokoro: 'bf_emma',
     dialogueMaleKokoro: 'bm_george',
     dialogueFemaleKokoro: 'bf_isabella',
     geminiVoice: 'Aoede',
-    directorCue: 'Speak as a theatrical, smoky British dark-fantasy RPG narrator, expressive with suspenseful pauses.',
   },
   echo: {
     narratorKokoro: 'bm_daniel',
     dialogueMaleKokoro: 'am_michael',
     dialogueFemaleKokoro: 'af_bella',
     geminiVoice: 'Fenrir',
-    directorCue: 'Speak as a battle-scarred veteran chronicler with grave authority and crisp pacing.',
   },
   nova: {
     narratorKokoro: 'bf_isabella',
     dialogueMaleKokoro: 'bm_george',
     dialogueFemaleKokoro: 'bf_emma',
     geminiVoice: 'Kore',
-    directorCue: 'Speak as an enigmatic arcane oracle—measured, atmospheric, and haunting.',
   },
   alloy: {
     narratorKokoro: 'am_michael',
     dialogueMaleKokoro: 'bm_daniel',
     dialogueFemaleKokoro: 'af_heart',
     geminiVoice: 'Puck',
-    directorCue: 'Speak as an engaging tabletop RPG storyteller with natural warmth and vivid character inflections.',
   },
   shimmer: {
     narratorKokoro: 'af_heart',
     dialogueMaleKokoro: 'bm_george',
     dialogueFemaleKokoro: 'bf_isabella',
     geminiVoice: 'Leda',
-    directorCue: 'Speak as a clear, evocative fantasy storyteller balancing tension and wonder.',
   },
 }
 
@@ -256,13 +248,11 @@ async function synthesizeWithGeminiFree(
   const segments = speaker?.name ? splitNarrationAndDialogue(text, voiceId) : []
   const twoVoice = segments.some((s) => s.isDialogue) && segments.some((s) => !s.isDialogue)
   let models = GEMINI_TTS_SINGLE
-  let contents = `${mapping.directorCue} Read the following tabletop RPG narration naturally with clear character acting:\n\n${text}`
+  let contents = text
   let speechConfig: any = { voiceConfig: { prebuiltVoiceConfig: { voiceName: mapping.geminiVoice } } }
   if (twoVoice && speaker) {
     const tag = speakerTag(speaker.name)
-    const who = `${tag}${speaker.role ? `, ${speaker.role},` : ''}`
-    contents = `${mapping.directorCue} The Narrator tells the scene; ${who} speaks their own lines in character.\n\n` +
-      segments.map((s) => `${s.isDialogue ? tag : 'Narrator'}: ${s.text}`).join('\n')
+    contents = segments.map((s) => `${s.isDialogue ? tag : 'Narrator'}: ${s.text}`).join('\n')
     speechConfig = {
       multiSpeakerVoiceConfig: {
         speakerVoiceConfigs: [
