@@ -156,8 +156,12 @@ static func for_npc(ent: Dictionary, body: String) -> Dictionary:
 	# Outfits vary too: half of the people you meet wear a dyed version of their body's clothes.
 	if str(look.cloth).is_empty() and rng.randf() < 0.55:
 		look.cloth = CLOTH_PALETTE[rng.randi() % CLOTH_PALETTE.size()]
-	if look.race in ["human", "dwarf", "orc"] and look.facialHair == "none" and rng.randf() < 0.35 and not (text.contains(" she ") or text.contains(" her ") or text.contains(" woman")):
-		look.facialHair = ["stubble", "short_beard", "full_beard", "goatee"][rng.randi() % 4]
+	# The kit beards are blocky pieces stuck on over the modelled face, so strangers only get one
+	# when their description calls for it ("a grey-bearded ferryman"), not at random.
+	var has_beard := RegEx.create_from_string("\\b(?:beard(?:ed)?|goatee)\\b").search(text) != null
+	var clean_shaven := RegEx.create_from_string("\\b(?:no|without)(?: a)? (?:beard|goatee)\\b").search(text) != null
+	if look.facialHair == "none" and has_beard and not clean_shaven and not (text.contains(" she ") or text.contains(" her ") or text.contains(" woman")):
+		look.facialHair = "goatee" if text.contains("goatee") else ("full_beard" if text.contains("full beard") or text.contains("long beard") else "short_beard")
 	look.head = 1.0 + (rng.randf() - 0.5) * 0.06
 	return look
 

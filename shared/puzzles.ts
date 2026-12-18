@@ -23,7 +23,7 @@ import type {
   SurfaceType,
   Theme,
 } from './types.js'
-import { SIGHT_BLOCKERS, buildGrid, inBounds, isWalkable } from './grid.js'
+import { SIGHT_BLOCKERS, buildGrid, flood, inBounds, isWalkable, nearestFree } from './grid.js'
 import { Rng, attrMod, hashString, mulberry32, rollD20, rollDice } from './dice.js'
 import { applyLightningToSurfaces, resolveSurfaceAlchemy } from './surfaceAlchemy.js'
 
@@ -1425,16 +1425,45 @@ export function generateScenePuzzle(
   const isFree = makeOccupiedChecker(scene)
   const grid = buildGrid(scene)
   const spawn = scene.partySpawns[0]
+  let archetype = choosePuzzleArchetype(scene, spec, rng)
+  // Only simulate fixed solid pieces. Movable blocks, beams and sluices
+  // have their own placement rules and can intentionally change access.
+  const fixed = ['elemental_braziers', 'chime_melody', 'symbol_sequence'].includes(archetype)
+  const origin = fixed ? nearestFree(grid, spawn?.x ?? 1, spawn?.z ?? 1) : null
+  let reachable = origin ? flood(grid, origin).dist : null
   const freeWalkable = collectWalkableZone(scene, (x, z) => isFree(x, z) && isWalkable(grid, x, z))
   if (freeWalkable.length < 5) return null
 
   const taken = new Set<string>()
+  const placed: GridPoint[] = []
   const reserve = (pt: GridPoint | null | undefined): GridPoint | null => {
     if (!pt) return null
     const k = `${pt.x},${pt.z}`
     if (taken.has(k) || !isFree(pt.x, pt.z)) return null
+    if (origin && reachable) {
+      // Reject choke points and keep an approach to every earlier piece.
+      const index = pt.z * grid.w + pt.x
+      const before = reachable
+      if (!Number.isFinite(before[index]) || before[index] === 0) return null
+      const cost = grid.cost[index]
+      grid.cost[index] = Infinity
+      const next = flood(grid, origin).dist
+      const cutOff = next.some((v, i) => i !== index && Number.isFinite(before[i]) && !Number.isFinite(v))
+      const surrounded = placed.some(({ x, z }) => ![-1, 0, 1].some(dx =>
+        [-1, 0, 1].some(dz => inBounds(grid, x + dx, z + dz) && Number.isFinite(next[(z + dz) * grid.w + x + dx]))))
+      if (cutOff || surrounded) {
+        grid.cost[index] = cost
+        return null
+      }
+      reachable = next
+      placed.push(pt)
+    }
     taken.add(k)
     return pt
+  }
+  const reserveFirst = (points: GridPoint[]) => {
+    for (const pt of points) if (reserve(pt)) return pt
+    return null
   }
 
   const pickFreeNear = (anchor: GridPoint, minDist = 1, maxDist = 6): GridPoint | null => {
@@ -1445,15 +1474,13 @@ export function generateScenePuzzle(
         return d >= minDist && d <= maxDist
       })
       .sort((a, b) => Math.hypot(a.x - anchor.x, a.z - anchor.z) - Math.hypot(b.x - anchor.x, b.z - anchor.z))
-    return reserve(candidates[0])
+    return reserveFirst(candidates)
   }
 
-  let archetype = choosePuzzleArchetype(scene, spec, rng)
   const puzzleId = `puz_${(scene.puzzles?.length ?? 0) + 1}`
   const clueSpot =
     (spawn ? pickFreeNear(spawn, 2, 5) : null) ||
-    reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`))) ||
-    reserve(freeWalkable[0])
+    reserveFirst(freeWalkable)
   if (!clueSpot) return null
 
   const isRetreatExit = (ex: { label: string; z: number }) =>
@@ -1470,7 +1497,7 @@ export function generateScenePuzzle(
   // Place reward vault chest unless primary exit is solely unlocked (we always include an intriguing reward chest too!)
   const chestSpot =
     reserve(freeWalkable[Math.min(freeWalkable.length - 1, Math.floor(freeWalkable.length * 0.65))]) ||
-    reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    reserveFirst(freeWalkable)
   const rewardChestId = chestSpot ? `${puzzleId}_vault_chest` : undefined
   if (chestSpot && rewardChestId) {
     scene.interactables.push({
@@ -1677,7 +1704,7 @@ export function generateScenePuzzle(
       }
     }
     const valve1Spot =
-      pickFreeNear(clueSpot, 2, 7) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+      pickFreeNear(clueSpot, 2, 7) || reserveFirst(freeWalkable)
     if (valve1Spot) {
       const v1Id = `${puzzleId}_sluice_1`
       scene.interactables.push({
@@ -1712,7 +1739,7 @@ export function generateScenePuzzle(
 
   if (archetype === 'weight_plates' && !built) {
     const centerAnchor = freeWalkable[Math.floor(freeWalkable.length / 3)]
-    const plate1 = reserve(centerAnchor) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const plate1 = reserve(centerAnchor) || reserveFirst(freeWalkable)
     const plate2 = plate1 ? pickFreeNear(plate1, 2, 5) : null
     // Find a push block with adjacent empty push-side tile next to plate1
     let blockPt: GridPoint | null = null
@@ -1793,7 +1820,7 @@ export function generateScenePuzzle(
   }
 
   if (archetype === 'symbol_sequence' && !built) {
-    const p1 = pickFreeNear(clueSpot, 2, 5) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const p1 = pickFreeNear(clueSpot, 2, 5) || reserveFirst(freeWalkable)
     const p2 = p1 ? pickFreeNear(p1, 2, 5) : null
     const p3 = spec?.difficulty === 'hard' && p2 ? pickFreeNear(p2, 2, 5) : null
     if (p1 && p2) {
@@ -1838,7 +1865,7 @@ export function generateScenePuzzle(
   }
 
   if (archetype === 'chime_melody' && !built) {
-    const b1 = pickFreeNear(clueSpot, 2, 5) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const b1 = pickFreeNear(clueSpot, 2, 5) || reserveFirst(freeWalkable)
     const b2 = b1 ? pickFreeNear(b1, 2, 4) : null
     const b3 = b2 ? pickFreeNear(b2, 2, 4) : null
     if (b1 && b2 && b3) {
@@ -1885,7 +1912,7 @@ export function generateScenePuzzle(
 
   if (archetype === 'secret_breach' && !built) {
     const allowPowderBarrel = !['space', 'astral', 'celestial', 'glacier', 'dessert'].includes(scene.theme)
-    const wallPt = pickFreeNear(clueSpot, 3, 7) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const wallPt = pickFreeNear(clueSpot, 3, 7) || reserveFirst(freeWalkable)
     const kegPt = allowPowderBarrel && wallPt ? pickFreeNear(wallPt, 1, 3) : null
     if (wallPt) {
       const cwId = `${puzzleId}_cracked_wall`
@@ -1932,7 +1959,7 @@ export function generateScenePuzzle(
   }
 
   if (archetype === 'ranged_drawbridge' && !built) {
-    const brPt = pickFreeNear(clueSpot, 3, 6) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const brPt = pickFreeNear(clueSpot, 3, 6) || reserveFirst(freeWalkable)
     const leverPt = brPt ? pickFreeNear(brPt, 3, 6) : null
     if (brPt && leverPt) {
       const brId = `${puzzleId}_drawbridge`
@@ -1981,7 +2008,7 @@ export function generateScenePuzzle(
 
   // Guaranteed universal fallback / primary elemental_braziers
   if (!built || archetype === 'elemental_braziers') {
-    const b1 = pickFreeNear(clueSpot, 2, 5) || reserve(freeWalkable.find((p) => !taken.has(`${p.x},${p.z}`)))
+    const b1 = pickFreeNear(clueSpot, 2, 5) || reserveFirst(freeWalkable)
     const b2 = b1 ? pickFreeNear(b1, 2, 5) : null
     const b3 = spec?.difficulty !== 'easy' && b2 ? pickFreeNear(b2, 2, 5) : null
     const pts = [b1, b2, b3].filter((p): p is GridPoint => Boolean(p))

@@ -1089,3 +1089,35 @@ test('early bosses have less endurance against a small party only', async () => 
     assert.equal(s.entities.drake.defense, baseline.defense)
   }
 })
+
+test('early small parties get shorter group fights except against boss escorts', async () => {
+  const { createStarterGameState, enterScene } = await import('../shared/state.js')
+  const { createEnemy, applyDifficulty, createPartyMember } = await import('../shared/rules.js')
+  for (const [size, level, count, boss, factor] of [
+    [2, 3, 3, false, 0.8], [3, 3, 3, false, 1], [2, 5, 3, false, 1],
+    [2, 3, 1, false, 1], [2, 3, 2, false, 0.8], [2, 3, 3, true, 1],
+  ] as const) {
+    const s = createStarterGameState()
+    while (s.partyIds.length < size) {
+      const id = 'extra' + s.partyIds.length
+      s.entities[id] = createPartyMember('warden', 'Warden', id)
+      s.partyIds.push(id)
+    }
+    for (const id of s.partyIds) s.entities[id].level = level
+    const scene = structuredClone(s.scene!)
+    // The id "d" would guarantee a champion in a non-boss band.
+    scene.name = 'Watchtower'
+    scene.id = boss ? 'd' : 'a'
+    const base = scene.enemies[0]
+    scene.enemies = Array.from({ length: count }, (_, i) => ({ ...base, id: 'guard' + i, x: 3 + i }))
+    if (boss) scene.enemies.push({ ...base, id: 'boss', template: 'rime_colossus', x: 6 })
+    enterScene(s, scene)
+    const baseline = applyDifficulty(createEnemy(base.template, 'guard0', undefined, 0, 0, level), s.difficulty)
+    for (let i = 0; i < count; i++) {
+      const foe = s.entities['guard' + i]
+      assert.ok(!foe.champion)
+      assert.equal(foe.maxHp, Math.round(baseline.maxHp * factor))
+      assert.equal(foe.hp, foe.maxHp)
+    }
+  }
+})

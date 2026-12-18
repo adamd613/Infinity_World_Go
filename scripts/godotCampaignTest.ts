@@ -1,5 +1,9 @@
+import { generateScenePuzzle } from '../shared/puzzles.js'
+import { StreamSanitizer } from '../server/streamText.js'
 import { buildGrid, idx, isWalkable, mainRegion } from '../shared/grid.js'
 import { resolveSurfaceAlchemy } from '../shared/surfaceAlchemy.js'
+import { ABILITIES } from '../shared/rules.js'
+import { extractJsonAndSanitizeNarration } from '../shared/aiGeminiShared.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyDMResponseToState, executeGameAction } from '../server/gameEngine.js'
@@ -268,4 +272,97 @@ test('finding a secret cache never seals a foe or townsperson into a nook', () =
   } finally {
     Math.random = realRandom
   }
+})
+
+test('fixed puzzle pieces leave a one-tile passage open', () => {
+  const scene = createStarterGameState().scene!
+  scene.obstacles = []
+  scene.interactables = []
+  scene.surfaces = []
+  scene.heights = scene.heights?.map(() => 0)
+  scene.partySpawns = [{ x: 3, z: 6 }]
+  scene.puzzles = []
+  for (let z = 0; z < scene.depth; z++) {
+    if (z !== 6) scene.obstacles.push({ type: 'wall', x: 5, z, w: 1, d: 1, h: 2 } as any)
+  }
+  const puzzle = generateScenePuzzle(scene, { enabled: true, archetype: 'elemental_braziers', difficulty: 'medium' }, 1)
+  assert.equal(puzzle?.nodeIds.length, 3)
+  const grid = buildGrid(scene)
+  assert.ok(isWalkable(grid, 5, 6))
+  const region = mainRegion(grid)
+  assert.ok(region[idx(grid, 3, 6)] && region[idx(grid, 8, 6)])
+})
+
+for (const weapon of ['shortbow', 'rusty_scimitar']) test(`a foe with a ${weapon} walks around a wall before attacking`, () => {
+  const state = createStarterGameState()
+  const foes = Object.keys(state.entities).filter((id) => state.entities[id].faction === 'enemy')
+  for (const id of foes.slice(1)) delete state.entities[id]
+  const foe = state.entities[foes[0]]
+  const hero = state.entities[state.leaderId]
+  for (const id of state.partyIds) if (id !== hero.id) delete state.entities[id]
+  state.partyIds = [hero.id]
+  const sc = state.scene
+  sc.obstacles = []
+  sc.interactables = []
+  sc.surfaces = []
+  sc.heights = sc.heights?.map(() => 0)
+  // A wall along x = 10 with one gap far to the south; the foe stands just behind it.
+  for (let z = 0; z < sc.depth; z++) if (z !== sc.depth - 2) sc.obstacles.push({ type: 'wall', x: 10, z, w: 1, d: 1, h: 2 } as any)
+  foe.x = 9; foe.z = 4
+  hero.x = 11; hero.z = 4
+  foe.abilities = [weapon]
+  state.combat = { active: true, round: 1, turnIndex: 0, order: [hero.id, foe.id], combatantResources: {} } as any
+  const out = executeGameAction({ state, action: 'end_turn' } as any)
+  assert.equal(out.actionAnims.some(anim => anim.entityId === foe.id), false)
+  const moved = out.state.entities[foe.id]
+  assert.ok(moved.x !== 9 || moved.z !== 4, `the foe should set off around the wall (stayed at ${moved.x},${moved.z})`)
+})
+
+test('a tool call the DM wrote into the story is applied, not shown', () => {
+  const text = 'You find a brass key hanging just out of plain sight.\n\n```tool_call\ndefault_api: award_xp{amount:100}\n```\n\n* **[Interact]** Take the key.'
+  const out = extractJsonAndSanitizeNarration(text)
+  assert.doesNotMatch(out.cleanText, /award_xp|default_api|tool_call|```/)
+  assert.match(out.cleanText, /brass key/)
+  assert.deepEqual(out.extractedCalls[0], { name: 'award_xp', args: { amount: 100 } })
+  const bare = extractJsonAndSanitizeNarration('The door groans open.\ndefault_api.award_xp(amount=50)\n')
+  assert.doesNotMatch(bare.cleanText, /default_api/)
+  assert.equal(bare.extractedCalls[0]?.name, 'award_xp')
+})
+
+test('inline commands leave the surrounding story intact and malformed arguments have no effects', () => {
+  for (const command of ['default_api.award_xp(amount=75)', 'tool_call: award_xp(amount=75)', '<tool_call>award_xp(amount=75)</tool_call>']) {
+    const out = extractJsonAndSanitizeNarration('The key turns. ' + command + ' A lock clicks.')
+    assert.equal(out.cleanText.replace(/ +/g, ' '), 'The key turns. A lock clicks.')
+    assert.deepEqual(out.extractedCalls, [{ name: 'award_xp', args: { amount: 75 } }])
+  }
+  const printed = extractJsonAndSanitizeNarration('A lock clicks. print(default_api.award_xp(amount=75))')
+  assert.equal(printed.cleanText, 'A lock clicks.')
+  assert.equal(printed.extractedCalls[0]?.args.amount, 75)
+  assert.deepEqual(extractJsonAndSanitizeNarration('tool_call: award_xp(amount=75, nonsense)').extractedCalls, [])
+})
+
+test('streamed tool markers stay hidden at every chunk boundary', () => {
+  for (const marker of ['tool_call:', 'TOOL_CODE', 'default_api.', 'print(', '<function_call>', '<tool_call>', '{"']) {
+    const input = 'The key turns. ' + marker + 'award_xp(amount=75)'
+    for (let i = 0; i <= input.length; i++) {
+      let preview = ''
+      const stream = new StreamSanitizer(delta => { preview += delta }, () => {})
+      stream.push(input.slice(0, i))
+      stream.push(input.slice(i))
+      stream.end()
+      assert.equal(preview, 'The key turns. ', marker + ' at ' + i)
+    }
+  }
+})
+
+test('a tool-only response grants XP once without restoring raw code as narration', () => {
+  const state = createStarterGameState()
+  const before = state.entities[state.leaderId].xp ?? 0
+  const fence = String.fromCharCode(96).repeat(3)
+  const narration = fence + 'tool_call\n{"name":"award_xp","args":{"amount":25}}\n' + fence
+  const out = applyDMResponseToState(state, {provider:'gemini', effects:[], rolls:[], narration}, {kind:'action',message:'I turn the key.'})
+  assert.equal(out.state.entities[state.leaderId].xp, before + 25)
+  assert.doesNotMatch(out.narration ?? '', /award_xp|tool_call/)
+  assert.ok(!out.state.log.some(entry => entry.text.includes('award_xp')))
+  assert.equal(extractJsonAndSanitizeNarration('tool_call: award_xp(amount=25)').extractedCalls[0]?.args.amount, 25)
 })

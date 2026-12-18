@@ -1373,6 +1373,12 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     }
   }
 
+  // Use the same sight rule for planning and firing as for party ranged attacks.
+  const sightGrid = state.scene ? buildGrid(state.scene) : null
+  const canHitFrom = (cell: GridPoint, victim: Entity, skill: Ability) =>
+    isWithinAbilityRange(cell, victim, skill) &&
+    (!sightGrid || skill.target === 'self' || (skill.range || 1) <= 1 || lineOfSight(sightGrid, cell, victim))
+
   const pickBestEnemyAbility = (fromPos: GridPoint, primaryTarget: Entity): Ability => {
     if (availableAbilities.length === 0) return ABILITIES['rusty_scimitar'] || ABILITIES['cleaving_strike']
     const dToTarget = chebyshev(fromPos, primaryTarget)
@@ -1380,7 +1386,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     let bestScore = -Infinity
     for (const cand of availableAbilities) {
       const isSelfBuff = cand.target === 'self' && (cand.kind === 'buff' || cand.kind === 'heal')
-      const inReach = isSelfBuff || isWithinAbilityRange(fromPos, primaryTarget, cand)
+      const inReach = isSelfBuff || canHitFrom(fromPos, primaryTarget, cand)
       const clusterCount = cand.radius
         ? livingParty.filter((p) => chebyshev(primaryTarget, p) <= (cand.radius || 0)).length
         : 1
@@ -1416,13 +1422,17 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
     (dist > maxRange || tacticalPlan.role === 'ranged' || tacticalPlan.role === 'caster')
   )
 
-  if (ab.target !== 'self' && (dist > maxRange || needsReposition) && state.scene) {
+  if (ab.target !== 'self' && (dist > maxRange || needsReposition || !canHitFrom(enemy, target, ab)) && state.scene) {
     // Foes may move through each other's spaces (as in 5e), just never stop on one: a pack in a corridor no longer jams.
     const packmates = Object.values(state.entities).filter((o) => o.id !== enemyId && o.hp > 0 && o.faction === enemy.faction).map((o) => o.id)
     const grid = buildGrid(state.scene, { entities: Object.values(state.entities), ignore: [enemyId], passThrough: packmates })
     const field = flood(grid, { x: curX, z: curZ }, 100)
     let bestCell: GridPoint | null = tacticalPlan?.preferredMoveCell ?? null
     if (bestCell && grid.noStop?.has(idx(grid, bestCell.x, bestCell.z))) bestCell = null
+    // The plan only looks one move ahead. When nothing in reach is that close it picks the cell
+    // nearest as the crow flies, which inside a building can be the foe's own square: it would then
+    // stand there forever while the party is a wall away. Walk the real route toward reach instead.
+    if (bestCell && !canHitFrom(bestCell, target, ab)) bestCell = null
     let bestScore = Infinity
     let foundInRange = false
 
@@ -1433,7 +1443,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
           const walkDist = field.dist[ci]
           if (!Number.isFinite(walkDist) || grid.noStop?.has(ci)) continue
           const dTarget = chebyshev({ x: cx, z: cz }, target)
-          const inRange = dTarget <= maxRange
+          const inRange = dTarget <= maxRange && canHitFrom({ x: cx, z: cz }, target, ab)
           if (inRange) {
             if (!foundInRange || walkDist < bestScore) {
               foundInRange = true
@@ -1516,7 +1526,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   // Keep to the planned target (wounded, flanked, or the one the pack is on) when it is in reach;
   // otherwise take the most wounded hero in reach, and only then the nearest.
   const here = { x: curX, z: curZ }
-  const reachable = (h: Entity) => isWithinAbilityRange(here, h, pickBestEnemyAbility(here, h))
+  const reachable = (h: Entity) => canHitFrom(here, h, pickBestEnemyAbility(here, h))
   const planned = livingNow.find((h) => h.id === target.id && reachable(h))
   const wounded = [...livingNow].filter(reachable).sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0]
   const attackTarget = planned || wounded || livingNow[0]
@@ -1525,7 +1535,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
   }
 
   const canCastSelf = ab.target === 'self'
-  const inRange = attackTarget ? (canCastSelf || isWithinAbilityRange({ x: curX, z: curZ }, attackTarget, ab)) : false
+  const inRange = attackTarget ? (canCastSelf || canHitFrom({ x: curX, z: curZ }, attackTarget, ab)) : false
   if (attackTarget && inRange) {
     const chosenTarget = canCastSelf ? enemy : attackTarget
     const targetPos = { x: chosenTarget.x, z: chosenTarget.z }
@@ -1549,7 +1559,7 @@ function executeEnemyTurnSync(state: GameState, enemyId: string, events: EventSi
       pushCombatLog(state, events, `⚠️ ${enemy.name} gathers power for ${ab.name}! It will strike the marked area on its next turn, harder for the wait. Get clear!`)
       // Gathering power is a bonus action: it still makes an ordinary attack this turn if one reaches.
       const fallback = availableAbilities.find((a) => a.id !== ab.id && a.target !== 'self' && !(a.radius && a.radius >= 2) && !isRechargeAbility(a)
-        && a.kind === 'attack' && isWithinAbilityRange({ x: curX, z: curZ }, attackTarget, a))
+        && a.kind === 'attack' && canHitFrom({ x: curX, z: curZ }, attackTarget, a))
       if (!fallback) return
       ab = fallback
     }
@@ -2955,13 +2965,12 @@ export function applyDMResponseToState(
 
   if (dmResp.narration) {
     const sanitized = extractJsonAndSanitizeNarration(dmResp.narration)
-    cleanNarration = sanitized.cleanText || dmResp.narration
+    cleanNarration = sanitized.cleanText
 
     if (!effectsListRaw.some((e) => e.type === 'award_xp')) {
       const xpCall = sanitized.extractedCalls.find((c) => c.name === 'award_xp')
       const xpAmt =
         (xpCall ? Number(xpCall.args?.amount) || 0 : 0) ||
-        detectXpFromNarration(dmResp.narration) ||
         detectXpFromNarration(cleanNarration)
       if (xpAmt > 0) effectsListRaw.push({ type: 'award_xp', amount: xpAmt })
     }
@@ -2977,7 +2986,7 @@ export function applyDMResponseToState(
     }
 
     if (!effectsListRaw.some((e) => e.type === 'damage')) {
-      for (const td of detectCombatDamageFromText(dmResp.narration, state)) {
+      for (const td of detectCombatDamageFromText(cleanNarration, state)) {
         if (!effectsListRaw.some((e) => e.type === 'damage' && e.targetId === td.targetId)) {
           effectsListRaw.push({
             type: 'damage',

@@ -2385,6 +2385,37 @@ export function detectRecruitmentFromNarration(
   return null
 }
 
+/** Reads a tool call the model wrote as text instead of calling it: "default_api: award_xp{amount:100}",
+ *  "award_xp(amount=100, reason='x')" or "default_api.award_xp({"amount": 100})". Unknown names give null. */
+function parseLooseToolCall(text: string): { name: string; args: Record<string, unknown> } | null {
+  const t = text.trim().replace(/^print\((.*)\)$/s, '$1').replace(/^(?:call:\s*)?(?:default_api\s*[:.]\s*)?/i, '').trim()
+  const m = /^([a-z_][a-z0-9_]*)\s*(?:\(\s*([\s\S]*?)\s*\)|(\{[\s\S]*\}))\s*;?$/i.exec(t)
+  if (!m || !KNOWN_DM_TOOL_NAMES.has(m[1])) return null
+  let body = (m[2] ?? m[3] ?? '').trim()
+  if (!body) return { name: m[1], args: {} }
+  if (body.startsWith('{') && body.endsWith('}')) body = body.slice(1, -1)
+  try {
+    return { name: m[1], args: JSON.parse(`{${body}}`) }
+  } catch {
+    const args: Record<string, unknown> = {}
+    for (const pair of body.split(/,(?=\s*["']?[a-z_][a-z0-9_]*["']?\s*[:=])/i)) {
+      const kv = /^\s*["']?([a-z_][a-z0-9_]*)["']?\s*[:=]\s*([\s\S]*?)\s*$/i.exec(pair)
+      if (!kv || !kv[2] || kv[1] === '__proto__') return null
+      const raw = kv[2]
+      if (/^-?\d+(\.\d+)?$/.test(raw)) args[kv[1]] = Number(raw)
+      else if (/^(true|false)$/i.test(raw)) args[kv[1]] = raw.toLowerCase() === 'true'
+      else {
+        try { args[kv[1]] = JSON.parse(raw) } catch {
+          if (/^'[^']*'$/.test(raw)) args[kv[1]] = raw.slice(1, -1)
+          else if (/^[\w.-]+$/.test(raw)) args[kv[1]] = raw
+          else return null
+        }
+      }
+    }
+    return { name: m[1], args }
+  }
+}
+
 export const KNOWN_DM_TOOL_NAMES = new Set([
   'deal_damage',
   'heal_target',
@@ -2630,14 +2661,21 @@ export function extractJsonAndSanitizeNarration(rawText: string): {
       const parsed = JSON.parse(inner.trim())
       inspectParsedJson(parsed)
     } catch {
-      // ignore malformed
+      const loose = parseLooseToolCall(inner)
+      if (loose) extractedCalls.push(loose)
     }
     return ''
   })
 
   // Step 2: Strip fenced ```json ... ``` or ``` ... ``` blocks
-  working = working.replace(/```(?:json|javascript|ts|tool_call|tool_code)?\s*([\s\S]*?)```/gi, (full, inner) => {
+  working = working.replace(/```(json|javascript|ts|tool_call|tool_code|python)?\s*([\s\S]*?)```/gi, (full, lang, inner) => {
     const trimmedInner = inner.trim()
+    // A call written out as text, e.g. "default_api: award_xp{amount:100}" or "print(default_api.award_xp(amount=100))".
+    const loose = parseLooseToolCall(trimmedInner)
+    if (loose) {
+      extractedCalls.push(loose)
+      return ''
+    }
     if (trimmedInner.startsWith('{') || trimmedInner.startsWith('[')) {
       try {
         const parsed = JSON.parse(trimmedInner)
@@ -2647,18 +2685,25 @@ export function extractJsonAndSanitizeNarration(rawText: string): {
         return ''
       }
     }
-    // Also strip fenced tool call expressions like award_xp({"amount": 75})
-    const fnCallMatch = trimmedInner.match(/^([a-z_]+)\s*\(\s*(\{[\s\S]*\})\s*\)$/i)
-    if (fnCallMatch && KNOWN_DM_TOOL_NAMES.has(fnCallMatch[1])) {
-      try {
-        const args = JSON.parse(fnCallMatch[2])
-        extractedCalls.push({ name: fnCallMatch[1], args })
-      } catch {
-        // ignore
-      }
-      return ''
-    }
-    return full
+    return /^tool_(call|code)$/i.test(lang || '') ? '' : full
+  })
+
+  // A provider may append a command to the last sentence. Preserve prose on
+  // either side of simple calls, then discard any malformed command tails.
+  working = working.replace(/\bprint\(\s*default_api[^\n]*/gi, full => {
+    const loose = parseLooseToolCall(full)
+    if (loose) extractedCalls.push(loose)
+    return ''
+  })
+  working = working.replace(/\b(?:tool_(?:call|code)[ \t]*:?[ \t]*(?:default_api[ \t]*[:.][ \t]*)?|default_api[ \t]*[:.][ \t]*)([a-z_]\w*[ \t]*(?:\([^()\n]*\)|\{[^{}\n]*\}))/gi, (_, call) => {
+    const loose = parseLooseToolCall(call)
+    if (loose) extractedCalls.push(loose)
+    return ''
+  })
+  working = working.replace(/\b(?:tool_(?:call|code)\b[ \t]*:?[ \t]*|default_api[ \t]*[:.])([^\n]*)/gi, (_, tail) => {
+    const loose = parseLooseToolCall(tail)
+    if (loose) extractedCalls.push(loose)
+    return ''
   })
 
   // Step 3: Strip inline function call expressions like award_xp({"amount": 75}) or call:roll_check{...}

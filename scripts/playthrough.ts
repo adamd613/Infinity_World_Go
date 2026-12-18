@@ -245,7 +245,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
           // around it instead of issuing the same failed attack twelve times.
           if (!s.combat?.active && s.entities[foe.id]?.hp > 0) {
             const actor = s.entities[hero.id]
-            const grid = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id] })
+            const grid = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: friendsOf(s) })
             const field = flood(grid, actor)
             const near = adjacentReachable(grid, field, s.entities[foe.id])[0]
             if (near && (near.x !== actor.x || near.z !== actor.z)) {
@@ -348,25 +348,35 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         if (s.entities[down.id].hp <= 0) problems.push({ ...ctx, what: `could not Help ${down.name} up outside combat` })
       }
       // Leave by an exit.
-      const hero = party(s).find((p: any) => p.hp > 0)
+      let hero = party(s).find((p: any) => p.hp > 0)
+      if (!hero) { stats.wipes++; break }
       const exits = (s.scene.exits || []).filter((e: any) => !e.locked)
       if (!exits.length) {
         problems.push({ ...ctx, what: `no usable exit in ${s.scene.name} (${(s.scene.exits || []).length} locked)` })
       } else {
         const ex = exits[Math.floor(rand() * exits.length)]
-        const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: friendsOf(s) })
-        const f = flood(g, { x: hero.x, z: hero.z })
-        const spot = party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1) ? null : adjacentReachable(g, f, ex, 1)[0] ?? (Number.isFinite(f.dist[ex.z * g.w + ex.x]) && !g.noStop?.has(ex.z * g.w + ex.x) ? ex : null)
         const why: string[] = []
-        for (let leg = 0; spot && leg < 6 && cheb(s.entities[hero.id], ex) > 1; leg++) {
+        const atExit = () => party(s).find((p: any) => p.hp > 0 && cheb(p, ex) <= 1)
+        for (let leg = 0; leg < 6 && !atExit(); leg++) {
+          // A trap can drop the lead hero mid-route. Replan with a conscious survivor.
+          hero = party(s).find((p: any) => p.hp > 0)
+          if (!hero) break
+          const g = buildGrid(s.scene, { entities: Object.values(s.entities), ignore: [hero.id], passThrough: friendsOf(s) })
+          const f = flood(g, { x: hero.x, z: hero.z })
+          const spot = adjacentReachable(g, f, ex, 1)[0] ?? (Number.isFinite(f.dist[ex.z * g.w + ex.x]) && !g.noStop?.has(ex.z * g.w + ex.x) ? ex : null)
+          if (!spot) {
+            why.push('no free cell next to the exit')
+            if (process.env.DUMP_EXIT) writeFileSync(process.env.DUMP_EXIT, JSON.stringify({ s, ex, hero: hero.id }))
+            break
+          }
           const r = act(s, { action: 'move', actorId: hero.id, targetX: spot.x, targetZ: spot.z })
           why.push(...(r.systemMessages || []).filter((m: string) => !/ — |needs \d+ XP/.test(m)), ...(r.combatLines || []).slice(0, 1))
           s = r.state
           if (s.combat?.active) { why.push('combat started'); break }
         }
-        if (!spot && !party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1)) why.push(`no free cell next to the exit (exit cell walkable=${isWalkable(g, ex.x, ex.z)}, h=${s.scene.heights?.[ex.z * g.w + ex.x] ?? 0})`)
-        if (!party(s).some((p: any) => p.hp > 0 && cheb(p, ex) <= 1)) {
-          if (process.env.DUMP_EXIT && !spot) writeFileSync(process.env.DUMP_EXIT, JSON.stringify({ s, ex, hero: hero.id }))
+        if (!party(s).some((p: any) => p.hp > 0)) { stats.wipes++; break }
+        hero = atExit()
+        if (!hero) {
           problems.push({ ...ctx, what: `could not walk to exit: ${why.join(' | ').slice(0, 220)} [${s.scene.theme}/${s.scene.layout}]` })
         } else {
           const out = act(s, { action: 'travel_exit', actorId: hero.id, exitId: ex.id }) as any

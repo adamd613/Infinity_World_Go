@@ -7,7 +7,7 @@
 export interface StreamTag { mode: string; speaker?: string }
 
 const TAG_RE = /^\s*\[\[\s*(ambient|narration|dialogue|event)\s*(?::\s*([^\]\n]{1,60}))?\]\]\s*/i
-const STOP_MARKERS = ['```', '{"', '{\n', '[[', 'tool_code', 'print(']
+const STOP_MARKERS = ['```', '{"', '{\n', '[[', 'tool_code', 'tool_call', 'default_api', 'print(', '<tool_call>', '<tool_code>', '<function_call>']
 
 export class StreamSanitizer {
   private buf = ''
@@ -58,18 +58,21 @@ export class StreamSanitizer {
   private flush(final: boolean): void {
     let cut = this.buf.length
     let stop = false
-    for (const mk of STOP_MARKERS) {
-      const i = this.buf.indexOf(mk, this.sent)
-      if (i >= 0 && i < cut) {
-        cut = i
+    const pending = this.buf.slice(this.sent).replace(/[A-Z]/g, c => c.toLowerCase())
+    for (const marker of STOP_MARKERS) {
+      const offset = pending.indexOf(marker)
+      if (offset >= 0) {
+        cut = Math.min(cut, this.sent + offset)
         stop = true
+      } else if (!final) {
+        // Never emit a partial marker. Provider chunks can split at any character.
+        for (let n = Math.min(marker.length - 1, pending.length); n > 0; n--) {
+          if (pending.endsWith(marker.slice(0, n))) {
+            cut = Math.min(cut, this.buf.length - n)
+            break
+          }
+        }
       }
-    }
-    if (!stop && !final) {
-      // Keep back a trailing fragment that could be the start of a marker.
-      const tail = this.buf.slice(Math.max(this.sent, this.buf.length - 9))
-      const hold = /[`{\[]|tool_?c?o?d?e?$|print\(?$/.exec(tail)
-      if (hold) cut = this.buf.length - (tail.length - hold.index)
     }
     if (cut > this.sent) {
       this.onText(this.buf.slice(this.sent, cut))

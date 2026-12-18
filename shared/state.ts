@@ -831,7 +831,14 @@ export function enterScene(state: GameState, scene: SceneBlueprint): void {
   // A larger band of foes sometimes has a champion leading it: the strongest non-boss, picked from the scene id
   // so the same area always holds the same champion.
   const band = activeScene.enemies.map((e) => state.entities[e.id]).filter((e) => e && !e.isBoss && e.tier !== 'boss')
-  if (band.length >= 3 && !activeScene.enemies.some((e) => (e as any).isBoss)) {
+  // Check the instantiated enemies, since scene descriptors need only a template id.
+  const ordinaryGroup = band.length === activeScene.enemies.length
+  // Like bosses, groups are budgeted for four heroes. Early duos can lose
+  // most of a round to reviving a companion, especially against elites.
+  if (ordinaryGroup && band.length >= 2 && members.length <= 2 && partyLevel <= 4) {
+    for (const foe of band) foe.hp = foe.maxHp = Math.max(1, Math.round(foe.maxHp * 0.8))
+  }
+  if (ordinaryGroup && band.length >= 3) {
     let h = 0
     for (const ch of activeScene.id || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0
     if (h % 100 < 40) {
