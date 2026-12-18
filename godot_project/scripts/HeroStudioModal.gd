@@ -29,6 +29,11 @@ const PRESETS := [
 	{"title": "Cinder Tavern", "theme": "tavern", "text": "Sparks drift from the hearth of the Weary Ember Inn as hushed mercenaries eye a sealed relic chest."},
 	{"title": "Sanguine Court", "theme": "castle", "text": "Crimson banners hang above wet marble flagstones inside the high inquisitor's dusk citadel."},
 	{"title": "Abyssal Rift", "theme": "volcano", "text": "Basalt spires crackle over lakes of molten obsidian where fiendish scouts muster before a fractured gate."},
+	{"title": "Drowned Coast", "theme": "ocean", "text": "Your ship limps past a reef of broken masts while something vast circles beneath the hull."},
+	{"title": "Frostfang Pass", "theme": "glacier", "text": "Wind screams through a glacier pass where a frozen war-host still stands in the ice."},
+	{"title": "Neon Undercity", "theme": "cyberpunk", "text": "Rain hisses on neon signs as a courier with a stolen memory-core sprints past your stall."},
+	{"title": "Sky Isles", "theme": "sky", "text": "Your airship drifts between floating islands chained to a storm that never ends."},
+	{"title": "Dune Sea", "theme": "desert", "text": "A caravan's bones jut from the dunes beside a buried door carved with a jackal's face."},
 ]
 
 var vp: SubViewport
@@ -70,7 +75,8 @@ var _body_touched := false
 
 var title_edit: LineEdit
 var theme_label: Label
-var selected_theme: String = "crypt"
+## The DM always reads the premise to choose the setting (as in the original game); presets only fill in text.
+var selected_theme: String = "premise_driven"
 var premise_edit: TextEdit
 var status_lbl: Label
 
@@ -318,12 +324,10 @@ func _ready() -> void:
 		var pb := Button.new()
 		pb.text = str(p["title"])
 		var p_title: String = str(p["title"])
-		var p_theme: String = str(p["theme"])
 		var p_text: String = str(p["text"])
 		pb.pressed.connect(func() -> void:
 			title_edit.text = p_title
-			selected_theme = p_theme
-			theme_label.text = "Biome: %s" % p_theme.to_upper()
+			selected_theme = "premise_driven"
 			premise_edit.text = p_text
 		)
 		preset_row.add_child(pb)
@@ -337,7 +341,7 @@ func _ready() -> void:
 	title_edit.placeholder_text = "Realm Title"
 	spark_row.add_child(title_edit)
 	theme_label = Label.new()
-	theme_label.text = "Biome: CRYPT"
+	theme_label.text = "The DM picks the setting from your premise"
 	spark_row.add_child(theme_label)
 	var spark_btn := Button.new()
 	spark_btn.text = "✦ Spark Idea"
@@ -362,7 +366,7 @@ func _ready() -> void:
 	right_v.add_child(premise_edit)
 	premise_edit.text_changed.connect(func() -> void:
 		selected_theme = "premise_driven"
-		theme_label.text = "DM chooses biome"
+		theme_label.text = "The DM picks the setting from your premise"
 	)
 
 	status_lbl = Label.new()
@@ -404,9 +408,7 @@ func _ready() -> void:
 			_update_summary()
 		if d.has("title"):
 			title_edit.text = str(d.get("title", ""))
-		if d.has("theme"):
-			selected_theme = str(d.get("theme", "crypt")).to_lower()
-			theme_label.text = "Biome: %s" % selected_theme.to_upper()
+		selected_theme = "premise_driven"
 		if d.has("text"):
 			premise_edit.text = str(d.get("text", ""))
 		status_lbl.text = "AI Dungeon Master generated '%s'." % title_edit.text

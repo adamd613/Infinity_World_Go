@@ -1296,7 +1296,13 @@ func update_from_state(ent: Dictionary, path_cells: Array, in_combat: bool) -> v
 	# Append consecutive routes so a second click never cuts through a wall.
 	if path_cells.size() >= 2:
 		var start: Dictionary = path_cells[0]
-		if int(start.x) != grid_x or int(start.z) != grid_z:
+		var here := Vector2i(floori(global_position.x / tile_size), floori(global_position.z / tile_size))
+		var redirect := is_moving() and absi(int(start.x) - here.x) <= 1 and absi(int(start.z) - here.y) <= 1 \
+			and (int(start.x) != grid_x or int(start.z) != grid_z)
+		if redirect:
+			# A new order mid-walk: drop the rest of the old route and turn from where the body is.
+			path_queue.clear()
+		elif int(start.x) != grid_x or int(start.z) != grid_z:
 			snap_to_grid(int(start.x), int(start.z))
 		var fresh: Array[Dictionary] = []
 		var allowed_haz := {}

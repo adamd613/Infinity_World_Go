@@ -1387,6 +1387,10 @@ func set_hovered_entity(eid: String) -> void:
 
 
 ## Hold Alt: every interactable shows its ring and a bigger, always-on-top label; exit labels grow too.
+func is_walkable_cell(cell: Vector2i) -> bool:
+	return nav_grid != null and nav_grid.is_in_boundsv(cell) and not nav_grid.is_point_solid(cell)
+
+
 func set_reveal_all(on: bool) -> void:
 	reveal_all = on
 	for it_id: Variant in interactables_by_id.keys():

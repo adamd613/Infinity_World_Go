@@ -138,7 +138,7 @@ const NAV_ART := {
 }
 var conv_speaker_id: String = ""
 var chronicle_unread: bool = false
-var leave_dialog: ConfirmationDialog
+var leave_dialog: LeavePrompt
 var init_slots: Dictionary = {}
 var init_round_lbl: Label
 var init_end_btn: Button
@@ -375,7 +375,8 @@ func _ready() -> void:
 		forge_btn.disabled = b
 		continue_btn.disabled = b
 		if dm_weaving_card:
-			dm_weaving_card.visible = b and game_hud.visible and not GameBridge.game_state.is_empty()
+			# Only for a real DM reply: moving, attacking and other engine actions resolve on their own.
+			dm_weaving_card.visible = b and GameBridge.dm_reply_pending and game_hud.visible and not GameBridge.game_state.is_empty()
 		thinking_since = Time.get_ticks_msec() if b else 0
 		if not b and thinking_pill:
 			thinking_pill.visible = false
@@ -1797,6 +1798,11 @@ func _on_cell_hovered(cx: int, cz: int) -> void:
 	var hero: Dictionary = ents.get(GameBridge.active_entity_id, {})
 	var hx := int(hero.get("x", cx))
 	var hz := int(hero.get("z", cz))
+	# Mid-walk the server already has the hero at the destination: preview from where they really are.
+	var vis_cell := _hero_walking_cell()
+	if vis_cell.x >= 0:
+		hx = vis_cell.x
+		hz = vis_cell.y
 	last_hover_world = Vector3((float(cx) + 0.5) * scene_builder.tile_size, 0.0, (float(cz) + 0.5) * scene_builder.tile_size)
 
 	# 0ms Instant local A* breadcrumbs
@@ -1886,6 +1892,20 @@ func _return_camera_after_enemy(u: UnitController, my_seq: int) -> void:
 	var hero: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
 	if hero and is_instance_valid(hero) and not tactical_cam.cinematic:
 		tactical_cam.set_follow_target(hero, true)
+
+
+## The cell the active hero is walking through right now, or (-1, -1) when they're standing still.
+func _hero_walking_cell() -> Vector2i:
+	var u: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+	if not is_instance_valid(u) or not u.is_moving():
+		return Vector2i(-1, -1)
+	var ts := scene_builder.tile_size
+	var c := Vector2i(floori(u.global_position.x / ts), floori(u.global_position.z / ts))
+	if not scene_builder.is_walkable_cell(c):
+		# Rounding a corner can put the body over a wall cell for a moment: use the next waypoint's cell.
+		var nxt: Vector3 = u.path_queue[0].point if not u.path_queue.is_empty() else u.global_position
+		c = Vector2i(floori(nxt.x / ts), floori(nxt.z / ts))
+	return c
 
 
 func _unit_hover_lines(eid: String) -> Array[String]:
@@ -2245,6 +2265,13 @@ func _on_ground_clicked(cx: int, cz: int) -> void:
 		scene_builder.vfx_manager.spawn_click_ring(wp, UIStyle.GOLD_LIGHT)
 	AudioManager.play_sfx("SFX_UiClick")
 	tactical_cam.follow_paused_by_pan = false
+	# A new order mid-walk (out of combat) starts from where the hero is now, not from the old destination.
+	var walking := _hero_walking_cell()
+	if walking.x >= 0 and not bool(GameBridge.game_state.get("combat", {}).get("active", false)):
+		var ent: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+		if not ent.is_empty():
+			ent["x"] = walking.x
+			ent["z"] = walking.y
 	GameBridge.send_action("move", {"targetX": cx, "targetZ": cz}, false)
 
 
@@ -2393,6 +2420,7 @@ func _submit_dm_prompt() -> void:
 func _send_player_message(txt: String) -> void:
 	if GameBridge.is_busy or not GameBridge.pending_check.is_empty():
 		return
+	prompt_open = false
 	for chip in quick_chips_row.get_children():
 		chip.disabled = true
 	_append_log("player", txt)
@@ -2415,14 +2443,9 @@ func _build_dialogue_stage() -> void:
 	dialogue_stage.leave_requested.connect(_end_conversation)
 	bottom_action_bar.resized.connect(_place_dialogue_stage)
 	_place_dialogue_stage()
-	leave_dialog = ConfirmationDialog.new()
-	leave_dialog.title = "Leave the conversation?"
-	leave_dialog.dialog_text = "Walk away from this conversation?"
-	leave_dialog.ok_button_text = "Leave"
-	leave_dialog.cancel_button_text = "Stay"
+	leave_dialog = LeavePrompt.new("Leave the conversation?", "Walk away from this conversation?", "Leave", "Stay")
 	leave_dialog.confirmed.connect(_end_conversation)
-	UIStyle.style_dialog(leave_dialog)
-	add_child(leave_dialog)
+	game_hud.add_child(leave_dialog)
 	# Leaving is asked only from the ✕ in the corner or Escape, never from a stray click in the world.
 	dialogue_stage.close_requested.connect(_ask_leave_conversation)
 
@@ -2461,6 +2484,7 @@ func _present_dm(text: String, pres: Dictionary) -> void:
 	var options: Array = split.options
 	if body.is_empty() and options.is_empty():
 		return
+	prompt_open = not options.is_empty()
 	var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
 	var mode := str(pres.get("mode", ""))
 	if mode.is_empty():
@@ -3032,6 +3056,27 @@ func _run_autotest_sequence() -> void:
 				await get_tree().process_frame
 			await get_tree().create_timer(0.3).timeout
 			print("[IWAutoTest] GROUND Gap=%.3f" % absf(u.global_position.y - scene_builder.get_world_y(u.global_position.x, u.global_position.z)))
+			# A second order mid-walk turns the hero from where they are, not from the first destination.
+			var h2: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+			var sx := int(h2.get("x", hx))
+			var sz := int(h2.get("z", hz))
+			_on_ground_clicked(sx, sz + 4)
+			var t_wait := Time.get_ticks_msec()
+			while not u.is_moving() and Time.get_ticks_msec() - t_wait < 3000:
+				await get_tree().process_frame
+			await get_tree().create_timer(0.35).timeout
+			var mid_cell := _hero_walking_cell()
+			while GameBridge.is_busy:
+				await get_tree().process_frame
+			_on_ground_clicked(sx + 3, sz + 1)
+			t_wait = Time.get_ticks_msec()
+			while GameBridge.is_busy and Time.get_ticks_msec() - t_wait < 3000:
+				await get_tree().process_frame
+			var h3: Dictionary = GameBridge.game_state.get("entities", {}).get(GameBridge.active_entity_id, {})
+			var path_after: Array = GameBridge.last_paths.get(GameBridge.active_entity_id, [])
+			print("[IWAutoTest] REDIRECT Mid=%s Start=%s End=%d,%d" % [str(mid_cell), str(path_after[0] if not path_after.is_empty() else "?"), int(h3.get("x", -1)), int(h3.get("z", -1))])
+			while u.is_moving():
+				await get_tree().process_frame
 
 	if not await _test_dm_presentation():
 		push_error("DM presentation (narration, dialogue, leave) failed")
@@ -3789,7 +3834,34 @@ func _update_thinking_pill() -> void:
 var reveal_hold_for_test := false
 
 
+## True while the DM's last reply offered choices the player hasn't answered yet.
+var prompt_open := false
+
+
+## When those choices have left the screen (the player walked off or dismissed them) and the place to answer
+## them is hidden, the Chronicle button (or the Story tab) glows until they look.
+func _update_prompt_glow() -> void:
+	var waiting := prompt_open and game_hud.visible and not dialogue_stage.is_showing()
+	var glow_btn: Button = null
+	if waiting and dm_collapsed:
+		glow_btn = dm_collapse_btn
+	elif waiting and log_filter == "combat":
+		glow_btn = story_tab_btn
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)
+	for b: Button in [dm_collapse_btn, story_tab_btn]:
+		if b == glow_btn:
+			b.self_modulate = Color(1.0, 0.9, 0.55).lerp(Color(1.6, 1.3, 0.6), pulse)
+			b.tooltip_text = "The story is waiting on your choice. Open it to answer."
+		elif b.self_modulate != Color.WHITE:
+			b.self_modulate = Color.WHITE
+			if b == dm_collapse_btn:
+				_refresh_chronicle_arrow()
+			else:
+				b.tooltip_text = ""
+
+
 func _process(_delta: float) -> void:
+	_update_prompt_glow()
 	_update_thinking_pill()
 	if not is_instance_valid(scene_builder) or not is_instance_valid(game_hud):
 		return

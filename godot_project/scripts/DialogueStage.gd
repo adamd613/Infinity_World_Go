@@ -340,7 +340,9 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 		_reveal_tw.kill()
 	_ready_voice_hook()
 	var serial := _serial
-	if _voice_sync() and mode != "ambient":
+	var voiced := _voice_sync() and (mode != "ambient" or GameBridge.speech_coming)
+	GameBridge.speech_coming = false
+	if voiced:
 		# Wait for the narrator's voice, then reveal the words at its pace. If no voice comes
 		# (an error, or speech switched off), show the text after a short wait anyway.
 		body_lbl.visible_ratio = 0.0

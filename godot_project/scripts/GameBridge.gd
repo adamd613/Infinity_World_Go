@@ -12,6 +12,10 @@ var dm_serial: int = 0
 var dm_reply_pending: bool = false
 signal health_checked(ok: bool, info: Dictionary)
 signal state_updated(state: Dictionary, walked_paths: Dictionary)
+## The routes walked in the last action, per entity id (for tests and previews).
+var last_paths: Dictionary = {}
+## True between a DM reply that will be read aloud and its subtitles starting.
+var speech_coming := false
 signal narration_received(text: String)
 signal system_message_received(text: String)
 signal combat_line_received(text: String)
@@ -422,10 +426,10 @@ func send_dm_chat(message: String, kind: String = "action") -> void:
 		"kind": kind,
 		"actorId": active_entity_id,
 	}
+	dm_reply_pending = true
 	_set_busy(true)
 	dm_serial += 1
 	var my_serial := dm_serial
-	dm_reply_pending = true
 	status_changed.emit("AI Dungeon Master is weaving your fate...")
 	var on_done := func(ok: bool, code: int, data: Dictionary) -> void:
 		if my_serial != dm_serial:
@@ -865,6 +869,7 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("walkedPaths") and typeof(data["walkedPaths"]) == TYPE_ARRAY == false and typeof(data["walkedPaths"]) == TYPE_DICTIONARY:
 		walked_paths = data["walkedPaths"]
 
+	last_paths = walked_paths
 	state_updated.emit(game_state, walked_paths)
 
 	var ftexts: Array = data.get("floatingTexts", []) if typeof(data.get("floatingTexts")) == TYPE_ARRAY else []
@@ -903,6 +908,8 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	last_presentation = data.get("presentation", {}) if typeof(data.get("presentation")) == TYPE_DICTIONARY else {}
 	var nar := str(data.get("narration", "")).strip_edges()
 	if not nar.is_empty():
+		# Tell the subtitles whether a voice will read this reply, so they wait for it in every mode.
+		speech_coming = speak_narration and bool(Prefs.get_v("auto_read_dm")) and AudioManager.voice_enabled
 		if not opening:
 			narration_received.emit(nar)
 		if speak_narration and bool(Prefs.get_v("auto_read_dm")):
