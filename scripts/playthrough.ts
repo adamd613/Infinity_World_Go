@@ -28,6 +28,8 @@ let lastAct = ''
 function act(state: any, payload: any): any {
   stats.steps++
   lastAct = payload.action
+  ;((globalThis as any).__hist ||= []).push(`${payload.action} ${payload.abilityId || ''} ${payload.actorId || ''}->${payload.targetId || ''} ${payload.targetX ?? ''},${payload.targetZ ?? ''}`)
+  if ((globalThis as any).__hist.length > 30) (globalThis as any).__hist.shift()
   const out = executeGameAction({ ...payload, state } as any)
   for (const m of out.systemMessages || []) stats.msgs.set(m.replace(/\d+/g, '#').slice(0, 90), (stats.msgs.get(m.replace(/\d+/g, '#').slice(0, 90)) || 0) + 1)
   return out
@@ -60,6 +62,22 @@ function check(s: any, ctx: Omit<Problem, 'what'>) {
   const g = buildGrid(sc)
   for (const e of Object.values(s.entities) as any[]) {
     if (e && e.hp > 0 && !isWalkable(g, e.x, e.z)) add(`${e.name} stands inside an obstacle at ${e.x},${e.z} in ${sc.theme} after ${lastAct} (${sc.surfaces?.find((t: any) => t.x === e.x && t.z === e.z)?.type ?? "solid"})`)
+  }
+  // Every living foe must be reachable from the party, or a fight can never end.
+  const lead = party(s).find((p: any) => p.hp > 0)
+  if (lead && !sc.isCamp) {
+    const f = flood(g, { x: lead.x, z: lead.z })
+    const ok = (x: number, z: number) => x >= 0 && z >= 0 && x < g.w && z < g.d && Number.isFinite(f.dist[z * g.w + x])
+    for (const e of hostiles(s)) {
+      if (![[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => ok(e.x + a, e.z + b))) {
+        const k = `${sc.id}|${e.id}`
+        if (!(globalThis as any).__walled?.has(k)) {
+          ;((globalThis as any).__walled ||= new Set()).add(k)
+          if (process.env.DUMP_WALLED) writeFileSync(process.env.DUMP_WALLED, JSON.stringify({ scene: sc, hero: { x: lead.x, z: lead.z }, foe: { x: e.x, z: e.z }, history: (globalThis as any).__hist }))
+          add(`${e.name} walled off from the party after ${lastAct} in ${sc.theme}/${sc.layout ?? ''} (${(s.log || []).slice(-3).map((l: any) => String(l.text).slice(0, 80)).join(' | ')})`)
+        }
+      }
+    }
   }
   if (s.combat?.active) {
     const order = s.combat.order || []
@@ -214,7 +232,9 @@ for (let c = 0; c < CAMPAIGNS; c++) {
       // Fight whatever is here: walk at the nearest enemy until combat starts.
       let tries = 0
       while (hostiles(s).length && tries++ < 12) {
-        const hero = party(s).find((p: any) => p.hp > 0)
+        // Whoever is closest to a foe goes first, as a player would (a companion may be in the doorway).
+        const alive = party(s).filter((p: any) => p.hp > 0)
+        const hero = alive.map((h: any) => ({ h, d: Math.min(...hostiles(s).map((e: any) => cheb(e, h))) })).sort((a: any, b: any) => a.d - b.d)[0]?.h
         if (!hero) break
         if (!s.combat?.active) {
           const foe = pickFoe(s, hero)
@@ -254,6 +274,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         let hr = ''
         for (let dz = -1; dz <= 1; dz++) { for (let dx = -1; dx <= 1; dx++) { const x = hero.x + dx, z = hero.z + dz; hr += x < 0 || z < 0 || x >= g.w || z >= g.d ? '#' : !isWalkable(g, x, z) ? 'X' : String(s.scene.heights?.[z * g.w + x] ?? 0) + (g.stairs?.has(z * g.w + x) ? 's' : '') } hr += '/' }
         if (process.env.DUMP_NOFIGHT) writeFileSync(process.env.DUMP_NOFIGHT, JSON.stringify(s))
+        if (process.env.DUMP_STUCK) writeFileSync(process.env.DUMP_STUCK, JSON.stringify({ scene: s.scene, hero: { x: party(s)[0].x, z: party(s)[0].z }, foe: { x: hostiles(s)[0]?.x, z: hostiles(s)[0]?.z }, history: (globalThis as any).__hist, ents: Object.values(s.entities).map((e: any) => [e.name, e.x, e.z, e.hp, e.faction]) }))
         problems.push({ ...ctx, what: `could not start or finish a fight: ${detail.join(' ; ')} scene=${s.scene.theme}/${s.scene.layout} hero ${hero.name}@${hero.x},${hero.z} [${hr}] reach-with-entities=${reach} neighbours=${near.join(',')} combat=${s.combat?.active}` })
       }
       if (!party(s).some((p: any) => p.hp > 0)) {

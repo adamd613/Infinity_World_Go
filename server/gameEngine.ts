@@ -3118,6 +3118,12 @@ export function applyDMResponseToState(
     })
   }
 
+  // The DM moved the party but said nothing: describe the arrival rather than leave the player in silence.
+  let arrivalNote = ''
+  if (!cleanNarration.trim() && !dmResp.error && state.scene && state.scene.id !== rawState?.scene?.id) {
+    arrivalNote = buildZoneArrivalMessage(state, state.scene, { mode: 'travel' })
+    state.log.push(makeLog('dm', arrivalNote, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
+  }
   if (state.scene?.id !== rawState?.scene?.id && !state.combat.active) addBanter(state, events, 'scene_enter')
   ensurePersonalQuests(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
@@ -3125,10 +3131,10 @@ export function applyDMResponseToState(
   return {
     ok: !dmResp.error,
     state,
-    narration: cleanNarration || (dmResp.error ? `AI DM Notice: ${dmResp.error}` : ''),
+    narration: cleanNarration || arrivalNote || (dmResp.error ? `AI DM Notice: ${dmResp.error}` : ''),
     systemMessages: events.systemMessages,
     combatLines: events.combatLines,
-    choices: extractChoicesFromNarration(cleanNarration),
+    choices: extractChoicesFromNarration(cleanNarration || arrivalNote),
     rolls: events.rolls,
     floatingTexts: events.floatingTexts,
     actionAnims: events.actionAnims,

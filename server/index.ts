@@ -904,7 +904,7 @@ Return JSON strictly matching this schema:
             return JSON.parse(resp.text)
           }
         } catch (mErr: any) {
-          console.warn('Infinity World request failed or was interrupted.')
+          console.warn('Infinity World request failed or was interrupted.', process.env.IW_DEBUG_ERRORS ? `${model}: ${String(mErr?.message || mErr).slice(0, 200)}` : '')
         }
       }
     } else if (openaiKey) {
@@ -1011,7 +1011,7 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
     ensureFacings(initialGameState)
       res.json(initialGameState)
   } catch (err: any) {
-    console.warn('Infinity World request failed or was interrupted.')
+    console.warn('Infinity World request failed or was interrupted.', process.env.IW_DEBUG_ERRORS ? err?.stack : '')
     res.status(500).json({ error: "Request could not be completed" })
   }
 })

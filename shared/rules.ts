@@ -2068,6 +2068,8 @@ export function createPartyMember(
     equipment?: EquippedGear
   }
 ): Entity {
+  // An unknown class (an old save, a hand-edited hero) plays as a Vanguard instead of failing the game.
+  if (!ARCHETYPES[archetype]) archetype = 'vanguard'
   const arch = ARCHETYPES[archetype]
   const targetLevel = options?.level && options.level > 1 ? options.level : 1
   let hp = options?.maxHp && options.maxHp > 0 ? options.maxHp : maxHpFor(arch, targetLevel)

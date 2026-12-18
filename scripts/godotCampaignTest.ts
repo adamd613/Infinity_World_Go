@@ -1,10 +1,10 @@
-import { buildGrid, isWalkable } from '../shared/grid.js'
+import { buildGrid, idx, isWalkable, mainRegion } from '../shared/grid.js'
 import { resolveSurfaceAlchemy } from '../shared/surfaceAlchemy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyDMResponseToState, executeGameAction } from '../server/gameEngine.js'
 import { createStarterGameState, enterScene } from '../shared/state.js'
-import { defaultSpec, generateScene } from '../shared/sceneBuilder.js'
+import { defaultSpec, generateScene, THEMES } from '../shared/sceneBuilder.js'
 import { detectCheckPrompt } from '../server/checks.js'
 
 test('DM remembers the player and grants each reward once', () => {
@@ -214,6 +214,18 @@ test('travelling through an exit arrives somewhere even when the DM sends no new
   assert.equal(chat.state.scene.id, after.state.scene.id)
 })
 
+test('a silent DM reply to a journey still describes the arrival', () => {
+  const state = createStarterGameState()
+  const exit = state.scene.exits[0]
+  for (const id of Object.keys(state.entities)) if (state.entities[id].faction === 'enemy') state.entities[id].hp = 0
+  for (const id of state.partyIds) { state.entities[id].x = exit.x; state.entities[id].z = exit.z }
+  const out = executeGameAction({ state, action: 'travel_exit', exitId: exit.id, actorId: state.leaderId } as any)
+  const prompt = `The party leads the party along the path '${exit.label}' toward Gullhaven, transitioning to the new location.`
+  const after = applyDMResponseToState(out.state, { narration: '' } as any, { kind: 'action', message: prompt })
+  assert.notEqual(after.state.scene.id, state.scene.id)
+  assert.ok(after.narration.trim().length > 20, 'arrival narration')
+})
+
 test('winning a fight asks the DM for an aftermath naming the fallen foes', () => {
   let out: any
   let lastName = ''
@@ -234,4 +246,26 @@ test('winning a fight asks the DM for an aftermath naming the fallen foes', () =
   assert.equal(out.state.combat.active, false, 'the last foe falls')
   assert.ok(out.needsDmFollowUp)
   assert.match(out.dmFollowUpPrompt || '', new RegExp(lastName))
+})
+
+test('finding a secret cache never seals a foe or townsperson into a nook', () => {
+  const realRandom = Math.random
+  let seed = 1
+  Math.random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  try {
+    for (const theme of THEMES) {
+      for (let i = 0; i < 6; i++) {
+        const sc = generateScene(sanitizeSpec({ theme, difficulty: (['light', 'medium', 'hard'] as const)[i % 3], partyLevel: 1 + (i % 3), name: `${theme} ${i}` } as any))
+        for (const it of sc.interactables) it.hidden = false
+        const g = buildGrid(sc, { entities: [] })
+        const region = mainRegion(g)
+        for (const u of [...sc.enemies, ...(sc.npcs || [])]) {
+          const raised = (sc.heights?.[idx(g, u.x, u.z)] ?? 0) > 0
+          assert.ok(region[idx(g, u.x, u.z)] || raised, `${u.name} cut off in ${theme} #${i} at ${u.x},${u.z}`)
+        }
+      }
+    }
+  } finally {
+    Math.random = realRandom
+  }
 })

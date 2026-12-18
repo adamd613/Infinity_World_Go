@@ -42,7 +42,7 @@ import { OBSTACLE_HEIGHT } from './types.js'
 import { Rng, hashString, mulberry32 } from './dice.js'
 import { ABILITIES, ENEMY_TEMPLATES, ENEMY_TEMPLATE_IDS, getScaledEnemyStats } from './rules.js'
 import { PARTY_LEVEL_THRESHOLDS, getEncounterMultiplier, getPartyThresholds, calculateEncounterRating, formatCr, xpToCr } from './combatRating.js'
-import { buildGrid, flood, idx, inBounds, mainRegion, nearestFree } from './grid.js'
+import { buildGrid, flood, idx, inBounds, lineOfSight, mainRegion, nearestFree } from './grid.js'
 import { generateScenePuzzle } from './puzzles.js'
 import { inferExitKind, normalizeSceneExits } from './sceneTransitions.js'
 
@@ -10573,8 +10573,48 @@ export function generateScene(spec: SceneSpec, id?: string): SceneBlueprint {
   return scene
 }
 
+/** A secret cache is invisible to the pathing until someone finds it, and then it blocks its cell.
+ *  One tucked into a cottage corner could seal off the nook behind it, with a foe inside who could
+ *  then never be reached. Move any such cache to a spot where finding it cuts nothing off. */
+function keepSecretsFromSealingRooms(scene: SceneBlueprint): void {
+  const regionSize = (sc: SceneBlueprint) => {
+    const r = mainRegion(buildGrid(sc, { entities: [] }))
+    let n = 0
+    for (let i = 0; i < r.length; i++) n += r[i]
+    return n
+  }
+  for (const it of scene.interactables || []) {
+    if (!it.hidden) continue
+    const before = regionSize(scene)
+    const revealedLoses = (x: number, z: number) => {
+      const ox = it.x, oz = it.z
+      it.x = x; it.z = z; it.hidden = false
+      const lost = before - regionSize(scene)
+      it.x = ox; it.z = oz; it.hidden = true
+      return lost > 1
+    }
+    if (!revealedLoses(it.x, it.z)) continue
+    const g = buildGrid(scene, { entities: [] })
+    const region = mainRegion(g)
+    const used = new Set<number>()
+    for (const o of scene.interactables) if (o !== it) used.add(idx(g, o.x, o.z))
+    for (const e of [...scene.enemies, ...(scene.npcs || []), ...scene.partySpawns, ...scene.exits]) used.add(idx(g, e.x, e.z))
+    let moved = false
+    for (let r = 1; r < Math.max(g.w, g.d) && !moved; r++) {
+      for (let dx = -r; dx <= r && !moved; dx++)
+        for (let dz = -r; dz <= r && !moved; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+          const x = it.x + dx, z = it.z + dz
+          if (!inBounds(g, x, z) || !region[idx(g, x, z)] || used.has(idx(g, x, z))) continue
+          if (!revealedLoses(x, z)) { it.x = x; it.z = z; moved = true }
+        }
+    }
+  }
+}
+
 /** Party start cells must sit in the main walkable area: never on a ledge with no stairs down. */
 function keepSpawnsReachable(scene: SceneBlueprint): void {
+  keepSecretsFromSealingRooms(scene)
   const g = buildGrid(scene, { entities: [] })
   const region = mainRegion(g)
   const taken = new Set<number>()
@@ -10588,8 +10628,18 @@ function keepSpawnsReachable(scene: SceneBlueprint): void {
   for (const e of scene.enemies) {
     const i = idx(g, e.x, e.z)
     // Archers and casters may keep a perch out of reach: they can still shoot, and be shot.
-    const shooter = (ENEMY_TEMPLATES[e.template]?.abilities || []).some((a) => (ABILITIES[a]?.range || 1) >= 4)
-    if ((region[i] || (shooter && inBounds(g, e.x, e.z) && Number.isFinite(g.cost[i]))) && !taken.has(i)) {
+    // A perch counts only if it overlooks open ground the party can stand on: a shooter sealed
+    // inside a room of furniture can neither be reached nor fire, and the fight could never end.
+    const range = Math.max(1, ...(ENEMY_TEMPLATES[e.template]?.abilities || []).map((a) => ABILITIES[a]?.range || 1))
+    const overlooks = () => {
+      for (let x = e.x - range; x <= e.x + range; x++)
+        for (let z = e.z - range; z <= e.z + range; z++)
+          if (inBounds(g, x, z) && region[idx(g, x, z)] && lineOfSight(g, { x: e.x, z: e.z }, { x, z })) return true
+      return false
+    }
+    const raised = (scene.heights?.[i] ?? 0) > 0
+    const shooter = range >= 4 && raised && inBounds(g, e.x, e.z) && Number.isFinite(g.cost[i]) && overlooks()
+    if ((region[i] || shooter) && !taken.has(i)) {
       taken.add(i)
       continue
     }
@@ -10599,6 +10649,20 @@ function keepSpawnsReachable(scene: SceneBlueprint): void {
       e.z = spot.z
     }
     taken.add(idx(g, e.x, e.z))
+  }
+  // Townsfolk too: someone stranded behind crates could never be talked to.
+  for (const n of scene.npcs || []) {
+    const i = idx(g, n.x, n.z)
+    if (inBounds(g, n.x, n.z) && region[i] && !taken.has(i)) {
+      taken.add(i)
+      continue
+    }
+    const spot = nearestFree(g, n.x, n.z, taken)
+    if (spot) {
+      n.x = spot.x
+      n.z = spot.z
+    }
+    taken.add(idx(g, n.x, n.z))
   }
   // A ledge or a late prop can isolate the exit after the layout pass.
   // Keep border portals in place when a reachable cell is already beside them.
