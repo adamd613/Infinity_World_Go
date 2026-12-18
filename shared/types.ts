@@ -1359,6 +1359,8 @@ export interface PendingTravel {
   exitId: string
   side?: 'north' | 'south' | 'east' | 'west'
   kind?: ExitKind
+  /** Where the exit's sign says it goes, for a fallback area if the DM's reply brings no new scene. */
+  destination?: string
 }
 
 export interface SceneAmbient {

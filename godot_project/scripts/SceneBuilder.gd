@@ -1364,9 +1364,10 @@ func _spawn_exit_trail(pos: Vector3, outward: Vector3, rot_deg: float) -> void:
 		cm.material = stone_mat
 		stone.mesh = cm
 		var wobble := 0.18 if i % 2 == 0 else -0.18
-		stone.position = pos + outward * (-0.6 + i * 0.55) + side_vec * wobble + Vector3(0, 0.03, 0)
+		# Stepping stones lead away beyond the exit square, so the square itself reads as clear ground.
+		stone.position = pos + outward * (0.6 + i * 0.5) + side_vec * wobble + Vector3(0, 0.03, 0)
 		static_scene_container.add_child(stone)
-	_place_cached_prop("it_sign", pos - outward * 0.2 + side_vec * 0.7, rot_deg, 1.3, weathered_wood_mat)
+	_place_cached_prop("it_sign", pos + outward * 0.55 + side_vec * 0.8, rot_deg, 1.3, weathered_wood_mat)
 	var glow := MeshInstance3D.new()
 	var gm := CylinderMesh.new()
 	gm.top_radius = 0.9

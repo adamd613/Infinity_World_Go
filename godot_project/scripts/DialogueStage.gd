@@ -18,7 +18,8 @@ const SUBTITLE_TEXT := Color(0.95, 0.89, 0.70, 1.0)
 ## Extra space between the subtitles and the bottom bar, so they clear the hints and dock above it.
 const LIFT := 72.0
 ## Short lines (combat beats, system notes) stack this deep before the oldest drops off.
-const FEED_LINES := 3
+## One line at a time: stacking pushed older lines up the screen as new ones arrived.
+const FEED_LINES := 1
 
 var mode: String = ""
 var bottom_margin: float = 150.0
@@ -104,6 +105,9 @@ func _ready() -> void:
 	body_lbl = RichTextLabel.new()
 	body_lbl.bbcode_enabled = true
 	body_lbl.fit_content = true
+	# Lay out the whole text first and reveal characters in place. The default trims before shaping,
+	# which re-centres and re-wraps every line as words arrive, so the text drifts while it is read.
+	body_lbl.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	body_lbl.scroll_active = false
 	body_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	body_lbl.add_theme_font_override("normal_font", UIStyle.font_body())

@@ -181,3 +181,35 @@ test('camp swaps exchange both positions and protect the leader from dismissal',
   assert.equal(dismissed.entities[memberId], undefined)
   assert.ok(!dismissed.campPartyIds?.includes(memberId))
 })
+
+test('a dead foe cannot be attacked again and pays XP only once', () => {
+  let state = createStarterGameState()
+  const hero = state.entities[state.leaderId]
+  const foeId = Object.keys(state.entities).find((id) => state.entities[id].faction === 'enemy')!
+  const foe = state.entities[foeId]
+  foe.x = hero.x + 1; foe.z = hero.z
+  foe.hp = 0
+  const before = hero.xp || 0
+  for (let i = 0; i < 3; i++) {
+    state = executeGameAction({ state, action: 'ability', abilityId: 'attack', actorId: state.leaderId, targetId: foeId } as any).state
+  }
+  assert.ok((state.entities[state.leaderId].xp || 0) - before <= (foe.xpValue || 60), 'XP is paid at most once')
+  const log = JSON.stringify(state.log?.slice(-6) ?? [])
+  assert.match(log, /already dead/)
+})
+
+test('travelling through an exit arrives somewhere even when the DM sends no new scene', () => {
+  let state = createStarterGameState()
+  const exit = state.scene.exits[0]
+  for (const id of state.partyIds) { state.entities[id].x = exit.x; state.entities[id].z = exit.z }
+  for (const id of Object.keys(state.entities)) if (state.entities[id].faction === 'enemy') state.entities[id].hp = 0
+  state.combat.active = false
+  const from = state.scene.id
+  const out = executeGameAction({ state, action: 'travel_exit', exitId: exit.id, actorId: state.leaderId } as any)
+  assert.equal(out.state.scene.id, from)
+  const prompt = `The party leads the party along the path '${exit.label}' toward somewhere, transitioning to the new location.`
+  const after = applyDMResponseToState(out.state, { narration: 'You return to the bazaar.' } as any, { kind: 'action', message: prompt })
+  assert.notEqual(after.state.scene.id, from)
+  const chat = applyDMResponseToState(after.state, { narration: 'Nothing happens.' } as any, { kind: 'action', message: 'look around' })
+  assert.equal(chat.state.scene.id, after.state.scene.id)
+})

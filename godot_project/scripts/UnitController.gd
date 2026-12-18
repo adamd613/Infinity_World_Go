@@ -446,22 +446,34 @@ func _head_fit(sk: Skeleton3D) -> Dictionary:
 	var min_z := INF
 	var max_z := -INF
 	var top := -INF
-	for n in sk.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi.mesh == null or not sk.is_ancestor_of(mi):
-			continue
-		var xf := sk.global_transform.affine_inverse() * mi.global_transform
-		for si in mi.mesh.get_surface_count():
-			var verts: PackedVector3Array = mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
-			for v in verts:
-				var p := xf * v
-				if p.y < by:
-					continue
-				min_x = minf(min_x, p.x)
-				max_x = maxf(max_x, p.x)
-				min_z = minf(min_z, p.z)
-				max_z = maxf(max_z, p.z)
-				top = maxf(top, p.y)
+	# Only the head itself counts: vertices skinned mostly to the head bone (or its children).
+	# Everything above the neck used to count, so a quiver, raised weapon or shoulder spikes
+	# widened the "head" and pulled the hat backwards off it.
+	var head_bones := {bi: true}
+	for b in sk.get_bone_count():
+		var pb := sk.get_bone_parent(b)
+		while pb >= 0:
+			if pb == bi:
+				head_bones[b] = true
+				break
+			pb = sk.get_bone_parent(pb)
+	# GDScript lambdas copy captured locals, so collect the bounds in a dictionary.
+	var bb := {"min_x": INF, "max_x": -INF, "min_z": INF, "max_z": -INF, "top": -INF}
+	for pass_i in 2:
+		_scan_head(sk, by, head_bones, pass_i == 1, func(p: Vector3) -> void:
+			bb.min_x = minf(bb.min_x, p.x)
+			bb.max_x = maxf(bb.max_x, p.x)
+			bb.min_z = minf(bb.min_z, p.z)
+			bb.max_z = maxf(bb.max_z, p.z)
+			bb.top = maxf(bb.top, p.y)
+		)
+		if bb.top != -INF:
+			break
+	min_x = bb.min_x
+	max_x = bb.max_x
+	min_z = bb.min_z
+	max_z = bb.max_z
+	top = bb.top
 	if top == -INF:
 		return {"offset": Vector3.ZERO, "scale": world_scale}
 	var width := maxf(max_x - min_x, max_z - min_z) * 0.92
@@ -470,6 +482,49 @@ func _head_fit(sk: Skeleton3D) -> Dictionary:
 	var offset := bone_rest.affine_inverse() * anchor
 	_head_fits[key] = {"offset": offset, "width_skel": width}
 	return {"offset": offset, "scale": width * world_scale * HEAD_FIT / 0.25}
+
+
+## Calls `visit` with each vertex (in skeleton space) that belongs to the head: skinned mostly to one
+## of `bones`, or, with `any_above`, every vertex above the neck (for models without usable skin data).
+func _scan_head(sk: Skeleton3D, by: float, bones: Dictionary, any_above: bool, visit: Callable) -> void:
+	for n in sk.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not sk.is_ancestor_of(mi):
+			continue
+		var xf := sk.global_transform.affine_inverse() * mi.global_transform
+		var skin := mi.skin
+		for si in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(si)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var vb: Variant = arrays[Mesh.ARRAY_BONES]
+			var vw: Variant = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := 0
+			if not any_above and vb != null and vw != null and verts.size() > 0:
+				per = int(vw.size() / verts.size())
+			for vi in verts.size():
+				var p := xf * verts[vi]
+				if p.y < by:
+					continue
+				if not any_above:
+					if per == 0:
+						continue
+					var best := -1
+					var best_w := 0.0
+					for k in per:
+						var w := float(vw[vi * per + k])
+						if w > best_w:
+							best_w = w
+							best = int(vb[vi * per + k])
+					if best < 0:
+						continue
+					var bone := best
+					if skin != null and best < skin.get_bind_count():
+						bone = skin.get_bind_bone(best)
+						if bone < 0:
+							bone = sk.find_bone(skin.get_bind_name(best))
+					if not bones.has(bone):
+						continue
+				visit.call(p)
 
 
 ## A soft rim of colour over a piece of gear, to mark magic items.

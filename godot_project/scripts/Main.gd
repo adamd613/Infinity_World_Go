@@ -403,6 +403,12 @@ func _ready() -> void:
 		if game_hud.visible and dialogue_stage:
 			_place_dialogue_stage()
 			dialogue_stage.stream_text(txt, tag, bool(GameBridge.game_state.get("combat", {}).get("active", false)))
+		# Start the voice on the first sentence while the rest is still arriving.
+		if bool(Prefs.get_v("auto_read_dm")) and AudioManager.voice_enabled:
+			var plain := txt.replace("*", "").strip_edges()
+			var cut := GameBridge.narration.first_sentence_end(plain)
+			if cut > 0:
+				GameBridge.narration.prefetch(plain.substr(0, cut))
 	)
 	GameBridge.system_message_received.connect(func(txt: String) -> void:
 		_append_log("system", txt)
@@ -1142,7 +1148,8 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 		if f == "party":
 			if eid in state.get("partyIds", []):
 				party_ids.append(eid)
-		elif not is_camp:
+		elif not is_camp and int(ent.get("hp", 1)) > 0:
+			# The fallen leave the threats list; their bodies stay in the world.
 			other_ids.append(eid)
 
 	if roster_sep == null:
@@ -2060,6 +2067,8 @@ func _split_choices(text: String) -> Dictionary:
 		var found := tagged.search(clean)
 		if not found:
 			found = numbered.search(clean)
+		if found and _markup_choice(found.get_string(1), found.get_string(2)):
+			continue
 		if found and options.size() < 5:
 			var tag := found.get_string(1)
 			var desc := found.get_string(2).strip_edges().trim_prefix("*").trim_suffix("*")
@@ -2067,6 +2076,16 @@ func _split_choices(text: String) -> Dictionary:
 		else:
 			story.append(line)
 	return {"body": "\n".join(story).strip_edges(), "options": options}
+
+
+## Leftover layout markup ("[div]", "[/div ]") or a choice with no words is not a choice.
+static func _markup_choice(tag: String, desc: String) -> bool:
+	var t := tag.strip_edges().trim_prefix("[").trim_prefix("/").strip_edges().to_lower()
+	if t.get_slice(" ", 0) in ["div", "span", "p", "br", "section", "center", "font"]:
+		return true
+	var letters := RegEx.new()
+	letters.compile("[A-Za-z]")
+	return letters.search(desc) == null
 
 
 func _refresh_quick_chips(text: String) -> void:
@@ -2486,6 +2505,7 @@ func _world_click_blocked() -> bool:
 
 
 func _present_dm(text: String, pres: Dictionary) -> void:
+	dm_present_count += 1
 	GameBridge.narration.stop()
 	var split := _split_choices(text)
 	var body := str(split.body)
@@ -2765,6 +2785,13 @@ func _run_autotest_sequence() -> void:
 		await get_tree().create_timer(0.35).timeout
 		print("[IWAutoTest] PARITY ", passed)
 		get_tree().quit(0 if passed else 1)
+		return
+	if "--iw-live-voice-test" in OS.get_cmdline_user_args():
+		var live_ok := await _test_live_voice()
+		AudioManager.set_music_enabled(false)
+		await get_tree().create_timer(0.35).timeout
+		print("[IWAutoTest] LIVE_VOICE ", live_ok)
+		get_tree().quit(0 if live_ok else 1)
 		return
 	if "--iw-voice-test" in OS.get_cmdline_user_args():
 		var ok := await _test_narration()
@@ -3865,6 +3892,8 @@ var reveal_hold_for_test := false
 
 ## True while the DM's last reply offered choices the player hasn't answered yet.
 var prompt_open := false
+## Counts DM replies put on screen (the live voice test waits on it).
+var dm_present_count := 0
 
 
 ## When those choices have left the screen (the player walked off or dismissed them) and the place to answer
@@ -4259,3 +4288,67 @@ func _test_parity() -> bool:
 	var popup: PopupMenu = menus[0].get_popup()
 	await _capture_shot("camp_swap.png")
 	return popup.item_count == 1 and popup.get_item_metadata(0) == "second"
+
+
+## Plays real DM turns (the live AI DM and voice service) and measures, per reply, how long the words
+## sat on screen before the voice began, and whether the words kept pace with it. Includes a rapid
+## second message sent while the first reply is still being read.
+func _test_live_voice() -> bool:
+	AudioManager.voice_enabled = true
+	Prefs.values["auto_read_dm"] = true
+	Prefs.values["tts_engine"] = "neural"
+	GameBridge.instant_text = false
+	GameBridge.quick_start_crypt()
+	var t0 := Time.get_ticks_msec()
+	while (GameBridge.game_state.is_empty() or GameBridge.is_busy) and Time.get_ticks_msec() - t0 < 60000:
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	GameBridge.narration.stop()
+	var label := dialogue_stage.body_lbl
+	var ok := true
+	var prompts := ["I look around the chamber carefully.", "I ask my companion what they think of this place.", "I check the nearest door for traps."]
+	for i in prompts.size():
+		while GameBridge.is_busy:
+			await get_tree().process_frame
+		var stage_serial := dm_present_count
+		if not GameBridge.pending_check.is_empty():
+			print("[LiveVoice] a check is pending; dismissing it for the test")
+			GameBridge.pending_check = ""
+		_send_player_message(prompts[i])
+		if not GameBridge.is_busy:
+			print("[LiveVoice] message %d was not sent" % (i + 1))
+		var voice_serial := GameBridge.narration.serial
+		var sent := Time.get_ticks_msec()
+		var words_at := -1
+		var voice_at := -1
+		var lead := 0.0
+		var deadline := sent + 90000
+		var early_words := 0.0
+		while Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			var now := Time.get_ticks_msec()
+			var fresh := dm_present_count != stage_serial and not dialogue_stage.is_streaming()
+			var showing := fresh and dialogue_stage.is_showing() and label.visible_characters != 0 and label.get_total_character_count() > 0
+			if showing and words_at < 0:
+				words_at = now
+			if GameBridge.narration.serial != voice_serial and AudioManager.narrator_player.playing and voice_at < 0:
+				voice_at = now
+			if words_at >= 0 and voice_at < 0:
+				early_words = maxf(early_words, label.visible_ratio)
+			if voice_at >= 0 and now - voice_at > 1500:
+				var stream: AudioStream = AudioManager.narrator_player.stream
+				if stream and AudioManager.narrator_player.playing:
+					lead = label.visible_ratio
+				break
+		var gap := float(voice_at - words_at) / 1000.0 if words_at >= 0 and voice_at >= 0 else -1.0
+		print("[LiveVoice] turn %d reply_after=%.1fs words_before_voice=%.0f%% voice_after_words=%.2fs shown_1.5s_in=%.0f%%" % [i + 1, float((words_at if words_at >= 0 else Time.get_ticks_msec()) - sent) / 1000.0, early_words * 100.0, gap, lead * 100.0])
+		if voice_at < 0 or early_words > 0.05 or gap > 0.6:
+			ok = false
+		if i == 1:
+			# Rapid follow-up: skip the reply being read and act again at once.
+			dialogue_stage.skip_reveal()
+			await get_tree().process_frame
+			if AudioManager.narrator_player.playing:
+				print("[LiveVoice] skipping did not stop the voice")
+				ok = false
+	return ok

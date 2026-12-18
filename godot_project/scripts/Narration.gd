@@ -12,6 +12,14 @@ var current_end := 0
 var ready_audio := PackedByteArray()
 var system := false
 var deadline := 0
+## The opening sentence, synthesized while the reply is still streaming in, so the voice is ready
+## the moment the words go up (the voice service takes a few seconds per clip).
+var pre_key := ""
+var pre_audio := PackedByteArray()
+var pre_request: HTTPRequest
+var pre_waiting := false
+## This reply's first clip is the prefetched one, still on its way.
+var awaiting_pre := false
 
 func _ready() -> void:
 	set_process(false)
@@ -22,6 +30,7 @@ func _ready() -> void:
 
 func stop() -> void:
 	serial += 1
+	awaiting_pre = false
 	set_process(false)
 	if is_instance_valid(request):
 		request.cancel_request()
@@ -70,6 +79,10 @@ func _ended(id: int) -> void:
 ## Start with a short sentence and prepare one clip ahead. Only finalized subtitle
 ## text goes to the voice service, never provisional stream tokens or choice labels.
 static func next_end(body: String, start: int) -> int:
+	if start == 0:
+		var first := first_sentence_end(body)
+		if first > 0:
+			return first
 	var limit := 260 if start == 0 else 700
 	if body.length() - start <= limit:
 		return body.length()
@@ -80,10 +93,91 @@ static func next_end(body: String, start: int) -> int:
 	var space := body.rfind(" ", cut)
 	return space + 1 if space > start else cut
 
+## End of the opening sentence (a short first clip starts speaking sooner), or 0 if there is none yet.
+static func first_sentence_end(body: String) -> int:
+	var n := mini(body.length(), 170)
+	for i in range(24, n):
+		if body[i - 1] in [".", "!", "?", "”", '"'] and (i == body.length() or body[i] in [" ", "\n"]):
+			if body[i - 1] in ["”", '"'] and i >= 2 and not body[i - 2] in [".", "!", "?", ","]:
+				continue
+			return i
+	return 0
+
+
+static func speech_key(t: String) -> String:
+	var out := ""
+	for ch in t.to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out
+
+
+## Starts synthesizing a reply's first sentence before the reply has finished arriving.
+func prefetch(opening: String) -> void:
+	var key := speech_key(opening)
+	if key.length() < 12 or key == pre_key or not AudioManager.voice_enabled or system:
+		return
+	if str(Prefs.get_v("tts_engine")) == "system":
+		return
+	if is_instance_valid(pre_request):
+		pre_request.cancel_request()
+		pre_request.queue_free()
+	pre_key = key
+	pre_audio = PackedByteArray()
+	pre_waiting = true
+	var req := HTTPRequest.new()
+	req.timeout = 45.0
+	add_child(req)
+	pre_request = req
+	req.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, bytes: PackedByteArray) -> void:
+		req.queue_free()
+		if pre_request != req:
+			return
+		pre_request = null
+		pre_waiting = false
+		if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+			pre_audio = bytes
+		else:
+			pre_key = ""
+	)
+	var payload := {"text":opening.strip_edges(), "voice":GameBridge.selected_tts_voice, "speaker":GameBridge.tts_speaker_for(GameBridge.last_presentation)}
+	if req.request(GameBridge.SERVER_URL + "/api/tts", GameBridge._build_headers("/api/tts"), HTTPClient.METHOD_POST, JSON.stringify(payload)) != OK:
+		req.queue_free()
+		pre_request = null
+		pre_waiting = false
+		pre_key = ""
+
+
 func _fetch() -> void:
 	if fetched >= text.length():
 		return
 	var end := next_end(text, fetched)
+	# The opening clip may already be on its way from the stream.
+	if fetched == 0 and not pre_key.is_empty() and speech_key(text.substr(0, end)) == pre_key:
+		var ticket0 := serial
+		deadline = Time.get_ticks_msec() + 45000
+		if not pre_audio.is_empty():
+			ready_audio = pre_audio
+			fetched = end
+			pre_audio = PackedByteArray()
+			pre_key = ""
+			return
+		if pre_waiting and is_instance_valid(pre_request):
+			awaiting_pre = true
+			pre_request.request_completed.connect(func(_r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
+				# Runs after the prefetch handler above (connected first), which stored the audio.
+				if ticket0 != serial:
+					return
+				awaiting_pre = false
+				if not pre_audio.is_empty():
+					ready_audio = pre_audio
+					fetched = end
+					pre_audio = PackedByteArray()
+					pre_key = ""
+				else:
+					_fetch()
+			)
+			return
 	var payload := {"text":text.substr(fetched, end - fetched), "voice":GameBridge.selected_tts_voice, "speaker":speaker}
 	var ticket := serial
 	request = HTTPRequest.new()
@@ -123,5 +217,5 @@ func _process(_delta: float) -> void:
 		if AudioManager.play_narrator_wav(audio):
 			_fetch()
 			return
-	if request == null or Time.get_ticks_msec() >= deadline:
+	if (request == null and not awaiting_pre) or Time.get_ticks_msec() >= deadline:
 		stop()

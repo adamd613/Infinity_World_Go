@@ -153,7 +153,7 @@ import { resolveSurfaceAlchemy } from '../shared/surfaceAlchemy.js'
 import { adjacentReachable, backOffAllies, buildGrid, flood, idx, isWalkable, lineOfSight, nearestFree, pathTo } from '../shared/grid.js'
 import { calculateEncounterRating } from '../shared/combatRating.js'
 import { attrMod, rollD20 } from '../shared/dice.js'
-import { buildCampBlueprint } from '../shared/sceneBuilder.js'
+import { buildCampBlueprint, defaultSpec, generateScene } from '../shared/sceneBuilder.js'
 import { exitSideOf, inferExitKind } from '../shared/sceneTransitions.js'
 import {
   detectCombatDamageFromText,
@@ -461,12 +461,14 @@ function runEnvironmentalAbility(state: GameState, actor: Entity, ab: Ability, c
 function grantPartyXp(state: GameState, amount: number, reason: string, events: EventSink) {
   if (amount <= 0) return
   events.xpGained += amount
+  // Announce "level up ready" only when this award crosses the threshold, not on every gain after it.
+  const readyBefore = new Set(party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id))
   awardXp(state, amount, false)
   addSfx(events, 'SFX_DiceSuccess')
   for (const m of party(state)) {
     if (m.hp > 0) {
       events.floatingTexts.push({ x: m.x, z: m.z, text: `+${amount} XP`, color: '#fbbf24' })
-      if (canEntityLevelUp(m)) {
+      if (canEntityLevelUp(m) && !readyBefore.has(m.id)) {
         events.floatingTexts.push({ x: m.x, z: m.z, text: 'LEVEL UP READY!', color: '#f59e0b' })
       }
     }
@@ -785,7 +787,12 @@ function processSlainEnemies(state: GameState, killer: Entity | undefined, candi
 
   for (const cand of candidates) {
     const targetAfter = state.entities[cand.id]
+    if (targetAfter && targetAfter.hp > 0) delete (targetAfter as any).slainHandled
     if (targetAfter && targetAfter.hp <= 0) {
+      // A foe dies once: hitting the body again (or a later sweep over every entity) must not replay
+      // the death, the loot or the XP. Revived foes clear the mark when they get hit points back.
+      if ((targetAfter as any).slainHandled) continue
+      ;(targetAfter as any).slainHandled = true
       events.actionAnims.push({
         entityId: targetAfter.id,
         actionType: 'death',
@@ -2687,6 +2694,11 @@ function executeAbilityAction(
     pushSystemLog(state, events, `No valid target found for ${ab.name}.`)
     return
   }
+  // The dead are past harm: no attacks on a fallen foe or bystander (downed allies can still be helped).
+  if (target.hp <= 0 && target.faction !== 'party' && state.entities[target.id] && (ab.kind === 'attack' || ab.kind === 'save' || ab.target === 'enemy')) {
+    pushSystemLog(state, events, `${target.name} is already dead.`)
+    return
+  }
 
   // Provoking neutral NPC turns them hostile
   if ((ab.target === 'enemy' || ab.kind === 'attack') && target.faction === 'npc' && target.id !== '__ground_tile__') {
@@ -3053,6 +3065,20 @@ export function applyDMResponseToState(
     for (const fx of orderEffectsForExecution(filteredEffects)) applySingle(fx)
   }
 
+  // A walk through an exit always arrives somewhere. If the DM narrated the journey but sent no new
+  // scene, build the destination named on the exit so the party is not left standing where it was.
+  const travel = state.pendingTravel
+  const travelReply = /transitioning to the new location/i.test(reqMeta.message || '')
+  if (travelReply && travel && state.scene && travel.fromSceneId === state.scene.id && rawState?.scene?.id === state.scene.id && !dmResp.error && !state.combat.active) {
+    const dest = (travel.destination || 'The Way Onward').trim()
+    const known = Object.values(state.scenes || {}).find((s) => !s.isCamp && s.id !== state.scene!.id && s.name.toLowerCase().trim() === dest.toLowerCase())
+    const partyLevel = Math.max(1, ...party(state).map((p) => p.level || 1))
+    const next = known || generateScene(
+      defaultSpec(state.scene.theme, dest, cleanNarration.slice(0, 240) || `Beyond ${state.scene.name}.`, 'medium', partyLevel, `${state.scene.id}|${dest}`),
+    )
+    enterScene(state, next)
+  }
+
   if (state.combat.active && hostiles(state).length === 0) {
     state.combat.active = false
     pushCombatLog(state, events, 'Victory! All hostile creatures have been defeated.')
@@ -3387,6 +3413,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           exitId: matchedExit.id,
           side: exitSideOf(matchedExit, state.scene.width, state.scene.depth),
           kind,
+          destination: leadsToRaw && !isPlaceholderSceneName(leadsToRaw) ? leadsToRaw : exitLabel,
         }
       }
       const normLeadsTo = leadsToRaw.toLowerCase()

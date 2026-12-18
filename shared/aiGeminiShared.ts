@@ -2451,6 +2451,10 @@ function formatChoiceItemToBullet(item: any): string | null {
 export function stripInternalIds(text: string): string {
   if (!text || typeof text !== 'string') return ''
   let out = text
+  // Stray layout markup the model sometimes wraps replies in: [div], [[/div]], <div class="...">, <br/>.
+  out = out.replace(/\[{1,2}\s*\/?\s*(?:div|span|p|br|section|center|font)\b[^\]\n]{0,60}\]{0,2}/gi, '')
+  out = out.replace(/<\s*\/?\s*(?:div|span|p|br|section|center|font)\b[^>\n]{0,80}>/gi, '')
+  out = out.replace(/^[ \t]*[-•*]?[ \t]*\][ \t]*$/gm, '')
   const idPrefix =
     '(?:scene|npc|enemy|hero|party|obj|int|interactable|exit|puz|puzzle|quest|camp|prop|node|clue|entity|starter|boss)'
 

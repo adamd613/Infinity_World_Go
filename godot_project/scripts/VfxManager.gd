@@ -37,9 +37,29 @@ static func glow_sprite_mesh(size: float, col: Color, energy: float) -> QuadMesh
 	return q
 
 
+## When each spot is free for its next floating text (msec): texts at one spot queue up
+## a beat apart instead of piling on top of each other.
+var _text_slots: Dictionary = {}
+const TEXT_GAP_MS := 420
+
+
 func spawn_floating_text(world_pos: Vector3, text: String, color_hex: String = "#facc15") -> void:
 	if text.is_empty():
 		return
+	var key := Vector2i(roundi(world_pos.x), roundi(world_pos.z))
+	var now := Time.get_ticks_msec()
+	var free_at := maxi(now, int(_text_slots.get(key, 0)))
+	_text_slots[key] = free_at + TEXT_GAP_MS
+	if free_at > now:
+		get_tree().create_timer((free_at - now) / 1000.0).timeout.connect(func() -> void:
+			if is_instance_valid(self):
+				_show_floating_text(world_pos, text, color_hex)
+		)
+		return
+	_show_floating_text(world_pos, text, color_hex)
+
+
+func _show_floating_text(world_pos: Vector3, text: String, color_hex: String) -> void:
 	var lbl := Label3D.new()
 	lbl.text = text
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
