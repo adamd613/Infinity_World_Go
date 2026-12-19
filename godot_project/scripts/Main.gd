@@ -3307,6 +3307,10 @@ func _run_autotest_sequence() -> void:
 		var init_slot_n := init_hbox.get_child_count()
 		print("[IWAutoTest] COMBAT Active=%s InitVisible=%s InitSlots=%d" % [str(combat_on), str(init_vis), init_slot_n])
 		await _capture_shot("autotest_04b_combat.png")
+		if not await _test_typing_focus():
+			push_error("Typing triggered gameplay or failed to reach the DM field")
+			get_tree().quit(1)
+			return
 		# HUD widgets survive a state update, and letter hotkeys work from any tab.
 		var card_before: Control = roster_cards.get(GameBridge.active_entity_id)
 		_on_state_updated(GameBridge.game_state, {})
@@ -4417,6 +4421,36 @@ func _test_narration() -> bool:
 	return hidden_before_voice and following and label.visible_ratio >= 0.99 and not AudioManager.narrator_player.playing and label.get_parsed_text().begins_with("The door opens.")
 
 
+func _test_typing_focus() -> bool:
+	var collapsed := dm_collapsed
+	if collapsed:
+		_toggle_dm_collapse()
+	dm_input.grab_focus()
+	await get_tree().process_frame
+	var yaw := tactical_cam.yaw_deg
+	var pending := GameBridge.pending_action
+	var passed := dm_input.has_focus()
+	for letter in "eqwasdr ":
+		var event := InputEventKey.new()
+		event.keycode = letter.to_upper().unicode_at(0)
+		event.unicode = letter.unicode_at(0)
+		event.pressed = true
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		passed = passed and tactical_cam.yaw_deg == yaw and GameBridge.pending_action == pending and not GameBridge.is_busy
+		var release := event.duplicate() as InputEventKey
+		release.pressed = false
+		Input.parse_input_event(release)
+	passed = passed and dm_input.text == "eqwasdr "
+	dm_input.clear()
+	dm_input.release_focus()
+	if collapsed:
+		_toggle_dm_collapse()
+	print("[IWAutoTest] Keyboard focus protected=", passed)
+	return passed
+
+
 func _test_parity() -> bool:
 	if AudioManager.theme_scores.size() != SceneBuilder.Realms.THEMES.size():
 		return false
@@ -4457,13 +4491,42 @@ func _test_parity() -> bool:
 	hero_studio._load_premise(1)
 	if hero_studio.name_edit.text != hero or hero_studio.premise_edit.text != "A quiet reef rises from the sea.":
 		return false
-	hero_studio._apply_hero_draft({
+	if hero_studio.level_warning.visible:
+		return false
+	hero_studio.level_spin.value = 5
+	if not hero_studio.level_warning.visible or not hero_studio.level_warning.text.contains("5"):
+		return false
+	for frame in ["masculine", "feminine"]:
+		hero_studio.look.frame = frame
+		hero_studio._sync_appearance_controls()
+		for idx in range(1, hero_studio.hair_opt.item_count):
+			hero_studio.hair_opt.item_selected.emit(idx)
+			if not is_instance_valid(hero_studio.preview_unit.hairstyle):
+				return false
+			await get_tree().process_frame
+	hero_studio.hair_opt.select(6)
+	hero_studio.hair_opt.item_selected.emit(6)
+	await get_tree().create_timer(0.4).timeout
+	if not is_instance_valid(hero_studio.preview_unit.hairstyle):
+		return false
+	await _capture_shot("hero_hairstyle.png")
+	var manual := hero_studio._build_current_spec()
+	hero_studio.auto_hero.button_pressed = true
+	await get_tree().process_frame
+	if hero_studio.name_edit.get_mouse_filter_with_override() != Control.MOUSE_FILTER_IGNORE or hero_studio.name_edit.get_focus_mode_with_override() != Control.FOCUS_NONE:
+		return false
+	if hero_studio.premise_edit.get_focus_mode_with_override() == Control.FOCUS_NONE:
+		return false
+	await _capture_shot("create_hero_for_me.png")
+	var draft := hero_studio._generated_spec({
 		"name":"Kelp Tidemark", "race":"gnome", "archetype":"ranger", "origin":"wandering_scholar",
 		"pronouns":"they/them", "bio":"I chart the reefs where my sister vanished.", "cloth":"#116655",
 		"attributes":{"might":10,"agility":15,"resilience":13,"intellect":12,"awareness":14,"presence":8}
 	})
-	var draft := hero_studio._build_current_spec()
-	if draft.name != "Kelp Tidemark" or draft.race != "gnome" or draft.archetype != "ranger" or draft.origin != "wandering_scholar" or draft.has("theme") or hero_studio._points_remaining() != 0:
+	hero_studio.auto_hero.button_pressed = false
+	if hero_studio._build_current_spec() != manual or hero_studio.name_edit.get_focus_mode_with_override() == Control.FOCUS_NONE:
+		return false
+	if draft.level != 5 or draft.name != "Kelp Tidemark" or draft.race != "gnome" or draft.archetype != "ranger" or draft.origin != "wandering_scholar" or draft.has("theme") or draft.appearance.race != "gnome":
 		return false
 	if draft.title != "The Salt Garden" or draft.premise != "A quiet reef rises from the sea.":
 		return false

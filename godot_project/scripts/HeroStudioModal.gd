@@ -31,7 +31,7 @@ var summary_lbl: Label
 var vault_opt: OptionButton
 
 var bio_edit := TextEdit.new()
-var pronouns := LineEdit.new()
+var vault_pronouns := "they/them"
 var name_edit: LineEdit
 var class_opt: OptionButton
 var race_opt: OptionButton
@@ -39,14 +39,17 @@ var origin_opt: OptionButton
 ## Two trait picks (BG3-style feats at creation), filtered to the chosen race and class.
 var trait_opts: Array[OptionButton] = []
 var trait_note: Label
+var level_warning: Label
 var level_spin: SpinBox
 var points_lbl: Label
 var attr_labels: Dictionary = {}
 var attrs: Dictionary = {"might": 14, "agility": 12, "resilience": 13, "intellect": 10, "awareness": 12, "presence": 12}
 
 ## Appearance chosen in the studio (see CharacterLook): body, colours, facial hair, proportions.
-var look := {"frame": "neutral", "skinTone": "", "hairColor": "", "cloth": "", "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
+var look := {"hairStyle": "", "frame": "neutral", "skinTone": "", "hairColor": "", "cloth": "", "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
 var frame_opt: OptionButton
+const HAIR_STYLES := ["", "swept", "topknot", "mohawk", "bob", "ponytail", "twin_braids", "long"]
+var hair_opt: OptionButton
 var facial_opt: OptionButton
 var skin_row: HFlowContainer
 var hair_row: HFlowContainer
@@ -59,7 +62,9 @@ var preview_unit: UnitController
 
 var title_edit: LineEdit
 var draft_generation := 0
-var drafted_for := ""
+var auto_hero := CheckButton.new()
+var manual_sections: Array[Control] = []
+var hero_hint := Label.new()
 var premise_edit: TextEdit
 var status_lbl: Label
 var premise_path := "user://premises.json"
@@ -107,6 +112,15 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIStyle.apply_cinzel_heading(title, 22, UIStyle.GOLD_LIGHT)
 	hdr.add_child(title)
+	hero_hint.text = "The DM will create your hero from the campaign when you begin."
+	hero_hint.add_theme_font_size_override("font_size", 13)
+	hero_hint.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	hero_hint.visible = false
+	hdr.add_child(hero_hint)
+	auto_hero.text = "Create Hero for Me"
+	auto_hero.accessibility_name = auto_hero.text
+	auto_hero.toggled.connect(_set_auto_hero)
+	hdr.add_child(auto_hero)
 	var xbtn := Button.new()
 	xbtn.text = "✕"
 	xbtn.tooltip_text = "Close"
@@ -125,6 +139,7 @@ func _ready() -> void:
 	left_v.custom_minimum_size = Vector2(320, 0)
 	left_v.add_theme_constant_override("separation", 8)
 	cols.add_child(left_v)
+	manual_sections.append(left_v)
 
 	var stage_panel := PanelContainer.new()
 	stage_panel.custom_minimum_size = Vector2(325, 370)
@@ -201,6 +216,10 @@ func _ready() -> void:
 	name_edit.placeholder_text = "Hero Name"
 	name_edit.text_changed.connect(func(_t: String) -> void: _update_summary())
 	id_row.add_child(name_edit)
+	level_warning = Label.new()
+	level_warning.add_theme_color_override("font_color", UIStyle.GOLD_LIGHT)
+	level_warning.visible = false
+	id_row.add_child(level_warning)
 
 	var lv_lbl := Label.new()
 	lv_lbl.text = "Lv:"
@@ -210,6 +229,10 @@ func _ready() -> void:
 	level_spin.max_value = 8
 	level_spin.value = 1
 	id_row.add_child(level_spin)
+	level_spin.value_changed.connect(func(value: float) -> void:
+		level_warning.visible = value > 1
+		level_warning.text = "Also raises campaign to level %d" % int(value)
+	)
 
 	var cr_row := HBoxContainer.new()
 	cr_row.add_theme_constant_override("separation", 8)
@@ -267,13 +290,8 @@ func _ready() -> void:
 
 	var story := HBoxContainer.new()
 	right_v.add_child(story)
-	pronouns.text = "they/them"
-	pronouns.custom_minimum_size.x = 104
-	pronouns.placeholder_text = "Pronouns"
-	story.add_child(pronouns)
 	bio_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	bio_edit.custom_minimum_size.y = 62
-	pronouns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bio_edit.placeholder_text = "Backstory, ideals or a secret for the DM"
 	bio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.add_child(bio_edit)
@@ -315,6 +333,8 @@ func _ready() -> void:
 		box.add_child(pbtn)
 		attr_grid.add_child(box)
 
+	for section in right_v.get_children():
+		manual_sections.append(name_edit if section == id_row else section)
 	right_v.add_child(_section_label("Campaign  ·  The DM chooses the setting"))
 	var spark_row := HBoxContainer.new()
 	spark_row.add_theme_constant_override("separation", 8)
@@ -341,13 +361,6 @@ func _ready() -> void:
 	premise_edit.placeholder_text = "What happened, and what’s at stake? Write a premise or use Spark Idea. Include any hero details you want the DM to keep."
 	premise_edit.custom_minimum_size.y = 88
 	right_v.add_child(premise_edit)
-	var draft_btn := Button.new()
-	draft_btn.text = "✦ Draft Hero"
-	draft_btn.tooltip_text = "The DM replaces the current hero with an editable draft. Save your current hero first if you want to keep it."
-	UIStyle.style_button_gold(draft_btn)
-	draft_btn.pressed.connect(_request_hero)
-	right_v.add_child(draft_btn)
-
 	status_lbl = Label.new()
 	status_lbl.add_theme_color_override("font_color", Color(0.65, 0.85, 0.95))
 	status_lbl.add_theme_font_size_override("font_size", 12)
@@ -387,8 +400,12 @@ func _ready() -> void:
 	begin_btn.pressed.connect(_on_begin_pressed)
 	foot.add_child(begin_btn)
 
+	GameBridge.health_checked.connect(func(ok: bool, _info: Dictionary) -> void:
+		if ok and visible:
+			_refresh_traits()
+	)
 	GameBridge.busy_changed.connect(func(busy: bool) -> void:
-		draft_btn.disabled = busy
+		auto_hero.disabled = busy
 		begin_btn.disabled = busy
 		spark_btn.disabled = busy
 	)
@@ -574,7 +591,7 @@ func _build_current_spec() -> Dictionary:
 		"attributes": attrs.duplicate(true),
 		"bio": bio_edit.text.strip_edges(),
 		"traits": picked_traits(),
-		"pronouns": pronouns.text.strip_edges(),
+		"pronouns": vault_pronouns,
 		"bodyType": appearance_spec().get("bodyType", "average"),
 		"tint": str(look.cloth) if not str(look.cloth).is_empty() else "#ffffff",
 		"appearance": appearance_spec(),
@@ -588,66 +605,56 @@ func _story_key() -> String:
 	return title_edit.text.strip_edges() + "\n" + premise_edit.text.strip_edges()
 
 
-func _request_hero() -> void:
-	if premise_edit.text.strip_edges().is_empty():
-		status_lbl.text = "Write a premise or use Spark Idea first."
-		return
-	var snapshot := _build_current_spec()
+func _set_auto_hero(enabled: bool) -> void:
 	draft_generation += 1
-	var generation := draft_generation
-	status_lbl.text = "The DM is creating a hero for your campaign…"
-	GameBridge.request_campaign_hero(title_edit.text, premise_edit.text, func(ok: bool, data: Dictionary) -> void:
-		if not visible or generation != draft_generation:
-			return
-		if snapshot != _build_current_spec():
-			status_lbl.text = "Your story or hero changed. Request a new draft when ready."
-		elif not ok or not data.has("attributes"):
-			status_lbl.text = str(data.get("message", "Hero creation failed. Please retry."))
-		else:
-			_apply_hero_draft(data)
-	)
+	hero_hint.visible = enabled
+	status_lbl.text = ""
+	for section in manual_sections:
+		section.modulate = Color(0.72, 0.72, 0.72, 0.45) if enabled else Color.WHITE
+		section.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if enabled else Control.MOUSE_BEHAVIOR_INHERITED
+		section.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if enabled else Control.FOCUS_BEHAVIOR_INHERITED
 
 
-func _apply_hero_draft(data: Dictionary) -> void:
-	name_edit.text = data.name
-	pronouns.text = data.pronouns
-	bio_edit.text = data.bio
-	origin_opt.select(ORIGIN_KEYS.find(data.origin))
-	for i in race_opt.item_count:
-		if race_opt.get_item_text(i).to_lower() == data.race:
-			race_opt.select(i)
-	look = {"frame": data.get("frame", "neutral"), "skinTone": "", "hairColor": "", "cloth": data.cloth, "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
-	select_class_by_name(data.archetype)
-	_restore_traits([])
-	for key: String in attrs:
-		attrs[key] = int(data.attributes[key])
-	_refresh_attr_ui()
-	_sync_appearance_controls()
-	_update_summary()
-	drafted_for = _story_key()
-	status_lbl.text = "Review %s’s backstory and edit any details before you begin." % data.name
+func _generated_spec(data: Dictionary) -> Dictionary:
+	var spec := data.duplicate(true)
+	spec.title = title_edit.text.strip_edges()
+	spec.premise = premise_edit.text.strip_edges()
+	spec.level = int(level_spin.value)
+	spec.tint = data.cloth
+	spec.appearance = _hero_appearance(data.race, data.archetype, {
+		"hairStyle": HAIR_STYLES.slice(1).pick_random(),
+		"frame": data.get("frame", "neutral"), "skinTone": "", "hairColor": "", "cloth": data.cloth,
+		"facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0
+	})
+	return spec
 
 
 func _on_begin_pressed() -> void:
+	if GameBridge.is_busy:
+		return
 	AudioManager.play_sfx("SFX_UiClick")
 	if premise_edit.text.strip_edges().is_empty():
 		status_lbl.text = "Describe your adventure or ask the DM for a story idea."
 		return
-	if not drafted_for.is_empty() and drafted_for != _story_key():
-		var dialog := ConfirmationDialog.new()
-		dialog.title = "Campaign changed"
-		dialog.dialog_text = "This hero was drafted for an earlier story. Keep this hero or return to create another?"
-		dialog.ok_button_text = "Keep hero and begin"
-		dialog.cancel_button_text = "Return to studio"
-		dialog.confirmed.connect(func() -> void: GameBridge.start_custom_campaign(_build_current_spec()))
-		dialog.visibility_changed.connect(func() -> void:
-			if not dialog.visible:
-				dialog.queue_free()
-		)
-		add_child(dialog)
-		dialog.popup_centered()
+	if not auto_hero.button_pressed:
+		GameBridge.start_custom_campaign(_build_current_spec())
 		return
-	GameBridge.start_custom_campaign(_build_current_spec())
+	draft_generation += 1
+	var generation := draft_generation
+	var story := _story_key()
+	status_lbl.text = "The DM is creating your hero…"
+	GameBridge.request_campaign_hero(title_edit.text, premise_edit.text, func(ok: bool, data: Dictionary) -> void:
+		if not visible or generation != draft_generation or not auto_hero.button_pressed:
+			return
+		if story != _story_key():
+			status_lbl.text = "Your campaign changed. Begin again to use the new premise."
+		elif not ok or not data.has("attributes"):
+			status_lbl.text = str(data.get("message", "Hero creation failed. Please retry."))
+		else:
+			GameBridge.start_custom_campaign(_generated_spec(data))
+			if data.get("localFallback", false):
+				status_lbl.text = "Using a suggested hero for this setting. The DM is preparing your adventure…"
+	)
 
 
 func _refresh_vault_dropdown() -> void:
@@ -674,12 +681,12 @@ func _on_load_vault_hero() -> void:
 	if idx < 0 or idx >= vault.size():
 		return
 	var h: Dictionary = vault[idx]
-	drafted_for = ""
 	name_edit.text = str(h.get("name", "Hero"))
 	bio_edit.text = str(h.get("bio", ""))
-	pronouns.text = str(h.get("pronouns", "they/them"))
+	vault_pronouns = str(h.get("pronouns", "they/them"))
 	level_spin.value = int(h.get("level", 1))
 	look.frame = "neutral"
+	look.hairStyle = ""
 	if typeof(h.get("look")) == TYPE_DICTIONARY:
 		for k: String in look:
 			if (h.look as Dictionary).has(k):
@@ -724,7 +731,7 @@ func _refresh_traits() -> void:
 		var ob := trait_opts[i]
 		var keep := _picked_trait(i)
 		ob.clear()
-		ob.add_item("Trait %s: none" % ["I", "II"][i])
+		ob.add_item("Trait %s: Suggested" % ["I", "II"][i])
 		ob.set_item_metadata(0, "")
 		for t: Dictionary in allowed:
 			ob.add_item("%s %s" % [str(t.get("icon", "")), str(t.get("name", ""))])
@@ -764,7 +771,7 @@ func _on_trait_picked() -> void:
 	if GameBridge.trait_defs.is_empty():
 		trait_note.text = "Traits load once the game server is running."
 	elif lines.is_empty():
-		trait_note.text = "Pick up to two traits. Some belong to your class or race."
+		trait_note.text = "Open trait slots and unspent points are filled when you begin."
 	else:
 		trait_note.text = "\n".join(lines)
 
@@ -777,24 +784,30 @@ func _class_key() -> String:
 	return class_opt.get_item_text(class_opt.selected).to_lower() if class_opt and class_opt.item_count > 0 else "vanguard"
 
 
-func _preview_entity() -> Dictionary:
-	var prof := CharacterLook.race_profile(_race())
+func _hero_appearance(race: String, archetype: String, style: Dictionary) -> Dictionary:
+	var prof := CharacterLook.race_profile(race)
 	var app := {
-		"frame": look.frame,
-		"body": CharacterLook.hero_rig(CLASS_MODELS.get(_class_key(), "brannoc_ironvow"), look.frame),
-		"race": _race(),
-		"height": float(prof.height) * float(look.height),
-		"build": float(look.build),
-		"headSize": float(look.headSize),
-		"facialHair": look.facialHair,
+		"frame": style.frame,
+		"body": CharacterLook.hero_rig(CLASS_MODELS.get(archetype, "brannoc_ironvow"), style.frame),
+		"race": race,
+		"height": float(prof.height) * float(style.height),
+		"build": float(style.build),
+		"headSize": float(style.headSize),
+		"facialHair": style.facialHair,
+		"hairStyle": style.hairStyle,
 	}
 	for k: String in ["skinTone", "hairColor", "cloth"]:
-		if not str(look[k]).is_empty():
-			app[k] = look[k]
-	if str(look.skinTone).is_empty():
-		app["skinTone"] = (prof.skin as Array)[0] if _race() != "human" else (prof.skin as Array)[2]
-	if str(look.hairColor).is_empty():
+		if not str(style[k]).is_empty():
+			app[k] = style[k]
+	if str(style.skinTone).is_empty():
+		app["skinTone"] = (prof.skin as Array)[0] if race != "human" else (prof.skin as Array)[2]
+	if str(style.hairColor).is_empty():
 		app["hairColor"] = (prof.hair as Array)[1]
+	return app
+
+
+func _preview_entity() -> Dictionary:
+	var app := _hero_appearance(_race(), _class_key(), look)
 	return {"id": "studio_preview", "name": name_edit.text if name_edit else "Hero", "isPlayer": true,
 		"archetype": _class_key(), "race": _race(), "faction": "party", "x": 0, "z": 0, "hp": 10, "maxHp": 10, "appearance": app}
 
@@ -819,6 +832,7 @@ func _build_appearance_column(cols: HBoxContainer) -> void:
 	col.custom_minimum_size = Vector2(268, 0)
 	col.add_theme_constant_override("separation", 6)
 	cols.add_child(col)
+	manual_sections.append(col)
 
 	var hdr := HBoxContainer.new()
 	col.add_child(hdr)
@@ -858,7 +872,20 @@ func _build_appearance_column(cols: HBoxContainer) -> void:
 		look.facialHair = CharacterLook.FACIAL_HAIR[i]
 		_reload_preview_model()
 	)
-	col.add_child(facial_opt)
+	hair_opt = OptionButton.new()
+	for cut: String in HAIR_STYLES:
+		hair_opt.add_item("Original hair" if cut.is_empty() else cut.capitalize())
+	hair_opt.item_selected.connect(func(i: int) -> void:
+		look.hairStyle = HAIR_STYLES[i]
+		_reload_preview_model()
+	)
+	var cuts := HBoxContainer.new()
+	col.add_child(cuts)
+	for opt: OptionButton in [hair_opt, facial_opt]:
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opt.fit_to_longest_item = false
+		opt.clip_text = true
+		cuts.add_child(opt)
 	col.add_child(_section_label("Outfit dye"))
 	cloth_row = HFlowContainer.new()
 	cloth_row.add_theme_constant_override("h_separation", 4)
@@ -970,6 +997,7 @@ func _randomize_look() -> void:
 	look.skinTone = (prof.skin as Array).pick_random()
 	look.hairColor = (prof.hair as Array).pick_random()
 	look.cloth = ([""] + CharacterLook.CLOTH_PALETTE).pick_random()
+	look.hairStyle = HAIR_STYLES.pick_random()
 	look.facialHair = CharacterLook.FACIAL_HAIR.pick_random() if randf() < 0.5 else "none"
 	look.height = randf_range(0.94, 1.06)
 	look.build = randf_range(-0.7, 0.8)
@@ -981,6 +1009,8 @@ func _randomize_look() -> void:
 func _sync_appearance_controls() -> void:
 	if frame_opt:
 		frame_opt.select(maxi(0, CharacterLook.FRAMES.find(look.frame)))
+	if hair_opt:
+		hair_opt.select(maxi(0, HAIR_STYLES.find(look.hairStyle)))
 	if facial_opt:
 		facial_opt.select(maxi(0, CharacterLook.FACIAL_HAIR.find(look.facialHair)))
 	for pair: Array in [[height_slider, "height"], [build_slider, "build"], [head_slider, "headSize"]]:

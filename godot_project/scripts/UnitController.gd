@@ -194,6 +194,7 @@ var look: Dictionary = {}
 var body_id := ""
 var ent_info: Dictionary = {}
 var held_items: Array[Node3D] = []
+var hairstyle: MeshInstance3D
 var features_root: Node3D
 var body_morph: BodyMorph
 
@@ -224,6 +225,8 @@ func set_gear_visuals(equipment: Dictionary) -> void:
 	var sk := skels[0] as Skeleton3D
 	var hg_key := headgear_for(str(head.get("name", "")))
 	var mesh := _headgear_mesh(hg_key) if not hg_key.is_empty() else null
+	if is_instance_valid(hairstyle):
+		hairstyle.visible = mesh == null
 	if mesh != null and sk.find_bone("DEF-head") >= 0:
 		var att := BoneAttachment3D.new()
 		att.bone_name = "DEF-head"
@@ -391,7 +394,8 @@ func _add_head_features() -> void:
 	var fh := str(look.get("facialHair", "none"))
 	if fh != "none" and not keys.has("race_beard_dwarf"):
 		keys.append("facial_hair_" + fh)
-	if keys.is_empty():
+	var cut := str(look.get("hairStyle", ""))
+	if keys.is_empty() and cut.is_empty():
 		return
 	var bi := sk.find_bone("DEF-head")
 	var fit := _head_fit(sk)
@@ -407,6 +411,11 @@ func _add_head_features() -> void:
 	features_root.transform = Transform3D(rest_global.inverse() * want, fit.offset)
 	var skin := Color.from_string(str(look.get("skin", "")), Color(0.8, 0.6, 0.5))
 	var hair := Color.from_string(str(look.get("hair", "")), Color(0.2, 0.15, 0.1))
+	if not cut.is_empty():
+		hairstyle = preload("res://scripts/HairStyles.gd").new().create(cut, hair)
+		if hairstyle:
+			features_root.add_child(hairstyle)
+			hairstyle.visible = not is_instance_valid(headgear)
 	for k: String in keys:
 		var mesh := _headgear_mesh(k)
 		if mesh == null:

@@ -299,21 +299,21 @@ func _process(delta: float) -> void:
 		pitch_deg = -44.0
 
 	var move := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		move.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		move.y += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		move.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		move.x += 1.0
-	if Input.is_key_pressed(KEY_Q):
-		yaw_deg -= 75.0 * delta
-	if Input.is_key_pressed(KEY_E):
-		yaw_deg += 75.0 * delta
-
-	var gui_focused := get_viewport().gui_get_focus_owner() != null
-	if not gui_focused and move != Vector2.ZERO:
+	# Polling bypasses GUI event consumption. Check focus before reading any keys.
+	if get_viewport().gui_get_focus_owner() == null:
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			move.y -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			move.y += 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			move.x -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			move.x += 1.0
+		if Input.is_key_pressed(KEY_Q):
+			yaw_deg -= 75.0 * delta
+		if Input.is_key_pressed(KEY_E):
+			yaw_deg += 75.0 * delta
+	if move != Vector2.ZERO:
 		follow_paused_by_pan = true
 		var yaw_rad := deg_to_rad(yaw_deg)
 		var forward := Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))

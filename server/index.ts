@@ -1,4 +1,4 @@
-import { campaignHero, heroPrompt, quickStart } from './ai/campaignHero.js'
+import { completeHeroChoices, localCampaignHero, campaignHero, heroPrompt, quickStart } from './ai/campaignHero.js'
 import { claudeJSON } from './ai/claude.js'
 import { BREAKABLE_PROPS } from '../shared/puzzles.js'
 import { SIGHT_BLOCKERS } from '../shared/grid.js'
@@ -822,6 +822,7 @@ Narrative Tone: ${toneDesc}
 Setting Theme: ${themeSettingDesc}
 ${isPremiseDrivenTheme ? 'Peaceful Exploration Hub: Determine from the Premise Hook whether the opening scene is a peaceful social/exploration hub or an active peril encounter.' : `Peaceful Exploration Hub: ${isPeaceful ? 'YES' : 'NO'}`}
 Hero: ${charName} (Race: ${charRace}, Class: ${charClass}, Traits: ${charTraits || 'None'})
+The hero and campaign start at level ${Number(premise?.startingLevel) || 1}. Scale the opening threats to this level.
 Hero Origin: ${character?.origin || "unspecified"} · Pronouns: ${character?.pronouns || "they/them"}
 Honor the hero’s identity and connect the hook to their personal stakes.
 Hero Backstory: ${charBio}${canonHint}
@@ -955,8 +956,17 @@ app.post('/api/campaign-hero', async (req, res) => {
   }
   try {
     res.json(await campaignHero(heroPrompt(title, premise), provider, key))
-  } catch {
-    res.status(502).json({message:'Your DM could not draft a playable hero. Your existing hero is unchanged. Please retry.'})
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      res.json({...localCampaignHero(title, premise), localFallback: true})
+      return
+    }
+    const status = Number((error as {status?: number})?.status || String(error).match(/HTTP (\d+)/)?.[1])
+    const message = status === 429 ? 'The DM provider reported a rate or quota limit. Check your quota or try later.'
+      : status === 401 || status === 403 ? 'The DM provider denied access. Check your API key and model in Settings.'
+      : /timeout|abort/i.test(String(error)) ? 'Hero creation timed out. Please try again.'
+      : 'The DM request failed. Check your connection and provider settings.'
+    res.status(502).json({message})
   }
 })
 
@@ -964,7 +974,7 @@ app.post('/api/campaign-hero', async (req, res) => {
 app.post(['/api/new-game', '/new-game'], async (req, res) => {
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const { character } = rawBody
+    const character = rawBody.character ? completeHeroChoices(rawBody.character) : undefined
     // Ignore old clients' biome selections, including saved Hero Vault entries.
     const premisePreset = { ...rawBody.premisePreset, theme: 'premise_driven' }
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || rawBody.geminiApiKey || process.env.GEMINI_API_KEY

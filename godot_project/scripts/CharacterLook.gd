@@ -112,6 +112,7 @@ static func resolve(ent: Dictionary, default_body: String) -> Dictionary:
 		"skin": str(app.get("skinTone", app.get("skin", "") if app.has("race") or ent.has("recruitedAt") or ent.get("isCompanion", false) else "")),
 		"hair": str(app.get("hairColor", app.get("hair", "") if app.has("race") or ent.has("recruitedAt") or ent.get("isCompanion", false) else "")),
 		"cloth": str(app.get("cloth", "")),
+		"hairStyle": str(app.get("hairStyle", "")),
 		"facialHair": str(app.get("facialHair", "")),
 		"features": app.get("features", prof.features),
 	}

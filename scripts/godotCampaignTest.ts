@@ -464,3 +464,20 @@ test('a missed swing and its Riposte resolve on separate animation beats', t => 
   assert.equal(result.actionAnims[hit.animationIndex!].entityId, foe.id)
   assert.deepEqual(result.actionAnims[hit.animationIndex!].hitIds, [hero.id])
 })
+
+test('studio completes partial builds and handles missing cosmetic fields', async () => {
+  const {completeHeroChoices, localCampaignHero, readHero} = await import('../server/ai/campaignHero.js')
+  const hero = localCampaignHero('Starship', 'A spaceship drifts through deep space.')
+  assert.equal(hero.name, 'Nova Kepler')
+  assert.equal(readHero({...hero, cloth:'aa1133', pronouns:undefined}).cloth, '#aa1133')
+  const suggested = completeHeroChoices({...hero, attributes:{}})
+  assert.equal(suggested.attributes.intellect,15)
+  assert.equal(new Set(suggested.traits).size, 2)
+  for (let score=8; score<=15; score++) {
+    const actual = completeHeroChoices({...hero, traits:[suggested.traits[1]], attributes:{might:score}})
+    assert.equal(actual.traits[0], suggested.traits[1])
+    assert.equal(new Set(actual.traits).size, 2)
+    assert.ok(actual.attributes.might >= score)
+    assert.equal(Object.values(actual.attributes).reduce((s,n) => s+[0,1,2,3,4,5,7,9][n-8],0),27)
+  }
+})
