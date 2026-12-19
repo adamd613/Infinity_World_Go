@@ -1,3 +1,4 @@
+import { impactMark } from '../server/gameEngine.js'
 import { generateScenePuzzle } from '../shared/puzzles.js'
 import { StreamSanitizer } from '../server/streamText.js'
 import { buildGrid, idx, isWalkable, mainRegion } from '../shared/grid.js'
@@ -406,4 +407,11 @@ test('a DM draft uses the current campaign and accepts only playable hero fields
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('combat marks distinguish damage types, slams and harmless hits', () => {
+  for (const [type, mark] of Object.entries({fire:'scorch',thunder:'scorch',cold:'frost',poison:'acid',acid:'acid',slashing:'blood'}))
+    assert.equal(impactMark(5,type),mark)
+  assert.equal(impactMark(4,'bludgeoning','earthshaker'),'crater')
+  assert.equal(impactMark(0,'fire'),undefined)
 })

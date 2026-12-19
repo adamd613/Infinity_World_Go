@@ -1621,6 +1621,21 @@ const AI_MODELS := {
 }
 
 
+func _gemini_choices(models: Array, selected: String) -> Array:
+	var result := [["", "Automatic (by turn)"]]
+	var ids := {}
+	var valid := RegEx.create_from_string("^gemini-[A-Za-z0-9._:-]{1,73}$")
+	for model in models:
+		if model is Dictionary and model.get("id") is String:
+			var id: String = model.id
+			if valid.search(id) and not ids.has(id):
+				ids[id] = true
+				result.append([id, id])
+	if not selected.is_empty() and not ids.has(selected):
+		result.append([selected, selected + " (previous)"])
+	return result
+
+
 func _render_settings() -> void:
 	title_lbl.text = "SETTINGS"
 	tab_bar.visible = true
@@ -1853,7 +1868,40 @@ func _render_settings_dm() -> void:
 	gv.add_child(save_k)
 
 	var mv := _settings_card("Models and replies", "Automatic picks a faster model for quick turns and a stronger one for big moments.")
-	_pref_choice(mv, "Gemini model", "", "gemini_model", AI_MODELS.gemini)
+	var choices: Array = AI_MODELS.gemini.duplicate(true)
+	var selected := str(Prefs.get_v("gemini_model"))
+	if not selected.is_empty() and not choices.any(func(pair): return pair[0] == selected):
+		choices.append([selected, selected])
+	var gemini := _pref_choice(mv, "Gemini model", "", "gemini_model", choices)
+	gemini.fit_to_longest_item = false
+	gemini.clip_text = true
+	var lookup := Button.new()
+	lookup.text = "↻"
+	lookup.tooltip_text = "List available models using the saved or session Gemini key"
+	lookup.accessibility_name = "Refresh Gemini models"
+	gemini.get_parent().add_child(lookup)
+	lookup.pressed.connect(func() -> void:
+		if fields[0].text.strip_edges() != GameBridge.gemini_api_key:
+			show_toast("Apply your Gemini key with Save Dungeon Master settings first.", true)
+			return
+		lookup.disabled = true
+		GameBridge.request_gemini_models(func(ok: bool, code: int, data: Dictionary) -> void:
+			if not is_instance_valid(lookup) or not lookup.is_visible_in_tree():
+				return
+			lookup.disabled = false
+			if not ok or not data.get("models") is Array or data.models.is_empty():
+				show_toast("No models found. Check the Gemini key." if code else "Cannot reach the game server.", true)
+				return
+			var models := _gemini_choices(data.models, str(Prefs.get_v("gemini_model")))
+			choices.assign(models)
+			gemini.clear()
+			for i in choices.size():
+				gemini.add_item(choices[i][1], i)
+				if choices[i][0] == Prefs.get_v("gemini_model"):
+					gemini.select(i)
+			show_toast("Gemini models refreshed.")
+		)
+	)
 	_pref_choice(mv, "OpenAI model", "", "openai_model", AI_MODELS.openai)
 	_pref_choice(mv, "Claude model", "", "claude_model", AI_MODELS.claude)
 	_pref_choice(mv, "Reply length limit", "Caps how long each DM reply may be.", "ai_max_tokens",
@@ -1923,17 +1971,31 @@ func _render_settings_audio() -> void:
 	)
 
 	var muv := _settings_card("Music")
+	var now_playing := Label.new()
+	now_playing.text = AudioManager.track_label()
+	now_playing.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
+	muv.add_child(now_playing)
 	_set_toggle(muv, "Music", "", AudioManager.music_enabled, func(on: bool) -> void:
 		AudioManager.set_music_enabled(on)
 		GameBridge._sync_music()
+		now_playing.text = AudioManager.track_label()
 		GameBridge.save_config()
 	)
 	_set_slider(muv, "Music volume", "", 0.0, 1.0, 0.05, AudioManager.music_volume, _pct, func(v: float) -> void:
 		AudioManager.set_volumes(v, AudioManager.sfx_volume, AudioManager.voice_volume)
 		GameBridge.save_config()
 	)
-	_pref_choice(muv, "Soundtrack", "Follow the scene, or keep one track playing.", "music_preset", AudioManager.MUSIC_PRESETS)
-	_pref_toggle(muv, "Battle music", "Switch to combat and boss tracks when a fight starts.", "music_dynamic_combat")
+	var score := _pref_choice(muv, "Soundtrack", "", "music_preset", AudioManager.score_choices())
+	score.get_popup().max_size.y = 420
+	var combat_music := _set_toggle(muv, "Battle music", "When following the scene.", Prefs.get_v("music_dynamic_combat"), func(on: bool) -> void:
+		Prefs.set_v("music_dynamic_combat",on)
+		now_playing.text = AudioManager.track_label()
+	)
+	combat_music.disabled = score.selected != 0
+	score.item_selected.connect(func(index: int) -> void:
+		now_playing.text = AudioManager.track_label()
+		combat_music.disabled = index != 0
+	)
 
 	var av := _settings_card("Ambience", "Wind, dripping water, birdsong and campfires under the music, made to suit each place.")
 	_pref_toggle(av, "Ambience", "", "ambience_enabled")

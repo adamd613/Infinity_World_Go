@@ -11,6 +11,10 @@ signal focus_requested(world_pos: Vector3)
 @export var tile_size: float = 2.0
 
 var unit_scene_container: Node3D
+var combat_marks := Node3D.new()
+var _mark_planes := {}
+const IMPACT_MARKS := ["blood", "scorch", "frost", "acid", "crater"]
+const MAX_COMBAT_MARKS := 40
 var vision_container: Node3D
 var prop_marker_container: Node3D
 ## Shadow over cells outside the light (shared/light.ts), and the torch that moves with its bearer.
@@ -274,6 +278,9 @@ const INTERACTABLE_MESH_MAP := {
 
 
 func _ready() -> void:
+	combat_marks.name = "CombatMarks"
+	add_child(combat_marks)
+	GameBridge.campaign_changed.connect(_clear_children.bind(combat_marks))
 	static_scene_container = Node3D.new()
 	static_scene_container.name = "StaticScene"
 	add_child(static_scene_container)
@@ -545,6 +552,7 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
 	var signature := hash([scene.get("obstacles"), scene.get("interactables"), scene.get("heights"), scene.get("exits"), scene.get("theme"), scene.get("isCamp"), scene.get("ambient"), scene.get("floorColor"), GameBridge.time_of_day(int(state.get("hour", 9)))])
 	if changed_scene:
+		_clear_children(combat_marks)
 		fixture_poses.clear()
 		current_scene_id = sid
 		_clear_children(unit_scene_container)
@@ -775,6 +783,8 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 		_dress_verges(scene, theme)
 		if theme in ["forest", "swamp"]:
 			_tree_line(scene, theme)
+
+	_dress_floor(scene, theme)
 
 	# Interactables
 	var interactables: Variant = scene.get("interactables", [])
@@ -2146,6 +2156,76 @@ func apply_graphics_settings(bloom: bool, fog: bool, shadows: bool) -> void:
 		sun_light.shadow_enabled = shadows
 
 
+func _mark_plane(kind: String) -> PlaneMesh:
+	if not _mark_planes.has(kind):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = load("res://assets/textures/marks/%s.webp" % kind)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mat.roughness = 1.0
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE
+		plane.material = mat
+		_mark_planes[kind] = plane
+	return _mark_planes[kind]
+
+
+func _place_mark(parent: Node3D, kind: String, cell: Vector2i, angle: float, diameter: float) -> void:
+	var mark := MeshInstance3D.new()
+	mark.mesh = _mark_plane(kind)
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var lift := 0.021 if parent == combat_marks else 0.012
+	mark.position = Vector3((cell.x+0.5)*tile_size,ground_y(cell.x,cell.y)+lift,(cell.y+0.5)*tile_size)
+	mark.rotation.y = angle
+	mark.scale = Vector3(diameter,1,diameter)
+	parent.add_child(mark)
+
+
+func _dress_floor(scene: Dictionary, theme: String) -> void:
+	var palette := ["cracks", "grime", "moss", "ash_drift"]
+	match theme:
+		"volcano","abyssal": palette = ["ash_drift","scorch_old","cracks"]
+		"mountain","glacier": palette = ["frost_rime","cracks","frost_rime"]
+		"crypt","sanguine","ruins","sewer": palette = ["blood_old","cracks","grime","rune_etched"]
+		"cyberpunk","space","steampunk": palette = ["scorch_old","grime"]
+		"astral","temple","celestial": palette = ["rune_etched","grime"]
+		"forest","plains","island","swamp": palette = ["moss","moss","grime"]
+		"ocean","sky","tavern": palette = ["grime"]
+		"dessert": return
+	var layer := Node3D.new()
+	layer.name = "StoryMarks"
+	static_scene_container.add_child(layer)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(scene.get("id", theme)))
+	var occupied := {}
+	for group in ["interactables","exits","obstacles"]:
+		if not scene.get(group) is Array:
+			continue
+		for obj in scene[group]:
+			if obj is Dictionary:
+				occupied[Vector2i(int(obj.get("x",0)),int(obj.get("z",0)))] = true
+	var limit := mini(36,scene_width*scene_depth/10)
+	for attempt in limit*6:
+		var c := Vector2i(rng.randi_range(1,scene_width-2),rng.randi_range(1,scene_depth-2))
+		if occupied.has(c) or stair_cells.has(c) or nav_grid.is_point_solid(c) or nav_grid.get_point_weight_scale(c)>1 or ground_y(c.x,c.y)<=-0.9:
+			continue
+		occupied[c] = true
+		var kind: String = palette[rng.randi_range(0,palette.size()-1)]
+		_place_mark(layer,kind,c,rng.randf_range(0,TAU),tile_size*rng.randf_range(0.52,0.98))
+		if layer.get_child_count() >= limit:
+			break
+
+
+func _stamp_impact(cell: Vector2i, kind: String) -> void:
+	if kind not in IMPACT_MARKS or not nav_grid.is_in_boundsv(cell) or nav_grid.is_point_solid(cell) or stair_cells.has(cell) or ground_y(cell.x,cell.y) <= -0.9:
+		return
+	if combat_marks.get_child_count() >= MAX_COMBAT_MARKS:
+		var oldest := combat_marks.get_child(0)
+		combat_marks.remove_child(oldest)
+		oldest.queue_free()
+	_place_mark(combat_marks,kind,cell,randf_range(0,TAU),tile_size*(1.2 if kind=="crater" else 0.93))
+
+
 func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 	var seq_scene_id := current_scene_id
 	var any_crit := false
@@ -2255,12 +2335,16 @@ func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
 		var wz := (fz + 0.5) * tile_size
 		var wy := ground_y(roundi(fx), roundi(fz))
 		var col_s := str(ft.get("color", "#facc15"))
+		var mark := str(ft.get("mark", ""))
+		var impact_cell := Vector2i(roundi(fx),roundi(fz))
 		if ft_delay > 0.01:
 			get_tree().create_timer(ft_delay).timeout.connect(func() -> void:
 				if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
+					_stamp_impact(impact_cell, mark)
 					vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
 			)
 		else:
+			_stamp_impact(impact_cell, mark)
 			vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
 
 	if not action_anims.is_empty():

@@ -165,7 +165,19 @@ import {
   extractJsonAndSanitizeNarration,
 } from '../shared/aiGeminiShared.js'
 
+export type ImpactMark = 'blood' | 'scorch' | 'frost' | 'acid' | 'crater'
+
+export function impactMark(amount: number, damage?: string, ability?: string): ImpactMark | undefined {
+  if (amount <= 0) return
+  if (ability === 'earthshaker' || ability === 'sunburst_slam') return 'crater'
+  if (damage === 'fire' || damage === 'thunder' || damage === 'lightning') return 'scorch'
+  if (damage === 'cold') return 'frost'
+  if (damage === 'acid' || damage === 'poison') return 'acid'
+  return 'blood'
+}
+
 export interface FloatingTextEvent {
+  mark?: ImpactMark
   x: number
   z: number
   text: string
@@ -503,7 +515,7 @@ function lairAction(state: GameState, round: number, events: EventSink): void {
     events.rolls.push(...out.rolls)
     for (const fx of out.effects) {
       logConcentration(state, events, applyEffect(state, fx))
-      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, color: '#f97316' })
+      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType), color: '#f97316' })
     }
   }
 }
@@ -755,7 +767,7 @@ function deathBurst(state: GameState, dead: Entity, events: EventSink): void {
     events.rolls.push(...out.rolls)
     for (const fx of out.effects) {
       logConcentration(state, events, applyEffect(state, fx))
-      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, color: '#f97316' })
+      if (fx.type === 'damage') events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType), color: '#f97316' })
     }
   }
 }
@@ -901,7 +913,7 @@ function applyOutcomeWithFeedback(
       const px = hitEnt ? hitEnt.x : centerPos.x
       const pz = hitEnt ? hitEnt.z : centerPos.z
       impactedTargets.add(fx.targetId)
-      events.floatingTexts.push({ x: px, z: pz, text: `-${fx.amount}`, color: '#ef4444' })
+      events.floatingTexts.push({ x: px, z: pz, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType || ab.damageType, ab.id), color: '#ef4444' })
       if (prevHp > 0 && hitEnt && hitEnt.hp <= 0) {
         events.floatingTexts.push({ x: px, z: pz, text: 'SLAIN!', color: '#f87171' })
       }
@@ -1794,7 +1806,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
           const burnDmg = Math.floor(Math.random() * 4) + 1
           applyEffect(state, { type: 'damage', targetId: ent.id, amount: burnDmg, damageType: 'fire' })
           pushCombatLog(state, events, `${ent.name} takes ${burnDmg} fire damage from Burning.`)
-          events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${burnDmg} Fire`, color: '#f97316' })
+          events.floatingTexts.push({ x: ent.x, z: ent.z, text: `-${burnDmg} Fire`, mark: 'scorch', color: '#f97316' })
         }
         if (ent.hp > 0) tickBleeding(state, ent, events)
         if (ent.hp > 0 && hasCondition(ent, 'sanctified') && ent.hp < ent.maxHp) {
@@ -1857,7 +1869,7 @@ function activateTurnLoop(state: GameState, startIdx: number, startRound: number
         const burnDmg = Math.floor(Math.random() * 4) + 1
         applyEffect(state, { type: 'damage', targetId: livingActor.id, amount: burnDmg, damageType: 'fire' })
         pushCombatLog(state, events, `${livingActor.name} takes ${burnDmg} fire damage from Burning.`)
-        events.floatingTexts.push({ x: livingActor.x, z: livingActor.z, text: `-${burnDmg} Fire`, color: '#f97316' })
+        events.floatingTexts.push({ x: livingActor.x, z: livingActor.z, text: `-${burnDmg} Fire`, mark: 'scorch', color: '#f97316' })
         if (livingActor.hp <= 0) {
           pushCombatLog(state, events, `${livingActor.name} succumbs to fire damage!`)
           processSlainEnemies(state, undefined, [livingActor], events)
@@ -3039,7 +3051,7 @@ export function applyDMResponseToState(
     } else if (fx.type === 'damage') {
       const t = findEntity(state, fx.targetId) || state.entities[fx.targetId]
       if (t) {
-        events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, color: '#ef4444' })
+        events.floatingTexts.push({ x: t.x, z: t.z, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType), color: '#ef4444' })
         addSfx(events, 'SFX_HitImpact')
       }
       for (const l of fxLines) pushSystemLog(state, events, l)

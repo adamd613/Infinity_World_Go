@@ -29,6 +29,9 @@ const BUSES := ["Music", "SFX", "Voice", "Ambience"]
 ## Fixed tracks the player can pick in Settings > Audio.
 const MUSIC_PRESETS := [["auto", "Follow the scene"], ["main", "Main theme"], ["crypt", "Sunken crypt"], ["camp", "Tavern and camp"], ["forest", "Whispering woods"], ["castle", "Abyssal court"], ["combat", "Tactical combat"], ["boss", "Boss battle"]]
 
+const REALM_TRACKS := preload("res://scripts/RealmMusic.gd").TRACKS
+var theme_scores := {}
+
 const TRACK_PATHS := {
 	"main": "res://assets/audio/soundtrack/01_main_theme.mp3",
 	"crypt": "res://assets/audio/soundtrack/02_sunken_crypt.mp3",
@@ -106,6 +109,33 @@ func _ready() -> void:
 			if stream is AudioStreamMP3:
 				stream.loop = true
 			music_tracks[key] = stream
+	for id: String in REALM_TRACKS:
+		var score := load("res://assets/audio/realms/%s.ogg" % id) as AudioStreamOggVorbis
+		if score:
+			score.loop = true
+			music_tracks[id] = score
+			for theme: String in REALM_TRACKS[id].themes:
+				theme_scores[theme] = id
+
+
+func score_choices() -> Array:
+	var choices := MUSIC_PRESETS.duplicate(true)
+	for id: String in REALM_TRACKS:
+		if music_tracks.has(id):
+			choices.append([id, REALM_TRACKS[id].name])
+	return choices
+
+
+func track_label() -> String:
+	if not music_enabled:
+		return "Music off"
+	if current_track_key in REALM_TRACKS:
+		var track: Dictionary = REALM_TRACKS[current_track_key]
+		return "%s · %d BPM" % [track.name, track.bpm]
+	for preset in MUSIC_PRESETS:
+		if preset[0] == current_track_key:
+			return preset[1]
+	return ""
 
 
 func play_sfx(cue_name: String) -> void:
@@ -169,6 +199,7 @@ func apply_prefs(p: Node) -> void:
 	AudioServer.set_bus_volume_db(0, -80.0 if _silent_test() else linear_to_db(maxf(0.001, float(p.get_v("master_volume")))))
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), not bool(p.get_v("sfx_enabled")))
 	narrator_ducking = bool(p.get_v("narrator_ducking"))
+	var was_dynamic := dynamic_combat
 	dynamic_combat = bool(p.get_v("music_dynamic_combat"))
 	# Rate speeds the neural voice up or down; the pitch shift keeps its pitch where the slider says.
 	var rate := clampf(float(p.get_v("voice_rate")), 0.6, 1.6)
@@ -177,7 +208,7 @@ func apply_prefs(p: Node) -> void:
 	_pitch_fx.pitch_scale = clampf(pitch / rate, 0.5, 2.0)
 	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Voice"), 0, absf(_pitch_fx.pitch_scale - 1.0) > 0.02)
 	var preset := str(p.get_v("music_preset"))
-	if preset != music_preset:
+	if preset != music_preset or was_dynamic != dynamic_combat:
 		music_preset = preset
 		if music_enabled and not current_track_key.is_empty():
 			play_music_for_context(GameBridge.current_music_context() if GameBridge.has_method("current_music_context") else "main")
@@ -192,24 +223,21 @@ func _process(delta: float) -> void:
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus_name), _duck_db)
 
 
+func score_for(context_key: String) -> String:
+	if music_preset != "auto" and music_tracks.has(music_preset):
+		return music_preset
+	var key := context_key.to_lower()
+	if key in ["combat","boss"] and not dynamic_combat:
+		key = str(GameBridge.game_state.get("scene", {}).get("theme", "crypt"))
+	if theme_scores.has(key):
+		return theme_scores[key]
+	return key if music_tracks.has(key) else "crypt"
+
+
 func play_music_for_context(context_key: String) -> void:
 	if not music_enabled:
 		return
-	var resolved := context_key.to_lower()
-	if music_preset != "auto" and music_tracks.has(music_preset):
-		resolved = music_preset
-	elif resolved in ["combat", "boss"] and not dynamic_combat:
-		if not current_track_key.is_empty():
-			return
-		resolved = "crypt"
-	if resolved in ["island", "ocean", "sky", "mountain", "glacier", "celestial", "desert", "dessert"]:
-		resolved = "forest"
-	elif resolved in ["city", "village", "steampunk"]:
-		resolved = "tavern"
-	elif resolved in ["sanguine", "abyssal", "cyberpunk", "astral", "space"]:
-		resolved = "castle"
-	if not music_tracks.has(resolved):
-		resolved = "crypt" if resolved != "main" else "main"
+	var resolved := score_for(context_key)
 	var cur_mp := music_player if active_music_slot == 0 else music_player_b
 	var next_slot := 1 - active_music_slot
 	var next_mp := music_player if next_slot == 0 else music_player_b

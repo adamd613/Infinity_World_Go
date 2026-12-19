@@ -1039,6 +1039,8 @@ func selected_key() -> String:
 
 func _build_headers(path: String) -> PackedStringArray:
 	var h := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	if path == "/api/gemini-models" and not gemini_api_key.is_empty():
+		h.append("x-gemini-api-key: " + gemini_api_key)
 	if path in ["/api/dm", "/api/dm-stream", "/api/new-game", "/api/campaign-hero", "/api/generate-premise", "/api/tts"]:
 		h.append("x-ai-provider: " + dm_provider)
 		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
@@ -1158,7 +1160,15 @@ func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void
 	callback.call(true, code, final)
 
 
+func request_gemini_models(callback: Callable) -> void:
+	_request_json("/api/gemini-models", HTTPClient.METHOD_GET, "", callback)
+
+
 func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
+	_request_json(path, HTTPClient.METHOD_POST, JSON.stringify(payload), callback)
+
+
+func _request_json(path: String, method: HTTPClient.Method, payload: String, callback: Callable) -> void:
 	var req := HTTPRequest.new()
 	req.max_redirects = 0
 	req.timeout = 95.0 if path in ["/api/new-game", "/api/dm", "/api/campaign-hero", "/api/generate-premise"] else 30.0
@@ -1175,7 +1185,7 @@ func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 		if callback.is_valid():
 			callback.call(ok, code, parsed_dict)
 	)
-	var err := req.request(SERVER_URL + path, _build_headers(path), HTTPClient.METHOD_POST, JSON.stringify(payload))
+	var err := req.request(SERVER_URL + path, _build_headers(path), method, payload)
 	if err != OK:
 		req.queue_free()
 		if callback.is_valid():

@@ -2789,6 +2789,16 @@ func _capture_shot(filename: String) -> void:
 	print("[IWAutoTest] SHOT %s (%dx%d)" % [out_path, img.get_width(), img.get_height()])
 
 
+func _stop_autotest_audio() -> void:
+	# Prevent the ambience poll from starting a new WAV during shutdown.
+	Prefs.ambience.set_process(false)
+	for player in Prefs.ambience.find_children("*", "AudioStreamPlayer", false, false):
+		player.stop()
+	for player in AudioManager.sfx_players:
+		player.stop()
+	AudioManager.set_music_enabled(false)
+
+
 func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] START")
 	if "--iw-realm-test" in OS.get_cmdline_user_args():
@@ -2815,6 +2825,19 @@ func _run_autotest_sequence() -> void:
 						push_error("Starship stairs should climb toward the raised aft bridge")
 						get_tree().quit(1)
 						return
+				var stamp_cell := Vector2i(sc.partySpawns[0].x,sc.partySpawns[0].z)
+				for i in 42:
+					scene_builder._stamp_impact(stamp_cell,SceneBuilder.IMPACT_MARKS[i%5])
+				var count := scene_builder.combat_marks.get_child_count()
+				scene_builder._clear_children(scene_builder.combat_marks)
+				for cell in scene_builder.stair_cells:
+					scene_builder._stamp_impact(cell, "acid")
+				scene_builder._stamp_impact(Vector2i.ZERO, "frost")
+				if count != 40 or scene_builder.combat_marks.get_child_count() != 0 or scene_builder.stair_cells.size() != 2:
+					push_error("Combat mark bounds or stair protection failed")
+					get_tree().quit(1)
+					return
+				print("[IWAutoTest] Combat marks capped at 40 and clear of stairs and void")
 				tactical_cam.distance = 19
 				tactical_cam.snap_world_point(Vector3(sc.width+1,0,sc.depth+6))
 				await get_tree().create_timer(0.3).timeout
@@ -2824,10 +2847,7 @@ func _run_autotest_sequence() -> void:
 		return
 	if "--iw-parity-test" in OS.get_cmdline_user_args():
 		var passed := await _test_parity()
-		# The restore click may still be playing when this short test exits.
-		for player in AudioManager.sfx_players:
-			player.stop()
-		AudioManager.set_music_enabled(false)
+		_stop_autotest_audio()
 		await get_tree().create_timer(0.35).timeout
 		print("[IWAutoTest] PARITY ", passed)
 		get_tree().quit(0 if passed else 1)
@@ -3552,7 +3572,7 @@ func _run_autotest_sequence() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().create_timer(0.25).timeout
-	AudioManager.set_music_enabled(false)
+	_stop_autotest_audio()
 	var settings_ok := _test_local_settings()
 	if GameBridge.config_path.begins_with("user://iw_settings.cfg.test-"):
 		DirAccess.remove_absolute(GameBridge.config_path)
@@ -3611,6 +3631,11 @@ func _test_movement_and_portal() -> bool:
 func _test_local_settings() -> bool:
 	if not GameBridge.config_path.begins_with("user://iw_settings.cfg.test-"):
 		return false
+	GameBridge.gemini_api_key = "fixture-gemini"
+	var lookup_headers := GameBridge._build_headers("/api/gemini-models")
+	if lookup_headers.size() != 3 or not lookup_headers.has("x-gemini-api-key: fixture-gemini"):
+		return false
+	GameBridge.gemini_api_key = ""
 	GameBridge.claude_api_key = "fixture-claude"
 	GameBridge.openai_api_key = "fixture-openai"
 	GameBridge.dm_provider = "claude"
@@ -4294,6 +4319,31 @@ func _test_narration() -> bool:
 
 
 func _test_parity() -> bool:
+	if AudioManager.theme_scores.size() != SceneBuilder.Realms.THEMES.size():
+		return false
+	for theme: String in SceneBuilder.Realms.THEMES:
+		var track: String = AudioManager.theme_scores.get(theme, "")
+		var song := AudioManager.music_tracks.get(track) as AudioStreamOggVorbis
+		if not song or not song.loop or song.get_length() < 10:
+			push_error("Missing score for " + theme)
+			return false
+	print("[IWAutoTest] Music: ",AudioManager.REALM_TRACKS.size()," scores across ", AudioManager.theme_scores.size()," themes")
+	var models := modals_overlay._gemini_choices([{"id":"gemini-test"},{"id":"gemini-test"},{"id":"other"}], "gemini-old")
+	if models.size() != 3 or models[1][0] != "gemini-test" or models[2][0] != "gemini-old":
+		return false
+	var emitter := CPUParticles3D.new()
+	emitter.amount = 100
+	var initial := float(Prefs.get_v("particle_density"))
+	var density_ok := true
+	for ratio in [0.5,0.2,0.5,1.0]:
+		Prefs.values.particle_density = ratio
+		Prefs.graphics._tune_particles(emitter)
+		density_ok = density_ok and emitter.amount == roundi(100*ratio)
+	Prefs.values.particle_density = initial
+	emitter.free()
+	if not density_ok:
+		return false
+	print("[IWAutoTest] Model choices and CPU particle density passed")
 	hero_studio.premise_path = "user://test_premises_%d.json" % OS.get_process_id()
 	hero_studio._read_premises()
 	hero_studio.open_studio()

@@ -124,8 +124,9 @@ func apply_now() -> void:
 	for m: Variant in sb.biome_mat_cache.values() + [sb.weathered_stone_mat, sb.weathered_wood_mat]:
 		if m is BaseMaterial3D:
 			(m as BaseMaterial3D).texture_filter = filt
-	for n in get_tree().root.find_children("*", "GPUParticles3D", true, false):
-		_tune_particles(n)
+	for particle_class in ["GPUParticles3D", "CPUParticles3D"]:
+		for n in get_tree().root.find_children("*", particle_class, true, false):
+			_tune_particles(n)
 	_update_grid()
 
 
@@ -151,13 +152,23 @@ func _update_light_shadows() -> void:
 
 
 func _on_node_added(n: Node) -> void:
-	if n is GPUParticles3D:
+	if n is GPUParticles3D or n is CPUParticles3D:
 		_tune_particles.call_deferred(n)
 
 
 func _tune_particles(n: Node) -> void:
-	if is_instance_valid(n) and n is GPUParticles3D:
-		(n as GPUParticles3D).amount_ratio = clampf(float(_prefs().get_v("particle_density")), 0.1, 1.0)
+	if not is_instance_valid(n):
+		return
+	var density := clampf(float(_prefs().get_v("particle_density")), 0.1, 1.0)
+	if n is GPUParticles3D:
+		n.amount_ratio = density
+	elif n is CPUParticles3D:
+		# CPU emitters have no amount_ratio. Always scale the authored count.
+		if not n.has_meta("full_count"):
+			n.set_meta("full_count", n.amount)
+		var count := maxi(1,roundi(int(n.get_meta("full_count")) * density))
+		if n.amount != count:
+			n.amount = count
 
 
 ## A faint outline on every walkable tile, rebuilt when the map changes.
