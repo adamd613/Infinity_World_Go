@@ -58,6 +58,7 @@ var graphics_shadows: bool = true
 var ui_scale: float = 1.0
 var subtitle_scale: float = 1.0
 var instant_text: bool = false
+var text_speed := 70.0
 var reduce_motion: bool = false
 ## Play enemy turns at double speed.
 var fast_enemy_turns: bool = false
@@ -73,6 +74,7 @@ var passive_notes: Dictionary = {}
 var trait_defs: Array = []
 var server_online: bool = false
 var is_busy: bool = false
+var enemy_playback := false
 var campaign_revision := 0
 var narration := preload("res://scripts/Narration.gd").new()
 
@@ -109,11 +111,12 @@ func rest_label(state: Dictionary) -> Dictionary:
 
 func _ready() -> void:
 	add_child(narration)
-	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
 	if "--iw-autotest" in OS.get_cmdline_user_args():
+		SAVES_DIR = "user://autotest_slots_%d" % OS.get_process_id()
 		config_path = "user://iw_settings.cfg.test-%d" % OS.get_process_id()
 	else:
 		_load_config()
+	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
 	check_health()
 
 
@@ -133,6 +136,7 @@ func _load_config() -> void:
 		graphics_shadows = bool(cfg.get_value("settings", "graphics_shadows", true))
 		ui_scale = clampf(float(cfg.get_value("settings", "ui_scale", 1.0)), 0.85, 1.5)
 		subtitle_scale = clampf(float(cfg.get_value("settings", "subtitle_scale", 1.0)), 0.9, 1.6)
+		text_speed = clampf(float(cfg.get_value("settings", "text_speed", 70.0)), 25, 180)
 		instant_text = bool(cfg.get_value("settings", "instant_text", false))
 		reduce_motion = bool(cfg.get_value("settings", "reduce_motion", false))
 		fast_enemy_turns = bool(cfg.get_value("settings", "fast_enemy_turns", false))
@@ -159,6 +163,7 @@ func save_config() -> bool:
 	cfg.set_value("settings", "graphics_shadows", graphics_shadows)
 	cfg.set_value("settings", "ui_scale", ui_scale)
 	cfg.set_value("settings", "subtitle_scale", subtitle_scale)
+	cfg.set_value("settings", "text_speed", text_speed)
 	cfg.set_value("settings", "instant_text", instant_text)
 	cfg.set_value("settings", "reduce_motion", reduce_motion)
 	cfg.set_value("settings", "fast_enemy_turns", fast_enemy_turns)
@@ -273,6 +278,7 @@ func _notification(what: int) -> void:
 
 
 func _replace_campaign(state: Dictionary) -> void:
+	enemy_playback = false
 	campaign_revision += 1
 	tactical_query_seq += 1
 	narration.stop()
@@ -366,7 +372,7 @@ func start_custom_campaign(spec: Dictionary) -> void:
 func send_action(action_name: String, extra_params: Dictionary = {}, speak_narration: bool = true) -> void:
 	if game_state.get("defeated", false):
 		return
-	if is_busy or (not pending_check.is_empty() and action_name != "reroll_inspiration"):
+	if enemy_playback or is_busy or (not pending_check.is_empty() and action_name != "reroll_inspiration"):
 		status_changed.emit("Finish the current action first.")
 		return
 	var sig := action_name + "|" + JSON.stringify(extra_params)
@@ -407,7 +413,7 @@ func accept_check() -> void:
 func send_dm_chat(message: String, kind: String = "action") -> void:
 	if game_state.get("defeated", false):
 		return
-	if is_busy or not pending_check.is_empty():
+	if enemy_playback or is_busy or not pending_check.is_empty():
 		status_changed.emit("Finish the current action first.")
 		return
 	var clean_msg := message.strip_edges()
@@ -585,7 +591,9 @@ const QUICKSAVE_SLOT := 99
 ## The latest autosave of each other campaign, newest first, listed as slots 200, 201, ...
 const OTHER_CAMPAIGN_BASE := 200
 const OTHER_CAMPAIGNS_KEPT := 6
-const CAMPAIGNS_DIR := "user://saves/campaigns"
+var CAMPAIGNS_DIR: String:
+	get:
+		return SAVES_DIR.path_join("campaigns")
 
 
 func _campaign_key(state_or_save: Dictionary) -> String:
@@ -921,6 +929,8 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	if data.has("sfxCues") and typeof(data["sfxCues"]) == TYPE_ARRAY:
 		for cue in data["sfxCues"]:
+			if enemy_playback and cue in ["SFX_SwordSwing", "SFX_SpellCast", "SFX_HitImpact"]:
+				continue
 			AudioManager.play_sfx(str(cue))
 
 	var rolls: Variant = data.get("rolls", [])
@@ -956,13 +966,17 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 
 	var follow_prompt := str(data.get("dmFollowUpPrompt", "")).strip_edges()
 	if bool(data.get("needsDmFollowUp", false)) and not follow_prompt.is_empty() and not suppress_dm_followup:
-		var revision := campaign_revision
-		get_tree().create_timer(0.35).timeout.connect(func() -> void:
-			if not is_busy and revision == campaign_revision:
-				send_dm_chat(follow_prompt, "system")
-		)
+		_follow_after_playback(follow_prompt, campaign_revision, dm_serial)
 
 	_sync_music()
+
+
+func _follow_after_playback(prompt: String, revision: int, serial: int) -> void:
+	await get_tree().create_timer(0.35).timeout
+	while enemy_playback and revision == campaign_revision:
+		await get_tree().process_frame
+	if not is_busy and revision == campaign_revision and serial == dm_serial:
+		send_dm_chat(prompt, "system")
 
 
 func _sync_music() -> void:

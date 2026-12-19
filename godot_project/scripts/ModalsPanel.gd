@@ -2141,8 +2141,15 @@ func _render_accessibility() -> void:
 			GameBridge.save_config()
 			GameBridge.accessibility_changed.emit()
 		)
+	_set_choice(av, "Text speed", "Spoken subtitles follow the voice unless set to Instant.",
+		[[35, "Slow"], [70, "Normal"], [140, "Fast"], [0, "Instant"]],
+		0 if GameBridge.instant_text else GameBridge.text_speed, func(v: Variant) -> void:
+			GameBridge.instant_text = int(v) == 0
+			if not GameBridge.instant_text:
+				GameBridge.text_speed = float(v)
+			GameBridge.save_config()
+	)
 	for spec: Array in [
-		["Show dialogue text instantly", "", "instant_text"],
 		["Reduce camera shake and slow motion", "", "reduce_motion"],
 		["Colorblind-safe colors", "Blue allies and orange enemies.", "colorblind_factions"],
 	]:

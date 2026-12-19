@@ -415,3 +415,52 @@ test('combat marks distinguish damage types, slams and harmless hits', () => {
   assert.equal(impactMark(4,'bludgeoning','earthshaker'),'crater')
   assert.equal(impactMark(0,'fire'),undefined)
 })
+
+test('a confirmed join during dialogue promotes the existing NPC, an offer does not', () => {
+  const s = createStarterGameState()
+  const npc = Object.values(s.entities).find(e => e.faction === 'npc')!
+  npc.name = 'Mira Ashfall'
+  const reply = (narration: string) => applyDMResponseToState(s, { narration } as any, { kind: 'interact', message: 'Parley with Mira.' }).state
+  assert.deepEqual(reply('Mira asks if she can join your party.').partyIds, s.partyIds)
+  const joined = reply('She smiles. **Mira** has joined your party!')
+  assert.equal(joined.partyIds.filter(id => joined.entities[id].name === npc.name).length, 1)
+  assert.ok(!joined.entities[npc.id])
+})
+
+test('a portal cannot retain its own source or accept a duplicate DM destination', () => {
+  const state = createStarterGameState()
+  const origin = state.scene!
+  const exit = origin.exits[0]
+  Object.assign(exit, { kind: 'portal', label: 'Forward', linkedSceneId: origin.id, leadsTo: origin.name, locked: false })
+  state.scenes = { [origin.id]: origin }
+  for (const e of Object.values(state.entities)) {
+    if (e.faction === 'party') Object.assign(e, {x: exit.x, z: exit.z})
+    if (e.faction === 'enemy') e.hp = 0
+  }
+  const out = executeGameAction({state, action:'travel_exit', exitId:exit.id, actorId:state.leaderId})
+  assert.ok(out.needsDmFollowUp)
+  const after = applyDMResponseToState(out.state, {narration:'You emerge beyond the gate.', effects:[{type:'new_scene', scene:{...origin, id:'clone'}}]} as any, {kind:'action',message:out.dmFollowUpPrompt})
+  assert.notEqual(after.state.scene?.name, origin.name)
+  assert.notEqual(after.state.scene?.id, origin.id)
+  assert.ok(after.state.scene?.exits.some(e => e.linkedSceneId === origin.id))
+})
+
+test('a missed swing and its Riposte resolve on separate animation beats', t => {
+  const state = createStarterGameState()
+  const hero = state.entities[state.leaderId]
+  const foe = Object.values(state.entities).find(e => e.faction === 'enemy')!
+  Object.assign(state.scene!, { width: 9, depth: 9, obstacles: [], surfaces: [], heights: [], exits: [], interactables: [] })
+  Object.assign(hero, { x: 3, z: 4, hp: 100, maxHp: 100, defense: 1, conditions: [] })
+  Object.assign(foe, { x: 4, z: 4, hp: 100, maxHp: 100, defense: 99, conditions: [], abilities: ['attack', 'riposte'] })
+  state.partyIds = [hero.id]
+  state.entities = { [hero.id]: hero, [foe.id]: foe }
+  state.combat = {active:true, round:1, turnIndex:0, order:[hero.id,foe.id],combatantResources:{}} as any
+  t.mock.method(Math, 'random', () => 0.5)
+  const result = executeGameAction({state, action:'ability', abilityId:'attack', actorId:hero.id, targetId:foe.id})
+  const miss = result.floatingTexts.find(f => f.text === 'MISS!')!
+  const hit = result.floatingTexts.find(f => f.mark)!
+  assert.equal(result.actionAnims[miss.animationIndex!].entityId, hero.id)
+  assert.deepEqual(result.actionAnims[miss.animationIndex!].hitIds, [])
+  assert.equal(result.actionAnims[hit.animationIndex!].entityId, foe.id)
+  assert.deepEqual(result.actionAnims[hit.animationIndex!].hitIds, [hero.id])
+})

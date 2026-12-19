@@ -3032,7 +3032,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
     if (canRiposte) {
       if (o.defenderResource) o.defenderResource.reactionAvailable = false
-      out.effects.push({ type: 'reaction_spent', targetId: target.id })
+      out.effects.push({ type: 'reaction_spent', targetId: target.id, counter: 'riposte' })
       const ripD20 = rollD20('none', rng)
       const ripBonus = attackBonus(target, 'might')
       const ripTotal = ripD20.kept + ripBonus
@@ -3334,7 +3334,7 @@ export function resolveAttack(attacker: Entity, target: Entity, o: AttackOptions
 
   if (canHellishRebuke) {
     if (o.defenderResource) o.defenderResource.reactionAvailable = false
-    out.effects.push({ type: 'reaction_spent', targetId: target.id })
+    out.effects.push({ type: 'reaction_spent', targetId: target.id, counter: 'rebuke' })
     const rebukeDice = rollDice('2d10', rng)
     const rebukeAmt = Math.max(1, rebukeDice.total)
     out.rolls.push({

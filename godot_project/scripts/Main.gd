@@ -150,6 +150,14 @@ var enemy_cam_seq := 0
 var hidden_world_labels: Array = []
 
 
+# A changed scrollbar can re-wrap children and signal another minimum size during
+# the same layout pass. Let containers settle before measuring their parents.
+var _roster_dirty := true
+var _dock_dirty := true
+var _hints_dirty := true
+var _log_dirty := false
+
+
 func _ready() -> void:
 	is_autotest = "--iw-autotest" in OS.get_cmdline_user_args()
 	GameBridge.suppress_dm_followup = is_autotest
@@ -158,10 +166,10 @@ func _ready() -> void:
 	_apply_dark_fantasy_theme()
 	dm_panel.offset_left = -394.0
 	_update_bottom_bar_margins()
-	party_list.minimum_size_changed.connect(_fit_roster)
-	tiles_flow.minimum_size_changed.connect(_fit_dock)
-	bottom_action_bar.resized.connect(_place_hints)
-	log_cards_vbox.resized.connect(_scroll_logs_bottom)
+	party_list.minimum_size_changed.connect(func() -> void: _roster_dirty = true)
+	tiles_flow.minimum_size_changed.connect(func() -> void: _dock_dirty = true)
+	bottom_action_bar.resized.connect(func() -> void: _hints_dirty = true)
+	log_cards_vbox.resized.connect(func() -> void: _log_dirty = true)
 	hero_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_landing_atmosphere()
 	_build_xp_banner()
@@ -364,7 +372,28 @@ func _ready() -> void:
 			thinking_pill.visible = false
 	)
 	GameBridge.vfx_events_received.connect(func(ft: Array, aa: Array) -> void:
-		scene_builder.trigger_action_vfx(ft, aa)
+		var revision := GameBridge.campaign_revision
+		var has_enemy := aa.any(func(act: Dictionary) -> bool:
+			var unit: UnitController = scene_builder.units_by_id.get(act.entityId)
+			return is_instance_valid(unit) and unit.faction == "enemy" and act.actionType not in ["hit", "death"]
+		)
+		if has_enemy and is_instance_valid(init_end_btn):
+			init_end_btn.disabled = true
+			init_end_btn.text = "Enemy turn"
+		await scene_builder.trigger_action_vfx(ft, aa)
+		if not has_enemy or revision != GameBridge.campaign_revision:
+			return
+		if is_instance_valid(init_end_btn):
+			init_end_btn.disabled = false
+			init_end_btn.text = "End Turn [Space]"
+		if tactical_cam.follow_enabled and not tactical_cam.follow_paused_by_pan:
+			var hero: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
+			if is_instance_valid(hero):
+				tactical_cam.set_follow_target(hero, true)
+	)
+	scene_builder.enemy_acting.connect(func(unit: UnitController) -> void:
+		if tactical_cam.follow_enabled and not tactical_cam.follow_paused_by_pan:
+			tactical_cam.set_follow_target(unit, true)
 	)
 	GameBridge.narration_received.connect(func(txt: String) -> void:
 		_append_log("story", txt)
@@ -381,7 +410,7 @@ func _ready() -> void:
 	GameBridge.narration_stream.connect(func(txt: String, tag: Dictionary) -> void:
 		if game_hud.visible and dialogue_stage:
 			_place_dialogue_stage()
-			dialogue_stage.stream_text(txt, tag, bool(GameBridge.game_state.get("combat", {}).get("active", false)))
+			dialogue_stage.stream_text(str(_split_choices(txt).body), tag, bool(GameBridge.game_state.get("combat", {}).get("active", false)))
 		# Start the voice on the first sentence while the rest is still arriving.
 		if bool(Prefs.get_v("auto_read_dm")) and AudioManager.voice_enabled:
 			var plain := txt.replace("*", "").strip_edges()
@@ -1167,7 +1196,7 @@ func _rebuild_roster(state: Dictionary, is_camp: bool) -> void:
 			var gone: Control = roster_cards[eid]
 			roster_cards.erase(eid)
 			gone.queue_free()
-	_fit_roster()
+	_roster_dirty = true
 
 
 ## Returns the roster card for `eid`, updating its HP bar in place. The card is only rebuilt
@@ -1913,7 +1942,7 @@ func _return_camera_after_enemy(u: UnitController, my_seq: int) -> void:
 	await get_tree().create_timer(0.7).timeout
 	if my_seq == enemy_cam_seq:
 		Engine.time_scale = 1.0
-	if my_seq != enemy_cam_seq:
+	if my_seq != enemy_cam_seq or GameBridge.enemy_playback:
 		return
 	var hero: UnitController = scene_builder.units_by_id.get(GameBridge.active_entity_id)
 	if hero and is_instance_valid(hero) and not tactical_cam.cinematic:
@@ -2379,6 +2408,9 @@ func _on_entity_clicked(eid: String) -> void:
 	elif mode == "cast":
 		_cancel_targeting()
 		GameBridge.send_action("ability", {"abilityId": "arcane_bolt", "targetId": eid}, true)
+	elif mode != "attack":
+		# A neutral click never commits movement or spends a combat resource.
+		_on_context_menu_requested(get_viewport().get_mouse_position(), eid, "")
 	elif not in_combat and cheb > 1:
 		# Auto-approach out-of-range enemy cleanly toward nearest adjacent tile
 		var tx := int(ent.get("x", 0))
@@ -2479,7 +2511,6 @@ func _build_dialogue_stage() -> void:
 	game_hud.add_child(dialogue_stage)
 	dialogue_stage.choice_made.connect(func(msg: String) -> void: _send_player_message(msg))
 	dialogue_stage.leave_requested.connect(_end_conversation)
-	bottom_action_bar.resized.connect(_place_dialogue_stage)
 	_place_dialogue_stage()
 	leave_dialog = LeavePrompt.new("Leave the conversation?", "Walk away from this conversation?", "Leave", "Stay")
 	leave_dialog.confirmed.connect(_end_conversation)
@@ -2509,6 +2540,8 @@ func _ask_leave_conversation() -> void:
 
 ## Clicks in the world dismiss narration; in a conversation they do nothing (leave with ✕ or Escape).
 func _world_click_blocked() -> bool:
+	if GameBridge.enemy_playback:
+		return true
 	if dialogue_stage.is_conversation():
 		return true
 	if dialogue_stage.is_showing() and dialogue_stage.mode != "ambient":
@@ -2766,7 +2799,7 @@ func _spawn_log_card(entry: Dictionary) -> void:
 		header.add_child(spk)
 
 	log_cards_vbox.add_child(card)
-	call_deferred("_scroll_logs_bottom")
+	_log_dirty = true
 
 
 func _scroll_logs_bottom() -> void:
@@ -2790,6 +2823,9 @@ func _capture_shot(filename: String) -> void:
 
 
 func _stop_autotest_audio() -> void:
+	if GameBridge.SAVES_DIR == "user://autotest_slots_%d" % OS.get_process_id():
+		DirAccess.remove_absolute(GameBridge.SAVES_DIR.path_join("slot_-1.json"))
+		DirAccess.remove_absolute(GameBridge.SAVES_DIR)
 	# Prevent the ambience poll from starting a new WAV during shutdown.
 	Prefs.ambience.set_process(false)
 	for player in Prefs.ambience.find_children("*", "AudioStreamPlayer", false, false):
@@ -3230,6 +3266,32 @@ func _run_autotest_sequence() -> void:
 			break
 	if not enemy_eid.is_empty():
 		var hero_c: Dictionary = ents_combat.get(GameBridge.active_entity_id, {})
+		_cancel_targeting()
+		var previous_sig := GameBridge.last_action_sig
+		_on_entity_clicked(enemy_eid)
+		if not quick_context_menu.visible or GameBridge.is_busy or GameBridge.last_action_sig != previous_sig:
+			push_error("Neutral hostile click committed an action")
+			get_tree().quit(1)
+			return
+		quick_context_menu.hide()
+		var attacker: UnitController = scene_builder.units_by_id[enemy_eid]
+		var test_beat := {"entityId":enemy_eid, "actionType":"attack", "targetX":hero_c.x, "targetZ":hero_c.z, "hitIds":[]}
+		var original_pos := attacker.model_root.position
+		scene_builder.trigger_action_vfx([], [test_beat, test_beat])
+		if not GameBridge.enemy_playback:
+			push_error("Expected enemy playback")
+			get_tree().quit(1)
+			return
+		var animated := false
+		var deadline := Time.get_ticks_msec() + 5000
+		while GameBridge.enemy_playback and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			animated = animated or attacker.model_root.position.distance_to(original_pos) > 0.04 or attacker.one_shot_timer > 0
+		if not animated or GameBridge.enemy_playback:
+			push_error("Enemy attack playback failed")
+			get_tree().quit(1)
+			return
+		print("[IWAutoTest] Neutral hostile click and enemy playback passed")
 		var approach := scene_builder.compute_local_path(Vector2i(int(hero_c.get("x", 0)), int(hero_c.get("z", 0))), Vector2i(enemy_x, enemy_z))
 		var acells: Array = approach.get("cells", [])
 		if acells.size() >= 2:
@@ -3687,6 +3749,29 @@ func _test_dm_stream() -> bool:
 
 
 func _test_dm_presentation() -> bool:
+	var prev_instant := GameBridge.instant_text
+	var prev_speed := GameBridge.text_speed
+	var prev_voice := AudioManager.voice_enabled
+	AudioManager.voice_enabled = false
+	GameBridge.instant_text = false
+	GameBridge.text_speed = 35
+	dialogue_stage.stream_text("A quiet lantern flickers over the gate.", {}, false)
+	dialogue_stage._process(0.2)
+	var slow := dialogue_stage.body_lbl.visible_characters
+	GameBridge.text_speed = 140
+	dialogue_stage._process(0.2)
+	var fast := dialogue_stage.body_lbl.visible_characters - slow
+	GameBridge.instant_text = true
+	dialogue_stage._process(0.01)
+	var complete := dialogue_stage.body_lbl.visible_ratio >= 0.99
+	dialogue_stage.hide_now()
+	AudioManager.voice_enabled = prev_voice
+	GameBridge.instant_text = prev_instant
+	GameBridge.text_speed = prev_speed
+	if slow <= 0 or fast <= slow or not complete:
+		push_error("Stream speed settings failed")
+		return false
+	print("[IWAutoTest] Stream speed passed")
 	if not dm_collapsed:
 		push_error("Chronicle should start collapsed")
 		return false
@@ -4012,6 +4097,20 @@ func _process(_delta: float) -> void:
 	_update_thinking_pill()
 	if not is_instance_valid(scene_builder) or not is_instance_valid(game_hud):
 		return
+	if _roster_dirty:
+		_roster_dirty = false
+		_fit_roster()
+	if _dock_dirty:
+		_dock_dirty = false
+		_fit_dock()
+	if _hints_dirty:
+		_hints_dirty = false
+		_place_hints()
+		if dialogue_stage:
+			_place_dialogue_stage()
+	if _log_dirty:
+		_log_dirty = false
+		_scroll_logs_bottom()
 	_check_pending_exit()
 	# BG3-style: hold Alt (Option) to light up everything you can interact with or travel through.
 	var reveal := reveal_hold_for_test or game_hud.visible and Input.is_key_pressed(KEY_ALT) and not (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit)

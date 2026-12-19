@@ -2231,10 +2231,6 @@ export function detectRecruitmentFromNarration(
     .replace(/Please narrate[\s\S]*$/i, '')
     .trim()
 
-  if (req.kind === 'interact' || /^I approach and speak with/i.test(userMsg)) {
-    return null
-  }
-
   // If the player just failed a recruitment check roll, do not auto-recruit from narration
   const isFailedRoll = /\bDC\s*\d+\s*->\s*FAIL(?:ED|URE)?\b/i.test(req.message || '')
   if (isFailedRoll) return null
@@ -2242,6 +2238,28 @@ export function detectRecruitmentFromNarration(
   const livingNpcs = Object.values(req.state.entities).filter(
     (e) => e.faction !== 'party' && (e.isNpc || e.faction === 'npc') && e.hp > 0 && e.disposition !== 'hostile'
   )
+
+  // Dialogue can announce a completed join without emitting a tool call.
+  // Match definite statements about one living NPC, never a choice or an offer.
+  const confirmed = new Set<typeof livingNpcs[number]>()
+  for (const sentence of narration.replace(/\*\*/g, '').split(/[.!:\n]+/)) {
+    const m = sentence.trim().match(/^\[?(?:the )?([^?\[\]]{1,70}?)\s+(?:(?:has\s+)?(?:officially\s+)?(?:joined|joins)\s+(?:your|the)\s+(?:active party|party|company|ranks|group|fellowship)|is\s+now\s+(?:a\s+)?(?:member|part)\s+of\s+your\s+(?:party|company|group))\]?$/i)
+    if (!m) continue
+    const who = m[1].toLowerCase()
+    const matches = livingNpcs.filter(n => {
+      const name = n.name.toLowerCase().replace(/^the /, '')
+      return name === who || (who.length >= 3 && name.split(' ')[0] === who)
+    })
+    if (matches.length === 1) confirmed.add(matches[0])
+  }
+  if (confirmed.size === 1) {
+    const [npc] = confirmed
+    return { type: 'recruit_npc', npcId: npc.id, npcName: npc.name }
+  }
+
+  if (req.kind === 'interact' || /^I approach and speak with/i.test(userMsg)) {
+    return null
+  }
 
   const playerExplicitlyChoseRecruit = isRecruitmentPlayerIntent(userMsg)
 

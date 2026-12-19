@@ -177,6 +177,7 @@ export function impactMark(amount: number, damage?: string, ability?: string): I
 }
 
 export interface FloatingTextEvent {
+  animationIndex?: number
   mark?: ImpactMark
   x: number
   z: number
@@ -185,6 +186,8 @@ export interface FloatingTextEvent {
 }
 
 export interface ActionAnimEvent {
+  hitIds?: string[]
+  targetId?: string
   entityId: string
   actionType: 'attack' | 'cast' | 'interact' | 'heal' | 'hit' | 'death'
   targetX: number
@@ -877,6 +880,10 @@ function applyOutcomeWithFeedback(
   outcome: ReturnType<typeof resolveAbility>,
   events: EventSink
 ) {
+  // Keep each roll and damage number attached to its own blow in a batched turn.
+  const feedbackStart = events.floatingTexts.length
+  let index = events.actionAnims.length - 1
+  while (index >= 0 && (events.actionAnims[index].entityId !== actor.id || !['attack', 'cast', 'heal'].includes(events.actionAnims[index].actionType))) index--
   if (ab.radius && ab.radius > 0) {
     if (ab.id === 'fireball' || ab.id === 'meteor_strike') {
       applyEffect(state, { type: 'spawn_surface', x: centerPos.x, z: centerPos.z, surface: 'fire', radius: 2 })
@@ -905,17 +912,27 @@ function applyOutcomeWithFeedback(
   }
 
   const impactedTargets = new Set<string>()
+  let counterIndex: number | undefined
+  let riposteIndex: number | undefined
   for (const fx of outcome.effects) {
+    if (fx.type === 'reaction_spent' && fx.counter) {
+      counterIndex = events.actionAnims.length
+      if (fx.counter === 'riposte') riposteIndex = counterIndex
+      events.actionAnims.push({ entityId: fx.targetId, actionType: fx.counter === 'rebuke' ? 'cast' : 'attack',
+        targetId: actor.id, targetX: actor.x, targetZ: actor.z, hitIds: [] })
+    }
     const prevHp = fx.type === 'damage' ? (state.entities[fx.targetId]?.hp ?? 0) : 0
     logConcentration(state, events, applyEffect(state, fx))
     if (fx.type === 'damage') {
       const hitEnt = state.entities[fx.targetId]
       const px = hitEnt ? hitEnt.x : centerPos.x
       const pz = hitEnt ? hitEnt.z : centerPos.z
-      impactedTargets.add(fx.targetId)
-      events.floatingTexts.push({ x: px, z: pz, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType || ab.damageType, ab.id), color: '#ef4444' })
+      const animationIndex = fx.targetId === actor.id ? counterIndex : undefined
+      if (animationIndex !== undefined) events.actionAnims[animationIndex].hitIds = [actor.id]
+      else if (fx.amount > 0) impactedTargets.add(fx.targetId)
+      events.floatingTexts.push({ animationIndex, x: px, z: pz, text: `-${fx.amount}`, mark: impactMark(fx.amount, fx.damageType || ab.damageType, ab.id), color: '#ef4444' })
       if (prevHp > 0 && hitEnt && hitEnt.hp <= 0) {
-        events.floatingTexts.push({ x: px, z: pz, text: 'SLAIN!', color: '#f87171' })
+        events.floatingTexts.push({ animationIndex, x: px, z: pz, text: 'SLAIN!', color: '#f87171' })
       }
       addSfx(events, 'SFX_HitImpact')
     } else if (fx.type === 'heal') {
@@ -961,16 +978,25 @@ function applyOutcomeWithFeedback(
 
   for (const r of outcome.rolls) {
     if (r.kind === 'attack') {
+      const animationIndex = r.label?.startsWith('Riposte Reaction') ? riposteIndex : undefined
+      const point = animationIndex === undefined ? centerPos : actor
       if (r.critical) {
         addSfx(events, 'SFX_DiceSuccess')
-        events.floatingTexts.push({ x: centerPos.x, z: centerPos.z, text: 'CRIT!', color: '#fbbf24' })
+        events.floatingTexts.push({ animationIndex, x: point.x, z: point.z, text: 'CRIT!', color: '#fbbf24' })
       } else if (!r.success) {
         addSfx(events, 'SFX_DiceFail')
-        events.floatingTexts.push({ x: centerPos.x, z: centerPos.z, text: 'MISS!', color: '#94a3b8' })
+        events.floatingTexts.push({ animationIndex, x: point.x, z: point.z, text: 'MISS!', color: '#94a3b8' })
       }
     } else if (r.kind === 'save' && r.success) {
       events.floatingTexts.push({ x: centerPos.x, z: centerPos.z, text: 'SAVED!', color: '#94a3b8' })
     }
+  }
+
+  if (index >= 0) {
+    const anim = events.actionAnims[index]
+    anim.hitIds = [...impactedTargets].filter(id => id !== actor.id)
+    anim.targetId = affectedTargets.find(t => t.x === centerPos.x && t.z === centerPos.z)?.id
+    for (const text of events.floatingTexts.slice(feedbackStart)) text.animationIndex ??= index
   }
 
   outcome.lines.forEach((line, i) => {
@@ -3076,9 +3102,12 @@ export function applyDMResponseToState(
     }
   }
 
+  const travelReply = /transitioning to the new location/i.test(reqMeta.message || '')
+  const leaving = travelReply && state.pendingTravel?.fromSceneId === state.scene?.id && !!state.pendingTravel
   let keptNewScene = false
   const filteredEffects = effectsListRaw.filter((fx) => {
     if (fx?.type === 'new_scene') {
+      if (leaving && (fx.scene?.id === state.scene?.id || fx.scene?.name?.trim().toLowerCase() === state.scene?.name.trim().toLowerCase())) return false
       if (keptNewScene) return false
       keptNewScene = true
       return true
@@ -3105,9 +3134,10 @@ export function applyDMResponseToState(
   // A walk through an exit always arrives somewhere. If the DM narrated the journey but sent no new
   // scene, build the destination named on the exit so the party is not left standing where it was.
   const travel = state.pendingTravel
-  const travelReply = /transitioning to the new location/i.test(reqMeta.message || '')
   if (travelReply && travel && state.scene && travel.fromSceneId === state.scene.id && rawState?.scene?.id === state.scene.id && !dmResp.error && !state.combat.active) {
-    const dest = (travel.destination || 'The Way Onward').trim()
+    const requested = (travel.destination || 'The Way Onward').trim()
+    const dest = [state.scene.name, state.scene.id].some(n => n.trim().toLowerCase() === requested.toLowerCase())
+      ? 'Beyond ' + state.scene.name : requested
     const known = Object.values(state.scenes || {}).find((s) => !s.isCamp && s.id !== state.scene!.id && s.name.toLowerCase().trim() === dest.toLowerCase())
     const partyLevel = Math.max(1, ...party(state).map((p) => p.level || 1))
     const next = known || generateScene(
@@ -3422,7 +3452,8 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
         ? exits.find((e) => e.label.toLowerCase() === payload.label!.toLowerCase())
         : undefined)
     const exitLabel = matchedExit?.label || payload.label || 'Passage'
-    const leadsToRaw = (matchedExit?.leadsTo || payload.leadsTo || '').trim()
+    const requested = (matchedExit?.leadsTo || payload.leadsTo || '').trim()
+    const leadsToRaw = [state.scene?.id, state.scene?.name].some(n => n?.trim().toLowerCase() === requested.toLowerCase()) ? '' : requested
 
     if (!matchedExit || !actor || actor.hp <= 0 || actor.faction !== 'party') {
       pushSystemLog(state, events, 'Select a conscious hero and a valid exit.')
@@ -3451,7 +3482,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
       const normLeadsTo = leadsToRaw.toLowerCase()
       const isBackPlaceholder = /^(?:back\s+the\s+way\s+the\s+party\s+came|the\s+way\s+you\s+came|previous_location)$/i.test(leadsToRaw)
       const linked = matchedExit.linkedSceneId ? state.scenes?.[matchedExit.linkedSceneId] : undefined
-      const retained = linked && !linked.isCamp
+      const retained = linked && !linked.isCamp && linked.id !== state.scene?.id
         ? linked
         : isBackPlaceholder
           ? Object.values(state.scenes || {}).find((s) => !s.isCamp && s.id !== state.scene?.id)
@@ -3462,7 +3493,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
             (s) => !s.isCamp && (s.id.toLowerCase() === normLeadsTo || s.name.toLowerCase().trim() === normLeadsTo)
           )
         : undefined
-      if (retained) {
+      if (retained && retained.id !== state.scene?.id && !retained.isCamp) {
         enterScene(state, retained)
         addSfx(events, 'SFX_SpellCast')
         narration = buildZoneArrivalMessage(state, retained, { mode: 'travel' })

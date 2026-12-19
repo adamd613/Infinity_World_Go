@@ -1144,7 +1144,24 @@ func _play_canonical(key: String) -> void:
 		anim_player.play(raw, 0.16)
 
 
+# Move the visual only. Even creatures without a compatible clip telegraph their strike.
+func lunge_toward(target: Vector3) -> void:
+	if not model_root or is_downed:
+		return
+	var offset := target - global_position
+	offset.y = 0
+	if offset.length() < 0.1:
+		return
+	var reach := minf(0.48, offset.length() * 0.25)
+	var direction := global_basis.inverse() * offset.normalized()
+	var tw := create_tween().bind_node(model_root)
+	tw.tween_property(model_root, "position", base_model_pos - direction * 0.1, last_impact_delay * 0.35)
+	tw.tween_property(model_root, "position", base_model_pos + direction * reach, last_impact_delay * 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(model_root, "position", base_model_pos, 0.24).set_trans(Tween.TRANS_SINE)
+
+
 func play_one_shot(canonical_key: String, face_world: Vector3 = Vector3.INF) -> void:
+	last_impact_delay = 0.28
 	if is_downed and death_hold <= 0.0:
 		return
 	if face_world != Vector3.INF:

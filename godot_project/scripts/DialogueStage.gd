@@ -11,7 +11,6 @@ signal leave_requested
 signal close_requested
 signal dismissed
 
-const READ_CHARS_PER_SEC := 70.0
 const BODY_PX := 19
 ## Soft parchment yellow: easier on the eyes than pure white, still readable over any scene.
 const SUBTITLE_TEXT := Color(0.95, 0.89, 0.70, 1.0)
@@ -236,10 +235,14 @@ func stream_text(text: String, tag: Dictionary, in_combat: bool) -> void:
 		_clear_choices()
 		input_row.visible = false
 		hint_lbl.text = ""
-	# Hold the words until the whole reply is in: then they are laid out once, in their final
-	# place, and fill in word by word. Streaming them in made rows appear and push the text up.
-	body_lbl.text = ""
-	hint_lbl.text = "…"
+	if _voice_sync():
+		body_lbl.text = ""
+		hint_lbl.text = "…"
+	else:
+		# Show sanitized prose during generation. Keep choices for the final response.
+		body_lbl.text = _md_to_bbcode(text)
+		body_lbl.visible_characters = int(_stream_shown)
+		hint_lbl.text = ""
 	_layout.call_deferred()
 
 
@@ -286,7 +289,11 @@ func _clamp_body() -> void:
 			body_lbl.scroll_to_line(page_top)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _streaming and not _voice_sync():
+		var total := body_lbl.get_total_character_count()
+		_stream_shown = total if GameBridge.instant_text else minf(total, _stream_shown + delta * GameBridge.text_speed)
+		body_lbl.visible_characters = int(_stream_shown)
 	_clamp_body()
 
 
@@ -352,7 +359,7 @@ func present(body: String, options: Array, pres_mode: String, speaker: String) -
 	# Carry on from where the streamed preview had got to, instead of retyping it.
 	var start_ratio := clampf(streamed_chars / maxf(1.0, float(chars)), 0.0, 1.0)
 	body_lbl.visible_ratio = start_ratio
-	var dur := clampf((chars - streamed_chars) / READ_CHARS_PER_SEC, 0.2 if start_ratio > 0.0 else 0.4, 5.0)
+	var dur := clampf((chars - streamed_chars) / GameBridge.text_speed, 0.05, 30.0)
 	if GameBridge.instant_text:
 		dur = 0.05
 	_reveal_tw = create_tween()

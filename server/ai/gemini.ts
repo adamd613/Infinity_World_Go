@@ -101,7 +101,8 @@ export async function askGeminiDM(
   for (const modelName of candidateModels) {
     // A model that is busy (503) gets one more try after a short pause before falling back.
     for (let attempt = 0; attempt < 2 && !response; attempt++) {
-      if (Date.now() - started > 32000) break
+      const remaining = 26000 - (Date.now() - started)
+      if (remaining < 1000) break
       try {
         response = await generate(ai, {
           model: modelName,
@@ -112,7 +113,7 @@ export async function askGeminiDM(
             maxOutputTokens: Math.max(options?.maxTokens || 2048, 2048),
             temperature: options?.temperature !== undefined ? options.temperature : 0.7,
             ...geminiThinkingConfig(modelName),
-            abortSignal: AbortSignal.timeout(22000),
+            abortSignal: AbortSignal.timeout(Math.min(15000, remaining)),
           },
         }, hooks)
         if (response) {
@@ -128,7 +129,7 @@ export async function askGeminiDM(
         hooks?.onReset()
         // Quota (429) and retired or unknown models are per model: move on to the next one.
         if (status !== 503 && status !== 500 && status !== 502) break
-        await sleep(1200 * (attempt + 1))
+        if (attempt === 0) await sleep(400)
       }
     }
     if (response) break
@@ -165,7 +166,7 @@ export async function askGeminiDM(
           maxOutputTokens: Math.max(options?.maxTokens || 900, 900),
           temperature: options?.temperature !== undefined ? options.temperature : 0.7,
           ...geminiThinkingConfig(successfulModel),
-          abortSignal: AbortSignal.timeout(15000),
+          abortSignal: AbortSignal.timeout(10000),
         },
       }, hooks)
       if (followUp?.text) {

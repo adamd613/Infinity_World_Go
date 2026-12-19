@@ -1854,7 +1854,7 @@ export type Effect =
   | { type: 'start_combat' }
   | { type: 'end_combat' }
   | { type: 'turn_cost'; action: boolean; bonus: boolean }
-  | { type: 'reaction_spent'; targetId: string }
+  | { type: 'reaction_spent'; targetId: string; counter?: 'riposte' | 'rebuke' }
   | { type: 'new_scene'; scene: SceneBlueprint }
 
 export type AIProviderId = 'gemini' | 'openai' | 'claude'

@@ -2,7 +2,7 @@ import { askClaudeDM } from './claude.js'
 import { dmTurnTier, geminiTierCandidates, openaiTierModel } from '../../shared/modelTiers.js'
 import { logDMFailure } from '../dmFailureLog.js'
 import type { AIProviderId, DMRequest, DMResponse } from '../../shared/types.js'
-import { askGeminiDM, isGeminiAvailable } from './gemini.js'
+import { askGeminiDM, isGeminiAvailable, geminiErrorStatus } from './gemini.js'
 import { askOpenAIDM, isOpenAIAvailable } from './openai.js'
 
 export function getAvailableProviders(): Record<AIProviderId, boolean> {
@@ -49,6 +49,7 @@ export async function askDM(
   const order: AIProviderId[] = chosen && !userKeys?.failover ? [chosen] : [chosen || getDefaultProvider(), 'gemini', 'openai', 'claude']
   let failed = false
   let busy = true
+  let rateLimited = false
   for (const provider of new Set(order)) {
     const key = keys[provider]
     if (!key) continue
@@ -62,7 +63,9 @@ export async function askDM(
       if (provider === 'gemini') return await askGeminiDM(req, key, opts, hooks)
     } catch (err: any) {
       failed = true
-      if (!err?.transient) busy = false
+      const status = provider === 'gemini' ? geminiErrorStatus(err) : Number(err?.status)
+      if (status === 429) rateLimited = true
+      else if (!err?.transient) busy = false
       if (provider !== 'gemini') logDMFailure({ provider, status: Number(err?.status) || 0 })
     }
   }
@@ -71,6 +74,8 @@ export async function askDM(
     error: !failed ? 'AI_KEY_REQUIRED' : busy ? 'DM_BUSY' : 'DM_UNAVAILABLE',
     narration: !failed
       ? 'Open Settings and enter an API key for the selected Dungeon Master.'
+      : busy && rateLimited
+        ? 'The DM provider hit a rate or quota limit (429). Your action is safe. Wait and retry, or check your provider quota.'
       : busy
         ? "The Dungeon Master's servers are busy right now. Nothing happened yet, so your action is safe. Try again in a moment."
         : 'The selected DM could not respond. Check the API key and provider credits, then retry.',

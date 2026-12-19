@@ -2226,138 +2226,110 @@ func _stamp_impact(cell: Vector2i, kind: String) -> void:
 	_place_mark(combat_marks,kind,cell,randf_range(0,TAU),tile_size*(1.2 if kind=="crater" else 0.93))
 
 
+signal enemy_acting(unit: UnitController)
+
+
+func _show_feedback(items: Array) -> void:
+	for ft: Dictionary in items:
+		var cell := Vector2i(roundi(ft.x), roundi(ft.z))
+		_stamp_impact(cell, str(ft.get("mark", "")))
+		var pos := Vector3((ft.x + 0.5) * tile_size, ground_y(cell.x, cell.y), (ft.z + 0.5) * tile_size)
+		vfx_manager.spawn_floating_text(pos, str(ft.text), str(ft.get("color", "#facc15")))
+
+
 func trigger_action_vfx(floating_texts: Array, action_anims: Array) -> void:
-	var seq_scene_id := current_scene_id
-	var any_crit := false
-	for ft in floating_texts:
-		if typeof(ft) == TYPE_DICTIONARY:
-			var ft_s := str(ft.get("text", "")).to_upper()
-			if "CRIT" in ft_s or "!" in ft_s:
-				any_crit = true
-
-	var step_idx := 0
-	# When the first blow lands; damage numbers and camera shake wait for it.
-	var first_impact := {"t": 0.22}
-	for aa in action_anims:
-		if typeof(aa) != TYPE_DICTIONARY:
+	var revision := GameBridge.campaign_revision
+	var scene_id := current_scene_id
+	var beats := {}
+	var enemy_turn := false
+	for i in action_anims.size():
+		var act: Dictionary = action_anims[i]
+		# Hit and death are reactions at impact, never swings back at the attacker.
+		if act.actionType in ["hit", "death"]:
 			continue
-		var beat_delay := float(step_idx) * 0.42
-		step_idx += 1
-		var eid := str(aa.get("entityId", ""))
-		var atype := str(aa.get("actionType", "attack"))
-		var tx := int(aa.get("targetX", 0))
-		var tz := int(aa.get("targetZ", 0))
-		var to_pos := Vector3((float(tx) + 0.5) * tile_size, ground_y(tx, tz), (float(tz) + 0.5) * tile_size)
-		var target_eid := str(aa.get("targetId", ""))
-		if target_eid.is_empty():
-			var best_d := 1.4
-			for cand_v: Variant in units_by_id.keys():
-				var cand_id := str(cand_v)
-				if cand_id == eid:
-					continue
-				var cu: UnitController = units_by_id[cand_id]
-				if not is_instance_valid(cu):
-					continue
-				if cu.grid_x == tx and cu.grid_z == tz:
-					target_eid = cand_id
+		beats[i] = []
+		var actor: UnitController = units_by_id.get(act.entityId)
+		if is_instance_valid(actor) and actor.faction == "enemy":
+			enemy_turn = true
+	if beats.is_empty():
+		_show_feedback(floating_texts)
+		return
+	for ft: Dictionary in floating_texts:
+		var index := int(ft.get("animationIndex", -1))
+		if not beats.has(index):
+			index = beats.keys()[0]
+		beats[index].append(ft)
+	if enemy_turn:
+		GameBridge.enemy_playback = true
+	for u: UnitController in units_by_id.values():
+		if is_instance_valid(u) and u.is_downed and u.death_hold > 0:
+			u.death_hold = 6.0 + beats.size() * 2.0
+	for index: int in beats:
+		var act: Dictionary = action_anims[index]
+		var actor: UnitController = units_by_id.get(act.entityId)
+		var kind := str(act.actionType)
+		var target := Vector3((act.targetX + 0.5) * tile_size, ground_y(int(act.targetX), int(act.targetZ)), (act.targetZ + 0.5) * tile_size)
+		var source := target
+		var delay := 0.22
+		if is_instance_valid(actor):
+			if actor.faction == "enemy":
+				enemy_acting.emit(actor)
+			var deadline := Time.get_ticks_msec() + 5500
+			while is_instance_valid(actor) and actor.is_moving() and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+				if revision != GameBridge.campaign_revision or scene_id != current_scene_id:
 					break
-				var d := Vector2(cu.global_position.x - to_pos.x, cu.global_position.z - to_pos.z).length()
-				if d < best_d:
-					best_d = d
-					target_eid = cand_id
-
-		var is_first := step_idx == 1
-		if atype not in ["heal", "hit", "dodge", "flee"] and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
-			var killed: UnitController = units_by_id[target_eid]
-			if killed.is_downed and killed.death_hold > 0.0:
-				killed.death_hold = maxf(killed.death_hold, beat_delay + 1.2)
-		var launch_beat := func() -> void:
-			if current_scene_id != seq_scene_id:
-				return
-			var from_pos := to_pos
-			var imp_delay := 0.22 if atype in ["attack", "melee"] else 0.08
-			if units_by_id.has(eid) and is_instance_valid(units_by_id[eid]):
-				var u: UnitController = units_by_id[eid]
-				from_pos = u.global_position
-				if step_idx > 1:
-					focus_requested.emit(from_pos)
-				var clip := "hit" if atype == "hit" else ("cast" if atype in ["cast", "heal"] else ("interact" if atype == "interact" else ("dodge" if atype in ["dodge", "flee"] else "attack")))
-				u.play_one_shot(clip, to_pos)
-				if atype not in ["hit", "dodge", "flee"]:
-					imp_delay = u.last_impact_delay
-
-			if atype in ["cast", "spell"]:
-				# The spell leaves the hands on the release frame, then flies to the target.
-				var travel := clampf(from_pos.distance_to(to_pos) / 22.0, 0.12, 0.45)
-				if is_first:
-					first_impact.t = imp_delay + travel
-				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
-					if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
-						vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
-				)
-				if not target_eid.is_empty():
-					get_tree().create_timer(imp_delay + travel).timeout.connect(func() -> void:
-						if current_scene_id == seq_scene_id and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
-							var tu: UnitController = units_by_id[target_eid]
-							tu.play_one_shot("hit", from_pos)
-							tu.trigger_hit_impact(from_pos, any_crit)
-							if tu.is_downed and tu.death_hold > 0.0:
-								tu.death_hold = 0.12
-					)
-			else:
-				if is_first:
-					first_impact.t = imp_delay
-				get_tree().create_timer(imp_delay).timeout.connect(func() -> void:
-					if current_scene_id != seq_scene_id or not is_instance_valid(vfx_manager):
-						return
-					vfx_manager.spawn_action_vfx(from_pos, to_pos, atype)
-					if atype != "heal" and not target_eid.is_empty() and units_by_id.has(target_eid) and is_instance_valid(units_by_id[target_eid]):
-						var tu: UnitController = units_by_id[target_eid]
-						tu.play_one_shot("hit", from_pos)
-						tu.trigger_hit_impact(from_pos, any_crit)
-						if tu.is_downed and tu.death_hold > 0.0:
-							tu.death_hold = 0.12
-				)
-
-		if beat_delay <= 0.01:
-			launch_beat.call()
-		else:
-			get_tree().create_timer(beat_delay).timeout.connect(launch_beat)
-
-	var ft_delay := float(first_impact.t) if not action_anims.is_empty() else 0.0
-	for ft in floating_texts:
-		if typeof(ft) != TYPE_DICTIONARY:
-			continue
-		var ft_txt := str(ft.get("text", ""))
-		var fx := float(ft.get("x", 0))
-		var fz := float(ft.get("z", 0))
-		var wx := (fx + 0.5) * tile_size
-		var wz := (fz + 0.5) * tile_size
-		var wy := ground_y(roundi(fx), roundi(fz))
-		var col_s := str(ft.get("color", "#facc15"))
-		var mark := str(ft.get("mark", ""))
-		var impact_cell := Vector2i(roundi(fx),roundi(fz))
-		if ft_delay > 0.01:
-			get_tree().create_timer(ft_delay).timeout.connect(func() -> void:
-				if current_scene_id == seq_scene_id and is_instance_valid(vfx_manager):
-					_stamp_impact(impact_cell, mark)
-					vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
-			)
-		else:
-			_stamp_impact(impact_cell, mark)
-			vfx_manager.spawn_floating_text(Vector3(wx, wy, wz), ft_txt, col_s)
-
-	if not action_anims.is_empty():
-		get_tree().create_timer(maxf(0.05, ft_delay)).timeout.connect(func() -> void:
-			if current_scene_id != seq_scene_id:
-				return
-			camera_shake_requested.emit(0.62 if any_crit else 0.34)
-			if any_crit and not GameBridge.reduce_motion:
+			if not is_instance_valid(actor) or revision != GameBridge.campaign_revision or scene_id != current_scene_id:
+				break
+			source = actor.global_position
+			actor.play_one_shot("cast" if kind in ["heal","spell"] else kind, target)
+			delay = actor.last_impact_delay
+			if kind == "attack" and not GameBridge.reduce_motion:
+				actor.lunge_toward(target)
+			if enemy_turn and kind in ["attack","cast"]:
+				AudioManager.play_sfx("SFX_SwordSwing" if kind == "attack" else "SFX_SpellCast")
+		await get_tree().create_timer(delay).timeout
+		if revision != GameBridge.campaign_revision or scene_id != current_scene_id:
+			break
+		vfx_manager.spawn_action_vfx(source, target, kind)
+		if kind in ["cast","spell"]:
+			await get_tree().create_timer(clampf(source.distance_to(target) / 22.0, 0.12, 0.45)).timeout
+			if revision != GameBridge.campaign_revision or scene_id != current_scene_id:
+				break
+		var critical: bool = beats[index].any(func(ft: Dictionary) -> bool: return "CRIT" in str(ft.text))
+		var victims: Array = act.get("hitIds", [])
+		if not act.has("hitIds") and kind in ["attack","cast"]:
+			for id in units_by_id:
+				var candidate: UnitController = units_by_id[id]
+				if is_instance_valid(candidate) and candidate != actor and candidate.grid_x == act.targetX and candidate.grid_z == act.targetZ:
+					victims.append(id)
+		for id in victims:
+			var victim: UnitController = units_by_id.get(id)
+			if is_instance_valid(victim):
+				victim.play_one_shot("hit", source)
+				victim.trigger_hit_impact(source, critical)
+				if victim.is_downed:
+					victim.death_hold = 0.12
+		_show_feedback(beats[index])
+		if victims.size() > 0:
+			camera_shake_requested.emit(0.62 if critical else 0.34)
+			if enemy_turn:
+				AudioManager.play_sfx("SFX_HitImpact")
+			if critical and not GameBridge.reduce_motion:
+				var previous := Engine.time_scale
 				Engine.time_scale = 0.24
-				get_tree().create_timer(0.055, true, false, true).timeout.connect(func() -> void:
-					Engine.time_scale = 1.0
-				)
-		)
+				await get_tree().create_timer(0.055, true, false, true).timeout
+				Engine.time_scale = previous
+		if enemy_turn or beats.size() > 1:
+			await get_tree().create_timer(0.32).timeout
+		if revision != GameBridge.campaign_revision or scene_id != current_scene_id:
+			break
+	if revision == GameBridge.campaign_revision:
+		if enemy_turn:
+			GameBridge.enemy_playback = false
+		for u: UnitController in units_by_id.values():
+			if is_instance_valid(u) and u.is_downed:
+				u.death_hold = minf(u.death_hold, 0.12)
 
 
 func _realm_floor(theme: String) -> StandardMaterial3D:
