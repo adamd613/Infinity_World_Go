@@ -47,6 +47,7 @@ var vfx_manager: VfxManager
 
 var units_by_id: Dictionary = {}
 var prop_mesh_cache: Dictionary = {}
+var fixture_poses := {}
 var biome_mat_cache: Dictionary = {}
 var weathered_stone_mat: StandardMaterial3D
 var weathered_wood_mat: StandardMaterial3D
@@ -91,19 +92,14 @@ func _find_stair_cells(scene: Dictionary) -> void:
 				var own := _raw_height(c.x, c.y)
 				if own == -999:
 					continue
-				var lo := own
-				var hi := own
-				var dir := Vector2i.ZERO
-				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-					var nh := _raw_height(c.x + d.x, c.y + d.y)
-					if nh == -999 or nh < -2:
-						continue
-					if nh > hi:
-						hi = nh
-						dir = d
-					lo = mini(lo, nh)
-				if hi > lo and dir != Vector2i.ZERO:
-					stair_cells[c] = {"lo": lo, "hi": hi, "dir": dir}
+				# Opposite landings determine the run. Side walls often share the high elevation.
+				var preferred := Vector2i(Vector2.UP.rotated(deg_to_rad(float(obs.get("rot", 0)))).round())
+				for dir: Vector2i in [preferred, -preferred, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]:
+					var lo := _raw_height(c.x - dir.x, c.y - dir.y)
+					var hi := _raw_height(c.x + dir.x, c.y + dir.y)
+					if lo >= -2 and lo <= own and hi >= own and hi > lo:
+						stair_cells[c] = {"lo": lo, "hi": hi, "dir": dir}
+						break
 
 
 func get_world_y(wx: float, wz: float) -> float:
@@ -141,7 +137,36 @@ const PROP_KIT_PATHS := [
 
 ## Obstacle types whose kit model has another name.
 const OBSTACLE_ALIASES := {
+	"glowing_spore_pod": "mushroom",
+	"hay_bale": "haystack",
+	"neon_kiosk": "cyber_kiosk",
+	"plasma_generator": "warp_core",
+	"gothic_mirror": "wing_reliquary",
+	"blood_chalice_pedestal": "holy_font",
+	"iron_ladder": "climbable_ladder",
+	"mountain_cairn": "rock_crag",
+	"sun_bleached_skull": "bone_pile",
+	"drainage_culvert": "iron_portcullis",
+	"airship_dock": "wooden_watchtower",
+	"drawbridge_winch": "steampunk_gear",
 	"ship_anchor": "anchor",
+	"alpine_pine": "tree_pine",
+	"mountain_peak_crag": "rock_crag",
+	"mountain_shrine": "altar_lectern",
+	"sandstone_pillar": "pillar_temple",
+	"frozen_relic": "frozen_pillar",
+	"vampire_throne": "royal_throne",
+	"heraldic_banner": "banner_war_standard",
+	"prairie_cart": "merchant_wagon",
+	"sludge_barrel": "oil_barrel",
+	"steam_pipe": "steampunk_pipe",
+	"clockwork_gear": "steampunk_gear",
+	"clockwork_kiosk": "steampunk_gear",
+	"aether_coil": "lightning_conduit",
+	"sewer_pipe_junction": "steampunk_pipe",
+	"newsstand": "market_stall",
+	"thorn_briar": "bramble_wall",
+	"turret_emplacement": "ballista_turret",
 	"winged_reliquary": "wing_reliquary",
 	"sci_fi_console": "console",
 	"statue_gargoyle_perch": "statue_gargoyle",
@@ -278,8 +303,8 @@ func _ready() -> void:
 	add_child(vfx_manager)
 
 	_setup_environment()
-	_cache_prop_kits()
 	_init_pbr_materials()
+	_cache_prop_kits()
 
 
 func _setup_environment() -> void:
@@ -365,8 +390,31 @@ func _cache_prop_kits() -> void:
 			if m is MeshInstance3D and (m as MeshInstance3D).mesh != null:
 				var mi := m as MeshInstance3D
 				var key := mi.name.to_lower()
+				# Godot treats _wheel as a vehicle import suffix and strips it.
+				if key == "it_sluice_valve":
+					key = "it_sluice_valve_wheel"
 				if not prop_mesh_cache.has(key):
-					prop_mesh_cache[key] = mi.mesh
+					# Keep the kit's distinct metal, paint, glow and foliage surfaces.
+					# Add triplanar detail only to the matching wood and stone.
+					var mesh := mi.mesh.duplicate() as Mesh
+					for surface in mesh.get_surface_count():
+						var src := mesh.surface_get_material(surface) as StandardMaterial3D
+						if not src:
+							continue
+						var wood := src.resource_name.begins_with("Wood") or src.resource_name.begins_with("Bark")
+						if not wood and not src.resource_name.begins_with("Stone"):
+							continue
+						var detail := weathered_wood_mat if wood else weathered_stone_mat
+						var mat := src.duplicate() as StandardMaterial3D
+						mat.normal_enabled = detail.normal_enabled
+						mat.normal_texture = detail.normal_texture
+						mat.normal_scale = 0.52
+						mat.roughness_texture = detail.roughness_texture
+						mat.uv1_triplanar = true
+						mat.uv1_scale = Vector3.ONE * 0.9
+						mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						mesh.surface_set_material(surface, mat)
+					prop_mesh_cache[key] = mesh
 		inst.queue_free()
 
 
@@ -497,6 +545,7 @@ func apply_game_state(state: Dictionary, walked_paths: Dictionary, active_id: St
 	var changed_scene := (sid != current_scene_id or static_scene_container.get_child_count() == 0)
 	var signature := hash([scene.get("obstacles"), scene.get("interactables"), scene.get("heights"), scene.get("exits"), scene.get("theme"), scene.get("isCamp"), scene.get("ambient"), scene.get("floorColor"), GameBridge.time_of_day(int(state.get("hour", 9)))])
 	if changed_scene:
+		fixture_poses.clear()
 		current_scene_id = sid
 		_clear_children(unit_scene_container)
 		units_by_id.clear()
@@ -590,13 +639,14 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 		env_node.environment.background_mode = Environment.BG_COLOR
 		env_node.environment.sky = null
 	else:
-		scenery.sky(env_node.environment, sky_id, exposure)
+		scenery.sky(env_node.environment, sky_id, exposure, theme == "space")
 		var preset: Dictionary = Realms.SKY[sky_id]
 		pal.sun = pal.sun.lerp(Color(preset.sunColor),0.24)
 		pal.fog = pal.fog.lerp(Color(preset.horizon),0.28 * exposure)
 		if amb.fogLevel == "spectral":
 			pal.fog = pal.fog.lerp(Color("7754ad"),0.35)
-		scenery.vista(vista, center, pal.fog)
+		if theme != "space" or vista != "floating_monoliths":
+			scenery.vista(vista, center, pal.fog)
 		scenery.lighting(center, pal.sun, bool(amb.get("godRays",amb.hasGodRays)), amb.weather == "heavy_storm")
 		_add_weather(str(amb.weather), w, d)
 	env_node.environment.background_color = pal["sky"]
@@ -608,11 +658,31 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 
 	var ship := theme in ["sky","ocean","space"]
 	var floor_pbr := _realm_floor(theme) if not is_camp or ship else biome_mat_cache["forest_ground"] as StandardMaterial3D
+	if theme in ["forest", "plains", "swamp", "village"] and not is_camp:
+		# Break up the painted pattern with a second, finer layer of forest litter.
+		floor_pbr = floor_pbr.duplicate()
+		floor_pbr.uv1_scale = Vector3.ONE / 10.5
+		floor_pbr.albedo_color = Color("98a88e") if theme != "swamp" else Color("d0ddcb")
+		floor_pbr.detail_enabled = true
+		floor_pbr.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+		floor_pbr.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		floor_pbr.detail_albedo = biome_mat_cache.forest_ground.albedo_texture
+		floor_pbr.detail_normal = biome_mat_cache.forest_ground.normal_texture
+		floor_pbr.uv2_triplanar = true
+		floor_pbr.uv2_world_triplanar = true
+		floor_pbr.uv2_scale = Vector3.ONE / 3.1
 	var custom := str(scene.get("floorColor", ""))
 	if not is_camp and not custom.is_empty() and custom != amb.floor:
 		floor_pbr = floor_pbr.duplicate()
 		floor_pbr.albedo_color = floor_pbr.albedo_color.lerp(Color.from_string(custom, Color.WHITE),0.32)
-	var wall_pbr := biome_mat_cache["crypt_wall"].duplicate() as StandardMaterial3D
+	var wall_source := "crypt_wall"
+	if theme in ["tavern", "ocean", "sky", "village"]:
+		wall_source = "wood_floor"
+	elif theme in ["volcano", "abyssal", "cavern"]:
+		wall_source = "abyss_floor"
+	elif theme in ["space", "cyberpunk", "steampunk", "glacier", "astral", "celestial"]:
+		wall_source = theme
+	var wall_pbr := biome_mat_cache[wall_source].duplicate() as StandardMaterial3D
 	wall_pbr.albedo_color = wall_pbr.albedo_color.lerp(Color(amb.groundColor).lightened(0.25),0.52)
 	if theme in ["cyberpunk","space","steampunk"]:
 		wall_pbr.metallic = 0.56
@@ -655,7 +725,9 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			placed += 1
 			idx_counter += 1
 	tile_mm.visible_instance_count = placed
-	if elevated_ship and theme != "space" and placed > 0:
+	if elevated_ship and theme == "space" and placed > 0:
+		scenery.starship(deck_bounds, tile_size, terrain_heights, w)
+	elif elevated_ship and placed > 0:
 		var mid := deck_bounds.get_center() * tile_size
 		scenery.rig(Vector3(mid.x,0,mid.y), deck_bounds.size.x*tile_size/2, deck_bounds.size.y*tile_size/2, theme == "sky")
 
@@ -694,10 +766,15 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 							nav_grid.set_point_solid(cell, true)
 						elif difficult:
 							nav_grid.set_point_weight_scale(cell, 2.0)
-			# The void and sea still block movement, but have no solid geometry.
-			if kind == "space_void" or (kind == "water" and theme in ["ocean", "island"]):
+			# Deck cutouts reveal the sea beneath the ship.
+			if kind == "space_void" or (kind == "water" and elevated_ship):
 				continue
-			_spawn_obstacle(obs, wall_pbr, passable)
+			_spawn_obstacle(obs, wall_pbr, passable, theme, scenery)
+
+	if theme in ["forest", "swamp", "plains", "village"] and not is_camp:
+		_dress_verges(scene, theme)
+		if theme in ["forest", "swamp"]:
+			_tree_line(scene, theme)
 
 	# Interactables
 	var interactables: Variant = scene.get("interactables", [])
@@ -709,14 +786,14 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 			var status := str(it.get("state", ""))
 			if kind == "cracked_wall" and status in ["used", "open"]:
 				continue
-			_spawn_interactable(it)
+			_spawn_interactable(it, scenery if theme == "space" else null)
 
 	# Exit Portals
 	var exits: Variant = scene.get("exits", [])
 	if typeof(exits) == TYPE_ARRAY:
 		for ex in exits:
 			if typeof(ex) == TYPE_DICTIONARY:
-				_spawn_exit(ex, w, d)
+				_spawn_exit(ex, w, d, scenery if theme == "space" else null)
 
 	# Camp hearth light or atmospheric dungeon sconces
 	if is_camp:
@@ -727,6 +804,81 @@ func _rebuild_static_world(scene: Dictionary) -> void:
 		_add_torch_light(Vector3(w * 0.72 * tile_size, 3.0, d * 0.28 * tile_size), pal["torch"], 4.6, 18.0, false)
 	if is_camp:
 		_spawn_ambient_motes(w, d, theme, is_camp)
+
+
+# Extend the canopy beyond the far banks without putting trees on paths.
+func _tree_line(scene: Dictionary, theme: String) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("canopy" + str(scene.get("id", "")))
+	var tree: Mesh = prop_mesh_cache.get(_kit_key("tree", theme, ""))
+	if tree == null:
+		return
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = tree
+	batch.instance_count = (scene_width + scene_depth) * 2
+	var tree_height := maxf(0.1, tree.get_aabb().size.y)
+	var i := 0
+	for side in [-1,1]:
+		for step in scene_width + scene_depth:
+			var horizontal := step < scene_width
+			var along := (step if horizontal else step-scene_width) + rng.randf()
+			var offset := rng.randf_range(1.3,3.4)
+			var edge := -offset if side < 0 else (scene_depth if horizontal else scene_width)+offset
+			var pos := (Vector3(along,0,edge) if horizontal else Vector3(edge,0,along))*tile_size
+			var factor := rng.randf_range(3.9,7.0)/tree_height
+			pos.y = -tree.get_aabb().position.y*factor - 0.4
+			batch.set_instance_transform(i,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*factor),pos))
+			i += 1
+	var layer := MultiMeshInstance3D.new()
+	layer.multimesh = batch
+	static_scene_container.add_child(layer)
+
+
+# A single instanced mesh for each layer keeps the walkable centre of each
+# tile clear and keeps the same clumps in place across saves and door changes.
+func _dress_verges(scene: Dictionary, theme: String) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(scene.get("id", "")))
+	var excluded := {}
+	for item in scene.get("interactables", []) + scene.get("exits", []) + scene.get("surfaces", []):
+		excluded[Vector2i(int(item.x), int(item.z))] = true
+	for key: String in ["prop_bush", "prop_rock_crag", "prop_mushroom"]:
+		if not prop_mesh_cache.has(key):
+			continue
+		var transforms: Array[Transform3D] = []
+		var mesh: Mesh = prop_mesh_cache[key]
+		var bounds := mesh.get_aabb()
+		for z in scene_depth:
+			for x in scene_width:
+				var cell := Vector2i(x,z)
+				if nav_grid.is_point_solid(cell) or excluded.has(cell) or stair_cells.has(cell):
+					continue
+				var margin := mini(mini(x, z), mini(scene_width - x - 1, scene_depth - z - 1))
+				var density := 0.65 if margin <= 1 else 0.17
+				if theme == "village":
+					density *= 0.38
+				if key != "prop_bush":
+					density *= 0.36
+				if rng.randf() > density:
+					continue
+				var radius := rng.randf_range(0.11,0.28) if margin > 1 else rng.randf_range(0.22,0.55)
+				var scale_factor := radius / maxf(0.1, bounds.size.y)
+				var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*scale_factor)
+				var pos := Vector3(x + (0.15 if rng.randf() < 0.5 else 0.85), 0, z+rng.randf_range(0.12,0.88))*tile_size
+				pos.y = ground_y(x,z) - bounds.position.y*scale_factor
+				transforms.append(Transform3D(basis,pos))
+		if transforms.is_empty():
+			continue
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = mesh
+		batch.instance_count = transforms.size()
+		for i in transforms.size():
+			batch.set_instance_transform(i, transforms[i])
+		var layer := MultiMeshInstance3D.new()
+		layer.multimesh = batch
+		static_scene_container.add_child(layer)
 
 
 func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h: float, override_mat: Material) -> bool:
@@ -747,7 +899,35 @@ func _place_cached_prop(mesh_key: String, pos: Vector3, rot_deg: float, target_h
 	return true
 
 
-func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bool) -> void:
+static func _kit_key(kind: String, theme: String, style: String) -> String:
+	match kind:
+		"desert_oasis_well": return "it_well"
+		"grand_chandelier": return "it_hanging_chandelier"
+		"tree":
+			if theme in ["volcano","cavern","crypt","swamp","abyssal","sanguine","sewer"]:
+				return "prop_tree_dead"
+			if theme in ["island","ocean","desert"]:
+				return "prop_tree_palm"
+			return "prop_tree_pine" if theme in ["glacier","mountain"] else "prop_tree_oak"
+		"pillar":
+			if style == "timber" or theme == "tavern":
+				return "prop_timber_post"
+			if theme in ["space","cyberpunk","steampunk","astral"]:
+				return "prop_pillar_tech"
+			if theme in ["temple","desert","ruins","celestial"]:
+				return "prop_pillar_temple"
+		"rock":
+			if theme in ["volcano","abyssal"]:
+				return "prop_rock_lava"
+			if theme in ["glacier","mountain"]:
+				return "prop_rock_ice"
+		"tent":
+			if theme == "desert":
+				return "prop_desert_tent"
+	return OBSTACLE_MESH_MAP.get(kind, "prop_" + str(OBSTACLE_ALIASES.get(kind, kind)))
+
+
+func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bool, theme: String, scenery: Scenery) -> void:
 	var kind := str(obs.get("type", "wall")).to_lower()
 	var ox := float(obs.get("x", 0))
 	var oz := float(obs.get("z", 0))
@@ -757,21 +937,20 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bo
 	var rot_deg := float(obs.get("rot", 0.0))
 
 	var pos := Vector3((ox + ow * 0.5) * tile_size, ground_y(int(ox), int(oz)), (oz + od * 0.5) * tile_size)
-	var mesh_key: String = OBSTACLE_MESH_MAP.get(kind, "")
-	# Most props have a model named after them in the prop kits (prop_<type>); use it before a plain box.
-	if mesh_key.is_empty():
-		var alias: String = OBSTACLE_ALIASES.get(kind, kind)
-		if prop_mesh_cache.has("prop_" + alias):
-			mesh_key = "prop_" + alias
-	if not passable and not mesh_key.is_empty() and ow <= 2.0 and od <= 2.0:
-		var tgt_h := oh if oh > 0.2 else float(PROP_HEIGHTS.get(kind, 2.4 if "pillar" in kind or "statue" in kind or "tree" in kind else 1.35))
-		var mat: Material = weathered_wood_mat if kind in ["table", "crate", "barrel", "bookshelf", "tent", "barricade"] else weathered_stone_mat
-		if not OBSTACLE_MESH_MAP.has(kind):
-			mat = null  # kit props keep their own painted materials
-		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, mat):
+	if theme == "space" and scenery.ship_fixture(scenery, kind, pos, rot_deg, tile_size):
+		return
+	if scenery.local_prop(kind, pos, Vector3(ow * tile_size, oh, od * tile_size), rot_deg):
+		return
+	var mesh_key := _kit_key(kind, theme, str(obs.get("wallStyle", "")))
+	if prop_mesh_cache.has(mesh_key) and kind != "stairs":
+		var tgt_h := oh if oh > 0.2 else float(PROP_HEIGHTS.get(kind, 3.5 if kind == "tree" else 1.35))
+		if passable and kind not in ["archway", "climbable_ladder", "ancient_root_arch"]:
+			tgt_h = minf(tgt_h, 0.6)
+		if _place_cached_prop(mesh_key, pos, rot_deg, tgt_h, null):
 			return
 
-	if kind == "stairs" and _spawn_stair_flight(obs):
+	if kind == "stairs":
+		_spawn_stair_flight(obs, _realm_floor("space") if theme == "space" else weathered_stone_mat, scenery if theme == "space" else null)
 		return
 	var wall := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -792,7 +971,7 @@ func _spawn_obstacle(obs: Dictionary, wall_mat: StandardMaterial3D, passable: bo
 
 ## A real flight of stone steps (with low side walls) across each stair cell, from the lower
 ## floor up to the higher one, so it reads as a way up rather than a slab on the ground.
-func _spawn_stair_flight(obs: Dictionary) -> bool:
+func _spawn_stair_flight(obs: Dictionary, surface: Material, ship: Scenery) -> bool:
 	var drew := false
 	for dx in range(maxi(1, int(obs.get("w", 1)))):
 		for dz in range(maxi(1, int(obs.get("d", 1)))):
@@ -815,12 +994,15 @@ func _spawn_stair_flight(obs: Dictionary) -> bool:
 				var bm := BoxMesh.new()
 				var depth := tile_size - run * i
 				bm.size = Vector3(absf(side.x) * tile_size * 0.86 + absf(fwd.x) * depth, top - y_lo + 0.02, absf(side.z) * tile_size * 0.86 + absf(fwd.z) * depth)
-				bm.material = weathered_stone_mat
+				bm.material = surface
 				mi.mesh = bm
 				# Each step is a block reaching back to the top, so the flight looks solid from the side.
 				var mid_along := -tile_size * 0.5 + run * i + depth * 0.5
 				mi.position = center + fwd * mid_along + Vector3(0, y_lo + (top - y_lo) * 0.5, 0)
 				static_scene_container.add_child(mi)
+				if ship:
+					var lip := center + fwd * (run*i-tile_size*0.5+0.04) + Vector3.UP*(top+0.018)
+					ship._part(ship, lip, side.abs()*tile_size*0.75+fwd.abs()*0.07+Vector3.UP*0.03, Color("ffae36"), "box", true)
 			# Low walls along both sides, sloping with the steps.
 			for sgn in [-1.0, 1.0]:
 				var wall := MeshInstance3D.new()
@@ -828,7 +1010,7 @@ func _spawn_stair_flight(obs: Dictionary) -> bool:
 				var rise := y_hi - y_lo
 				var slope_len := sqrt(tile_size * tile_size + rise * rise)
 				wm.size = Vector3(0.12, 0.28, slope_len)
-				wm.material = weathered_stone_mat
+				wm.material = surface
 				wall.mesh = wm
 				var wpos: Vector3 = center + side * (tile_size * 0.47 * sgn) + Vector3(0, y_lo + rise * 0.5 + 0.14, 0)
 				wall.transform = Transform3D(Basis.looking_at(fwd * tile_size + Vector3(0, rise, 0), Vector3.UP), wpos)
@@ -1061,7 +1243,69 @@ func _build_chandelier(holder: Node3D, hanging: bool, lit: bool) -> void:
 		holder.add_child(mark)
 
 
-func _spawn_interactable(it: Dictionary) -> void:
+# The second mesh in each original kit is authored around its hinge.
+const FIXTURE_PARTS := {
+	"chest": ["it_chest_lid", Vector3(0, 0.34, -0.20)],
+	"door": ["it_door_leaf", Vector3(-0.38, 0, 0)],
+	"lever": ["it_lever_arm", Vector3(0, 0.24, 0)],
+	"pressure_plate": ["it_pressure_plate_pad", Vector3.ZERO],
+	"mirror_prism": ["it_mirror_prism_mirror", Vector3.ZERO],
+	"drawbridge": ["it_drawbridge_leaf", Vector3(0, 0.04, 0.40)],
+	"chime_bell": ["it_chime_bell_swing", Vector3(0, 1.16, 0)],
+	"sluice_valve": ["it_sluice_valve_wheel", Vector3(0, 0.74, 0)],
+}
+
+
+func _attach_fixture_part(base: MeshInstance3D, it: Dictionary) -> void:
+	var kind := str(it.get("type", ""))
+	if not FIXTURE_PARTS.has(kind):
+		return
+	var def: Array = FIXTURE_PARTS[kind]
+	if not prop_mesh_cache.has(def[0]):
+		return
+	var part := MeshInstance3D.new()
+	part.mesh = prop_mesh_cache[def[0]]
+	part.position = def[1]
+	base.add_child(part)
+	var id := str(it.get("id", ""))
+	var active := str(it.get("state", "")) in ["open", "used", "active", "lit", "looted"]
+	var angle := float(it.get("rot", 0))
+	var pose := Vector2(float(active), angle)
+	var old: Vector2 = fixture_poses.get(id, pose)
+	fixture_poses[id] = pose
+	var prop := "rotation_degrees:x"
+	var ends := Vector2.ZERO
+	match kind:
+		"chest": ends.y = -104
+		"door":
+			prop = "rotation_degrees:y"
+			ends.y = -98
+		"lever": ends = Vector2(-40, 40)
+		"pressure_plate":
+			prop = "position:y"
+			ends.y = -0.045
+		"drawbridge": ends.y = -90
+		"sluice_valve":
+			prop = "rotation_degrees:y"
+			ends.y = 270
+		"mirror_prism":
+			# The holder already carries the new orientation.
+			if angle != old.y:
+				part.rotation.y = -PI / 2
+				part.create_tween().tween_property(part, "rotation:y", 0.0, 0.32)
+			return
+		"chime_bell":
+			if active and old != pose:
+				var swing := part.create_tween().set_trans(Tween.TRANS_SINE)
+				for tilt in [32, -21, 12, -5, 0]:
+					swing.tween_property(part, "rotation_degrees:z", float(tilt), 0.15)
+			return
+	part.set_indexed(NodePath(prop), lerpf(ends.x, ends.y, old.x))
+	if old.x != pose.x:
+		part.create_tween().set_trans(Tween.TRANS_SINE).tween_property(part, NodePath(prop), lerpf(ends.x, ends.y, pose.x), 0.36)
+
+
+func _spawn_interactable(it: Dictionary, ship: Scenery = null) -> void:
 	var it_id := str(it.get("id", ""))
 	var kind := str(it.get("type", "chest")).to_lower()
 	var ix := float(it.get("x", 0))
@@ -1075,7 +1319,9 @@ func _spawn_interactable(it: Dictionary) -> void:
 
 	var mesh_key: String = INTERACTABLE_MESH_MAP.get(kind, "it_" + kind if prop_mesh_cache.has("it_" + kind) else ("prop_" + kind if prop_mesh_cache.has("prop_" + kind) else "it_chest_base"))
 	var hanging := kind == "hanging_chandelier" and str(it.get("state", "")) != "used"
-	if kind == "hanging_chandelier":
+	if ship and ship.ship_fixture(holder, kind, Vector3.ZERO, 0, tile_size):
+		pass
+	elif kind == "hanging_chandelier":
 		_build_chandelier(holder, hanging, str(it.get("state", "")) != "unlit")
 	elif kind in ["bear_trap", "tripwire", "arcane_mine", "corpse"]:
 		_build_floor_fixture(holder, kind, str(it.get("state", "")) in ["used", "disarmed", "open"])
@@ -1085,17 +1331,14 @@ func _spawn_interactable(it: Dictionary) -> void:
 		if kind == "chest" and not it.get("blocksMovement", true):
 			mi.scale = Vector3(0.55, 0.35, 0.55)
 			mi.position.x = tile_size * 0.28
-		if kind in ["chest", "bookstand", "sign", "lever", "campfire"]:
-			mi.material_override = weathered_wood_mat
-		else:
-			mi.material_override = weathered_stone_mat
 		var aabb := mi.mesh.get_aabb()
 		if aabb.size.y > 0.05:
 			var target_h := 2.3 if kind in ["portal", "door", "rune_pillar"] else 1.25
 			var s := clampf(target_h / aabb.size.y, 0.5, 2.2)
-			mi.scale = Vector3.ONE * s
-			mi.position.y = -aabb.position.y * s
+			mi.scale *= s
+			mi.position.y = -aabb.position.y * mi.scale.y
 		holder.add_child(mi)
+		_attach_fixture_part(mi, it)
 
 	var body := StaticBody3D.new()
 	body.set_meta("interactable_id", it_id)
@@ -1147,7 +1390,7 @@ func _spawn_interactable(it: Dictionary) -> void:
 		_add_torch_light(pos + Vector3(0.0, 1.2, 0.0), col, 5.4, 15.0, true)
 
 
-func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
+func _spawn_exit(ex: Dictionary, w: int, d: int, ship: Scenery = null) -> void:
 	var ex_id := str(ex.get("id", ex.get("label", "exit")))
 	var side := str(ex.get("side", "")).to_lower()
 	var gx := int(ex.get("x", w / 2))
@@ -1180,32 +1423,38 @@ func _spawn_exit(ex: Dictionary, w: int, d: int) -> void:
 
 	var tag := "EXIT"
 	var label_col := Color(0.45, 0.95, 1.0)
-	match kind:
-		"door":
-			tag = "DOORWAY"
-			label_col = Color(1.0, 0.82, 0.55)
-			if not _place_cached_prop("it_door_frame", pos, rot_deg, 2.4, weathered_wood_mat):
+	if ship:
+		tag = "AIRLOCK"
+		ship.ship_fixture(ship, "archway", pos, rot_deg, tile_size)
+		_spawn_exit_veil(pos, outward, label_col, 1.46, 2.14)
+		_spawn_exit_beyond(pos, outward, _realm_floor("space"))
+	else:
+		match kind:
+			"door":
+				tag = "DOORWAY"
+				label_col = Color(1.0, 0.82, 0.55)
+				if not _place_cached_prop("it_door_frame", pos, rot_deg, 2.4, weathered_wood_mat):
+					_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
+				_spawn_exit_veil(pos, outward, Color(1.0, 0.70, 0.36), 1.45, 2.15)
+				_spawn_exit_beyond(pos, outward, weathered_stone_mat)
+				_add_torch_light(pos + Vector3(0, 2.0, 0) - outward * 0.4, Color(1.0, 0.66, 0.32), 2.6, 8.0, false)
+			"stairs":
+				tag = "STAIRS"
+				label_col = Color(0.85, 0.88, 0.95)
 				_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
-			_spawn_exit_veil(pos, outward, Color(1.0, 0.70, 0.36), 1.45, 2.15)
-			_spawn_exit_beyond(pos, outward, weathered_stone_mat)
-			_add_torch_light(pos + Vector3(0, 2.0, 0) - outward * 0.4, Color(1.0, 0.66, 0.32), 2.6, 8.0, false)
-		"stairs":
-			tag = "STAIRS"
-			label_col = Color(0.85, 0.88, 0.95)
-			_place_cached_prop("prop_archway", pos, rot_deg, 2.6, weathered_stone_mat)
-			_spawn_exit_steps(pos, outward)
-			_spawn_exit_veil(pos, outward, Color(0.80, 0.86, 1.0), 1.5, 2.2)
-			_add_torch_light(pos + Vector3(0, 1.6, 0), Color(0.95, 0.78, 0.55), 2.0, 7.0, false)
-		"path":
-			tag = "TRAIL"
-			label_col = Color(0.86, 0.95, 0.62)
-			_spawn_exit_trail(pos, outward, rot_deg)
-			_spawn_exit_beyond(pos, outward, null)
-		_:
-			tag = "PORTAL"
-			_place_cached_prop("it_portal_arch", pos, rot_deg, 2.4, weathered_stone_mat)
-			_spawn_exit_veil(pos, outward, Color(0.38, 0.88, 1.0), 1.5, 2.2)
-			_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
+				_spawn_exit_steps(pos, outward)
+				_spawn_exit_veil(pos, outward, Color(0.80, 0.86, 1.0), 1.5, 2.2)
+				_add_torch_light(pos + Vector3(0, 1.6, 0), Color(0.95, 0.78, 0.55), 2.0, 7.0, false)
+			"path":
+				tag = "TRAIL"
+				label_col = Color(0.86, 0.95, 0.62)
+				_spawn_exit_trail(pos, outward, rot_deg)
+				_spawn_exit_beyond(pos, outward, null)
+			_:
+				tag = "PORTAL"
+				_place_cached_prop("it_portal_arch", pos, rot_deg, 2.4, weathered_stone_mat)
+				_spawn_exit_veil(pos, outward, Color(0.38, 0.88, 1.0), 1.5, 2.2)
+				_add_torch_light(pos + Vector3(0, 1.5, 0), Color(0.38, 0.88, 1.0), 4.8, 13.0, true)
 	# Every travel point gets the same ground cue: a glowing ring and chevrons flowing out through it.
 	_spawn_exit_marker(pos, outward, label_col)
 
@@ -2045,7 +2294,7 @@ func _realm_floor(theme: String) -> StandardMaterial3D:
 		mat.metallic = float(Realms.THEMES[theme].metal)
 		mat.uv1_triplanar = true
 		mat.uv1_world_triplanar = true
-		mat.uv1_scale = Vector3.ONE / (tile_size * (8.0 if theme == "city" else 2.0))
+		mat.uv1_scale = Vector3.ONE / (tile_size * (8.0 if theme == "city" else (4.0 if theme == "space" else 2.0)))
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		if theme == "sky":
 			mat.albedo_color = Color("ffdaa2")
@@ -2119,6 +2368,13 @@ func _palette_for_theme(theme: String, is_camp: bool, amb: Dictionary) -> Dictio
 	var sky := Color(amb.skyColor)
 	var floor_color := Color(amb.groundColor)
 	var sun := Color(amb.sunColor)
+	if theme == "sanguine":
+		sun = sun.lerp(Color("ffdfc8"),0.69)
+		floor_color = Color("665366")
+	elif theme == "space":
+		sun = sun.lerp(Color("dfeeff"),0.66)
+		floor_color = Color("8097b3")
+		return {"sky":sky, "ambient":floor_color, "fog":Color(amb.fogColor), "sun":sun, "torch":Color("92dfff")}
 	return {"sky":sky, "ambient":floor_color.lerp(sky,0.32), "fog":Color(amb.fogColor),
 		"sun":sun, "torch":sun.lerp(Color("ffa452"),0.66 if theme != "cyberpunk" else 0.1)}
 

@@ -158,6 +158,7 @@ const HEADGEAR_RULES := [
 ]
 static var _headgear_meshes: Dictionary = {}
 var gear_sig := ""
+var unarmored_scale := Vector3.ONE
 var headgear_scale := 1.0
 ## Head size and centre per model, measured once from the mesh: {offset (bone space), scale}.
 static var _head_fits: Dictionary = {}
@@ -209,6 +210,8 @@ func set_gear_visuals(equipment: Dictionary) -> void:
 	if not body_id.is_empty():
 		_set_held_gear(main, off)
 		_set_armor_look(armor)
+		var padding := float({"plate":1.065, "mail":1.04, "leather":1.02}.get(CharacterLook.armor_kind(armor), 1.0))
+		model_root.scale = unarmored_scale * Vector3(padding,1.0,padding)
 	if is_instance_valid(headgear):
 		headgear.get_parent().queue_free()
 	headgear = null
@@ -680,6 +683,7 @@ func setup(ent: Dictionary, in_tile_size: float = 2.0) -> void:
 			if not body_id.is_empty():
 				var w := float(CharacterLook.race_profile(str(look.race)).width) * (1.0 + float(look.build) * 0.1)
 				model_root.scale *= Vector3(w, 1.0, w)
+				unarmored_scale = model_root.scale
 				if str(look.cloth) != "":
 					look_cloth = str(look.cloth)
 			elif ent.get("isPlayer", false):

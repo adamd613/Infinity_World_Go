@@ -229,6 +229,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
     const ctx = { campaign: c, area: a, step: 0 }
     try {
       check(s, ctx)
+      const checkpoint = structuredClone(s)
       // Fight whatever is here: walk at the nearest enemy until combat starts.
       let tries = 0
       while (hostiles(s).length && tries++ < 12) {
@@ -281,10 +282,7 @@ for (let c = 0; c < CAMPAIGNS; c++) {
         stats.wipes++
         if (!s.defeated) { problems.push({ ...ctx, what: 'party all down but no defeat state' }); if (process.env.DUMP_WIPE) writeFileSync(process.env.DUMP_WIPE, JSON.stringify(s)) }
         if (s.combat?.active) problems.push({ ...ctx, what: 'party all down but combat still running' })
-        s = act(s, { action: 'recover_from_defeat' }).state
-        if (!s.scene?.isCamp || s.defeated || !party(s).every((p: any) => p.hp >= 1)) problems.push({ ...ctx, what: `wake at camp failed: camp=${s.scene?.isCamp} defeated=${s.defeated}` })
-        s = act(s, { action: 'long_rest' }).state
-        s = act(s, { action: 'leave_camp' }).state
+        s = checkpoint
         check(s, ctx)
         continue
       }

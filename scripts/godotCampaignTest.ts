@@ -366,3 +366,44 @@ test('a tool-only response grants XP once without restoring raw code as narratio
   assert.ok(!out.state.log.some(entry => entry.text.includes('award_xp')))
   assert.equal(extractJsonAndSanitizeNarration('tool_call: award_xp(amount=25)').extractedCalls[0]?.args.amount, 25)
 })
+
+test('Quick Start offers a local cast and a valid opening in every realm', async () => {
+  const {quickStart} = await import('../server/ai/campaignHero.js')
+  const names = new Set<string>()
+  for (const theme of THEMES) {
+    const s = quickStart(theme)
+    const hero = s.entities[s.leaderId]
+    assert.equal(s.scene?.theme, theme)
+    assert.ok(hero.name && hero.race && hero.origin && hero.archetype && s.premise)
+    assert.ok(s.scene?.exits.length)
+    names.add(hero.name)
+  }
+  assert.equal(names.size, THEMES.length)
+})
+
+test('a DM draft uses the current campaign and accepts only playable hero fields', async () => {
+  const {heroPrompt, readHero, campaignHero} = await import('../server/ai/campaignHero.js')
+  const prompt = heroPrompt('Skywake', 'My gnome captain charts an airship route to the missing observatory.')
+  const draft = { name:'Ada Spindle', frame:'feminine', race:'Gnome', archetype:'Arcanist', origin:'Wandering Scholar',
+    pronouns:'she/her', bio:'I built the observatory. I must find it before the storm.', cloth:'#114477', level:99, theme:'crypt' }
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'https://api.anthropic.com/v1/messages')
+      const input = JSON.parse(String(options?.body)).messages[0].content
+      assert.match(input, /Skywake/)
+      assert.match(input, /gnome captain/)
+      return Response.json({content:[{type:'text',text:JSON.stringify(draft)}]})
+    }
+    const result = await campaignHero(prompt,'claude','test-only')
+    assert.equal(result.origin, 'wandering_scholar')
+    assert.equal(result.race,'gnome')
+    assert.equal(result.frame,'feminine')
+    assert.equal(result.attributes.intellect, 15)
+    assert.ok(!('level' in result || 'theme' in result))
+    assert.throws(() => readHero({...draft, race:'unknown'}))
+    assert.throws(() => readHero({...draft, cloth:'invalid'}))
+  } finally {
+    globalThis.fetch = original
+  }
+})

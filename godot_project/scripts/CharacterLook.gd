@@ -10,17 +10,16 @@ const BODY_PATH := "res://assets/bodies/%s.glb"
 const PROPS_PATH := "res://assets/gear/props_%s.glb"
 const META_PATH := "res://assets/bodies/bodies.json"
 
-## Bodies offered in the Hero Studio, in order, with the label the player sees.
-const BODY_ORDER := [
-	"brannoc_ironvow", "oswin_thale", "kaelan_bramblethorne", "sable_wren", "master_jian",
-	"malakor_the_bound", "vampire_spawn", "ilyra_vey", "lyra_featherquill", "mire_hag",
-]
-const BODY_NAMES := {
-	"brannoc_ironvow": "Plate & cape", "oswin_thale": "Mail & tabard", "kaelan_bramblethorne": "Woodsman's leathers",
-	"sable_wren": "Hooded leathers", "master_jian": "Monk's wrap", "malakor_the_bound": "Long coat",
-	"vampire_spawn": "High collar", "ilyra_vey": "Scholar's robes", "lyra_featherquill": "Traveller's jerkin",
-	"mire_hag": "Tattered shawl",
-}
+const FRAMES := ["neutral", "feminine", "masculine"]
+
+## Retain the class silhouette when the kit has no matching alternate.
+static func hero_rig(base: String, frame: String) -> String:
+	if frame == "feminine":
+		return {"kaelan_bramblethorne":"sable_wren", "malakor_the_bound":"ilyra_vey"}.get(base, base)
+	if frame == "masculine":
+		return {"sable_wren":"kaelan_bramblethorne", "ilyra_vey":"malakor_the_bound", "lyra_featherquill":"master_jian"}.get(base, base)
+	return base
+
 
 ## height in metres, width (x/z scale), head scale, skin palette, hair palette, features
 const RACES := {
@@ -124,9 +123,10 @@ static func resolve(ent: Dictionary, default_body: String) -> Dictionary:
 	if look.height <= 0.0:
 		# Everyone of a race is not the same height: +/- 4%.
 		look.height = float(prof.height) * (1.0 + (rng.randf() - 0.5) * 0.08)
-	if look.build == 0.0:
+	if not app.has("build"):
 		var bt := str(app.get("bodyType", ""))
 		look.build = float({"slender": -0.6, "average": 0.0, "muscular": 0.45, "bulky": 0.9, "robed": 0.0}.get(bt, (rng.randf() - 0.5) * 0.8))
+	look.build += float({"masculine":0.4, "feminine":-0.4}.get(app.get("frame", "neutral"), 0.0))
 	if look.facialHair.is_empty():
 		look.facialHair = "none"
 	if not custom and str(look.cloth).is_empty():

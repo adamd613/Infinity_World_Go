@@ -8,7 +8,8 @@ import { resolve } from 'node:path'
 import { buildSync } from 'esbuild'
 const require = createRequire(import.meta.url)
 const { createCanvas, ImageData } = require('@napi-rs/canvas')
-global.document = { createElement: () => createCanvas(512, 512) }
+const resolution = 1024
+global.document = { createElement: () => createCanvas(resolution, resolution) }
 const engine = resolve('../Infinity_world/src/engine')
 function compile(source, resolveDir) {
   const { outputFiles } = buildSync({stdin:{contents:source, loader:'ts',resolveDir},
@@ -19,7 +20,53 @@ function compile(source, resolveDir) {
 }
 const read = name => readFileSync(name, 'utf8')
 const {MaterialLibrary,getFloorProfile} = compile(read(engine+'/MaterialLibrary.ts')+'\nexport {getFloorProfile}',engine)
-const lib = new MaterialLibrary({}, {anisotropy:4,pbrTextureSize:512})
+const lib = new MaterialLibrary({}, {anisotropy:4,pbrTextureSize:resolution})
+// Keep the repeating portion architectural. A carpet runner or star field belongs
+// to the scene, never to every square of walkable floor.
+const originalFloor = lib.drawThemeAlbedo512.bind(lib)
+lib.drawThemeAlbedo512 = (ctx, theme, ...args) => {
+  if (!['space','sanguine'].includes(theme)) return originalFloor(ctx, theme, ...args)
+  const steel = theme === 'space'
+  const rect = (color,x,y,w,h) => {ctx.fillStyle=color; ctx.fillRect(x,y,w,h)}
+  rect(steel?'#263240':'#372931',0,0,512,512)
+  for(let y=0;y<512;y+=128) for(let x=0;x<512;x+=128){
+    ctx.save()
+    ctx.translate(x,y)
+    if (steel) {
+      rect('#596777',2,2,124,124)
+      rect('#344150',6,6,116,116)
+      rect(Math.random()<0.5?'#6d7b88':'#647382',8,8,112,112)
+      for(const a of [13,115]) for(const b of [13,115]){
+        rect('#283643',a-2,b-2,4,4)
+        rect('#a8b7c0',a-1,b-1,2,2)
+      }
+      if((x+y)%512===128) {
+        for(let i=0;i<8;i++) rect('#34414d',37+i*7,87,4,17)
+        rect('#82dfea',24,16,19,3)
+      }
+    } else {
+      rect(['#63525a','#695962','#5e525c'][Math.floor(Math.random()*3)],1,1,126,126)
+      ctx.strokeStyle='#d1b5b318'
+      for(let i=0;i<9;i++){
+        ctx.beginPath()
+        let h=Math.random()*192
+        for(let u=1;u<128;u+=2){
+          h+=Math.random()*5-3.5
+          ctx.lineTo(u,Math.max(1,Math.min(127,h)))
+        }
+        ctx.stroke()
+      }
+      for(let i=0;i<4;i++){
+        ctx.translate(128,0);ctx.rotate(Math.PI/2)
+        ctx.beginPath();ctx.moveTo(1,1);ctx.lineTo(21,1);ctx.lineTo(1,21)
+        ctx.fillStyle='#502035';ctx.fill()
+        ctx.strokeStyle='#b28d58';ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
+  for(let i=0;i<45000;i++) rect(Math.random()<0.5?'#0000000b':'#ffffff0b',Math.random()*512,Math.random()*512,steel?4:1,0.7)
+}
 const atmosphere = read(engine+'/AtmosphereBuilder.ts')
 const {resolveSkyPalette,resolveWeatherProfile} = compile(
   'const resolveDefaultAtmosphere = () => ({});\n'+atmosphere.slice(atmosphere.indexOf('const INTERIOR_SKY_THEMES'),atmosphere.indexOf('const SKY_VERT')),engine)
@@ -37,7 +84,7 @@ for(const [theme,base] of Object.entries(THEME_AMBIENT)){
   const deck=['ocean','sky'].includes(theme)
   const profile=getFloorProfile(theme,deck)
   themes[theme]={...base,...resolveDefaultAtmosphere(theme),metal:profile.metalness}
-  const tex=lib.buildFloorTextureSet(theme,deck?(theme==='ocean'?'#6d4729':'#9e5013'):base.floor,deck,512,profile)
+  const tex=lib.buildFloorTextureSet(theme,deck?(theme==='ocean'?'#6d4729':'#9e5013'):base.floor,deck,resolution,profile)
   const save=(suffix,canvas)=>writeFileSync(dest+'/'+theme+'_'+suffix+'.webp',canvas.toBuffer('image/webp',94))
   save('color',tex.map.image)
   const packed=tex.roughnessMap.image.data
@@ -46,8 +93,8 @@ for(const [theme,base] of Object.entries(THEME_AMBIENT)){
     packed[i+2]=Math.round(255*profile.metalness)
   }
   for(const [suffix,buffer] of [['normal',tex.normalMap.image.data],['orm',packed]]){
-    const canvas=createCanvas(512,512)
-    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buffer),512,512),0,0)
+    const canvas=createCanvas(resolution,resolution)
+    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buffer),resolution,resolution),0,0)
     save(suffix,canvas)
   }
 }

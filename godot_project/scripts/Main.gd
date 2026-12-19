@@ -15,7 +15,6 @@ extends Node3D
 @onready var continue_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ContinueBtn
 @onready var forge_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/ForgeBtn
 @onready var quick_crypt_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/QuickCryptBtn
-@onready var hero_vault_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1/HeroVaultBtn
 @onready var saves_landing_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1/SavesLandingBtn
 @onready var codex_landing_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1/CodexLandingBtn
 @onready var api_key_landing_btn: Button = $CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow2/ApiKeyLandingBtn
@@ -48,7 +47,6 @@ extends Node3D
 @onready var party_list: VBoxContainer = $CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/Scroll/PartyVBox
 @onready var roster_footer: HBoxContainer = $CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow
 @onready var roster_rest_btn: Button = $CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow/RosterRestBtn
-@onready var roster_camp_btn: Button = $CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow/RosterCampBtn
 
 @onready var dm_panel: PanelContainer = $CanvasLayer/GameHud/DmPanel
 @onready var dm_hdr_lbl: Label = $CanvasLayer/GameHud/DmPanel/Margin/DmVBox/FilterRow/DmHdr
@@ -121,7 +119,6 @@ var roll_chip_tween: Tween
 var context_target_eid: String = ""
 var context_target_it: String = ""
 var flee_dialog: ConfirmationDialog
-var defeat_dialog: ConfirmationDialog
 var dialogue_stage: DialogueStage
 ## Top-bar icons (24x24 line art).
 const NAV_ART := {
@@ -201,18 +198,6 @@ func _ready() -> void:
 	UIStyle.style_dialog(flee_dialog, true)
 	$CanvasLayer.add_child(flee_dialog)
 
-	# Everyone is down: the fight is lost. Wake at camp, or go back to a save.
-	defeat_dialog = ConfirmationDialog.new()
-	defeat_dialog.title = "The party has fallen"
-	defeat_dialog.dialog_text = "Every hero is down and the battle is lost.\n\nWake at camp: the party comes to by the fire with 1 HP and loses a tenth of its gold. The enemies keep the field.\nLoad a save: go back to an earlier moment."
-	defeat_dialog.ok_button_text = "Wake at camp"
-	defeat_dialog.cancel_button_text = "Load a save"
-	defeat_dialog.dialog_close_on_escape = false
-	defeat_dialog.get_cancel_button().pressed.connect(func() -> void: modals_overlay.open_mode("saves"))
-	defeat_dialog.confirmed.connect(func() -> void: GameBridge.send_action("recover_from_defeat", {}, false))
-	UIStyle.style_dialog(defeat_dialog)
-	$CanvasLayer.add_child(defeat_dialog)
-
 	quick_context_menu.id_pressed.connect(_on_context_menu_selected)
 
 	# Live 3D crypt diorama behind landing screen
@@ -235,11 +220,7 @@ func _ready() -> void:
 	)
 	quick_crypt_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		GameBridge.quick_start_crypt()
-	)
-	hero_vault_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("SFX_UiClick")
-		hero_studio.open_studio()
+		GameBridge.quick_start()
 	)
 	saves_landing_btn.pressed.connect(func() -> void: modals_overlay.open_mode("saves"))
 	codex_landing_btn.pressed.connect(func() -> void: modals_overlay.open_mode("codex"))
@@ -260,7 +241,6 @@ func _ready() -> void:
 	level_up_btn.pressed.connect(func() -> void: modals_overlay.open_mode("level_up"))
 
 	camp_btn.pressed.connect(_toggle_camp)
-	roster_camp_btn.pressed.connect(_toggle_camp)
 	roster_rest_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
 		var is_camp := bool(GameBridge.game_state.get("scene", {}).get("isCamp", false))
@@ -268,8 +248,7 @@ func _ready() -> void:
 	)
 	turns_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("SFX_UiClick")
-		var in_combat := bool(GameBridge.game_state.get("combat", {}).get("active", false))
-		GameBridge.send_action("end_turn" if in_combat else "toggle_turn_based", {}, false)
+		GameBridge.send_action("toggle_turn_based", {}, false)
 	)
 	menu_btn.pressed.connect(func() -> void:
 		GameBridge.narration.stop()
@@ -792,6 +771,22 @@ func _refresh_action_tab_styles() -> void:
 			btn.add_theme_color_override("font_color" if mode == "normal" else "font_" + mode + "_color", Color("241a12") if active else Color("efdfbf"))
 
 
+# Handle before a focused HUD button consumes Space as ui_accept.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.keycode == KEY_SPACE and event.pressed):
+		return
+	if not game_hud.visible or modals_overlay.visible or hero_studio.visible or d20_overlay.visible:
+		return
+	if not GameBridge.game_state.get("combat", {}).get("active", false):
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit or (dialogue_stage.is_showing() and dialogue_stage.mode != "ambient"):
+		return
+	get_viewport().set_input_as_handled()
+	if not event.echo and not event.ctrl_pressed and not event.meta_pressed and not GameBridge.is_busy:
+		_run_action_hotkey("end_turn")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not game_hud.visible:
 		return
@@ -935,21 +930,19 @@ func _on_state_updated(state: Dictionary, walked_paths: Dictionary) -> void:
 	location_pill_panel.call_deferred("reset_size")
 	camp_btn.tooltip_text = "Leave camp" if is_camp else "Go to camp"
 	camp_btn.accessibility_name = camp_btn.tooltip_text
-	roster_camp_btn.text = "Leave Camp" if is_camp else "Camp"
 	var rest_info := GameBridge.rest_label(state)
 	roster_rest_btn.text = str(rest_info.text)
 	roster_rest_btn.tooltip_text = str(rest_info.tip)
 	roster_rest_btn.disabled = not is_camp and int(state.get("shortRestsLeft", 2)) <= 0
 
 	if bool(state.get("defeated", false)):
-		if not defeat_dialog.visible:
-			defeat_dialog.call_deferred("popup_centered", Vector2i(520, 0))
-	elif defeat_dialog.visible:
-		defeat_dialog.hide()
+		dialogue_stage.hide_now()
+		game_hud.visible = false
+		modals_overlay.open_mode("saves")
+		return
 
 	var in_combat := bool(state.get("combat", {}).get("active", false))
-	turns_btn.tooltip_text = "End turn (P)" if in_combat else "Turn-based mode"
-	turns_btn.accessibility_name = turns_btn.tooltip_text
+	turns_btn.visible = not in_combat
 	_rebuild_initiative_bar(state, in_combat)
 	_rebuild_roster(state, is_camp)
 	_rebuild_hero_dock(state)
@@ -1067,7 +1060,7 @@ func _rebuild_initiative_bar(state: Dictionary, in_combat: bool) -> void:
 		UIStyle.apply_cinzel_heading(init_round_lbl, 12, UIStyle.GOLD_LIGHT)
 		init_hbox.add_child(init_round_lbl)
 		init_end_btn = Button.new()
-		init_end_btn.text = "End Turn [P]"
+		init_end_btn.text = "End Turn [Space]"
 		UIStyle.style_button_primary_crimson(init_end_btn)
 		init_end_btn.pressed.connect(func() -> void: GameBridge.send_action("end_turn", {}, false))
 		init_hbox.add_child(init_end_btn)
@@ -1395,11 +1388,6 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 			_add_action_tile("»\nDash", "Double movement speed this turn.", func() -> void:
 				GameBridge.send_action("ability", {"abilityId": "dash", "targetId": GameBridge.active_entity_id}, true)
 			)
-		if in_combat:
-			var end_tile := _add_action_tile("▲\nEnd Turn", "End current turn in combat.", func() -> void:
-				GameBridge.send_action("end_turn", {}, false)
-			)
-			UIStyle.style_button_primary_crimson(end_tile)
 
 	elif action_bar_tab == "spells":
 		_add_action_tile("✦\nCast Bolt", "Hurl a targeted Arcane Bolt.", func() -> void:
@@ -1427,14 +1415,6 @@ func _rebuild_hero_dock(state: Dictionary) -> void:
 		]:
 			var mode_s: String = spec[1]
 			_add_action_tile(spec[0], spec[2], func() -> void: _set_pending_mode(mode_s))
-		var is_camp := bool(state.get("scene", {}).get("isCamp", false))
-		var rinfo := GameBridge.rest_label(state)
-		_add_action_tile("★\n" + str(rinfo.text), str(rinfo.tip), func() -> void:
-			GameBridge.send_action("long_rest" if is_camp else "short_rest")
-		)
-		_add_action_tile("◇\nOpen Bag", "View consumables, weapons & armor [I].", func() -> void:
-			modals_overlay.open_mode("bag")
-		)
 
 	elif action_bar_tab == "skills":
 		var attrs: Dictionary = ent.get("attributes", {})
@@ -1559,11 +1539,11 @@ func _set_tile_content(btn: Button, caption: String, icon: String, art_override:
 ## BG3-style letter hotkeys for common actions. WASD/QE stay on the camera, C/I/J/M on panels.
 const ACTION_HOTKEYS := {
 	KEY_R: "attack", KEY_G: "cast", KEY_X: "dash", KEY_B: "dodge", KEY_Z: "jump", KEY_V: "shove",
-	KEY_H: "hide", KEY_T: "parley", KEY_L: "inspect", KEY_U: "interact", KEY_P: "end_turn",
+	KEY_H: "hide", KEY_T: "parley", KEY_L: "inspect", KEY_U: "interact", KEY_SPACE: "end_turn",
 }
 const HOTKEY_LETTER := {
 	"attack": "R", "cast": "G", "dash": "X", "dodge": "B", "jump": "Z", "shove": "V",
-	"hide": "H", "parley": "T", "inspect": "L", "interact": "U", "end_turn": "P",
+	"hide": "H", "parley": "T", "inspect": "L", "interact": "U", "end_turn": "Space",
 }
 const ACTION_TAB_KEYS := {KEY_F1: "combat", KEY_F2: "spells", KEY_F3: "common", KEY_F4: "skills"}
 
@@ -2811,8 +2791,42 @@ func _capture_shot(filename: String) -> void:
 
 func _run_autotest_sequence() -> void:
 	print("[IWAutoTest] START")
+	if "--iw-realm-test" in OS.get_cmdline_user_args():
+		# Fixture data contains only generated scenes. Never load a player save.
+		var fixtures := ProjectSettings.globalize_path("res://../autotest_screenshots/realms.json")
+		var scenes: Variant = JSON.parse_string(FileAccess.get_file_as_string(fixtures))
+		if not scenes is Array or scenes.size() != SceneBuilder.Realms.THEMES.size():
+			get_tree().quit(1)
+			return
+		landing_panel.hide()
+		tactical_cam.orbit_demo_mode = false
+		tactical_cam.follow_enabled = false
+		scene_builder.unit_scene_container.hide()
+		tactical_cam.distance = 29
+		for sc: Dictionary in scenes:
+			scene_builder._rebuild_static_world(sc)
+			tactical_cam.distance = 74 if sc.theme == "space" else 29
+			tactical_cam.snap_world_point(Vector3(sc.width, 0, sc.depth))
+			await get_tree().create_timer(0.32).timeout
+			await _capture_shot("realm_%s.png" % sc.theme)
+			if sc.theme == "space":
+				for cell in scene_builder.stair_cells:
+					if scene_builder.stair_cells[cell].dir != Vector2i.DOWN:
+						push_error("Starship stairs should climb toward the raised aft bridge")
+						get_tree().quit(1)
+						return
+				tactical_cam.distance = 19
+				tactical_cam.snap_world_point(Vector3(sc.width+1,0,sc.depth+6))
+				await get_tree().create_timer(0.3).timeout
+				await _capture_shot("ship_detail.png")
+		print("[IWAutoTest] REALMS ", scenes.size())
+		get_tree().quit()
+		return
 	if "--iw-parity-test" in OS.get_cmdline_user_args():
 		var passed := await _test_parity()
+		# The restore click may still be playing when this short test exits.
+		for player in AudioManager.sfx_players:
+			player.stop()
 		AudioManager.set_music_enabled(false)
 		await get_tree().create_timer(0.35).timeout
 		print("[IWAutoTest] PARITY ", passed)
@@ -2847,7 +2861,7 @@ func _run_autotest_sequence() -> void:
 		get_tree().quit(1)
 		return
 	modals_overlay.visible = false
-	GameBridge.quick_start_crypt()
+	GameBridge.quick_start(true)
 	await get_tree().create_timer(1.8).timeout
 
 	var upright_count := 0
@@ -3261,7 +3275,16 @@ func _run_autotest_sequence() -> void:
 		if not (kept and hot_ok and zoom_ok):
 			get_tree().quit(1)
 			return
-		GameBridge.send_action("end_turn", {}, false)
+		d20_overlay.visible = false
+		if GameBridge.game_state.combat.active:
+			var space := InputEventKey.new()
+			space.keycode = KEY_SPACE
+			space.pressed = true
+			_input(space)
+			print("[IWAutoTest] SPACE ended turn=", GameBridge.is_busy)
+			if not GameBridge.is_busy:
+				get_tree().quit(1)
+				return
 		await get_tree().create_timer(1.1).timeout
 		d20_overlay.visible = false
 
@@ -4285,6 +4308,27 @@ func _test_parity() -> bool:
 	hero_studio._load_premise(1)
 	if hero_studio.name_edit.text != hero or hero_studio.premise_edit.text != "A quiet reef rises from the sea.":
 		return false
+	hero_studio._apply_hero_draft({
+		"name":"Kelp Tidemark", "race":"gnome", "archetype":"ranger", "origin":"wandering_scholar",
+		"pronouns":"they/them", "bio":"I chart the reefs where my sister vanished.", "cloth":"#116655",
+		"attributes":{"might":10,"agility":15,"resilience":13,"intellect":12,"awareness":14,"presence":8}
+	})
+	var draft := hero_studio._build_current_spec()
+	if draft.name != "Kelp Tidemark" or draft.race != "gnome" or draft.archetype != "ranger" or draft.origin != "wandering_scholar" or draft.has("theme") or hero_studio._points_remaining() != 0:
+		return false
+	if draft.title != "The Salt Garden" or draft.premise != "A quiet reef rises from the sea.":
+		return false
+	for part: Array in SceneBuilder.FIXTURE_PARTS.values():
+		if not scene_builder.prop_mesh_cache.has(part[0]):
+			push_error("Missing fixture model " + str(part[0]))
+			return false
+	for biome: String in SceneBuilder.Realms.THEMES:
+		for kind: String in ["tree", "pillar", "rock", "tent"]:
+			var key := SceneBuilder._kit_key(kind, biome, "")
+			if not scene_builder.prop_mesh_cache.has(key):
+				push_error("Missing kit model " + key)
+				return false
+	print("[IWAutoTest] Campaign hero, 27 prop palettes and 8 fixture parts passed")
 	var unit := hero_studio.preview_unit
 	var entity := hero_studio._preview_entity()
 	entity.hp = 10
@@ -4358,12 +4402,32 @@ func _test_saves_and_chronicle() -> bool:
 		return false
 	# Save files: write to a throwaway folder so real saves are never touched.
 	GameBridge.SAVES_DIR = "user://test_saves_%d" % OS.get_process_id()
-	GameBridge.game_state = {"scene": {"name": "Test Hall"}, "entities": {}, "combat": {"active": false}, "partyIds": []}
+	GameBridge.game_state = {"scene": {"name": "The Obsidian Courtroom of the Thousand Suns and the Ancient Kings of the Northern Expanse", "theme":"crypt", "width":10, "depth":10}, "entities": {}, "combat": {"active": false}, "partyIds": []}
 	var ok := GameBridge.save_to_slot(1)
 	var out := ProjectSettings.globalize_path("user://test_export_%d.json" % OS.get_process_id())
 	ok = ok and GameBridge.export_slot(1, out)
 	ok = ok and GameBridge.delete_slot(1, false) and not FileAccess.file_exists("%s/slot_1.json" % GameBridge.SAVES_DIR)
 	ok = ok and GameBridge.import_save(out) == 1
+	modals_overlay.open_mode("saves")
+	await get_tree().create_timer(0.4).timeout
+	await _capture_shot("save_width.png")
+	var scroll := modals_overlay.content_box.get_parent() as ScrollContainer
+	ok = ok and modals_overlay.content_box.size.x <= scroll.size.x
+	GameBridge.game_state["defeated"] = true
+	modals_overlay.open_mode("saves")
+	await get_tree().create_timer(0.35).timeout
+	modals_overlay.close()
+	var locked := modals_overlay.visible and not modals_overlay.close_btn.visible and not GameBridge.save_to_slot(1)
+	var loads: Array[Button] = []
+	for button in modals_overlay.content_box.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree():
+			locked = locked and button.text == "Load"
+			loads.append(button)
+	await _capture_shot("reload_only.png")
+	if loads.size() == 1:
+		loads[0].pressed.emit()
+	ok = ok and locked and not modals_overlay.visible and not GameBridge.game_state.get("defeated", false)
+	print("[IWAutoTest] RELOAD_ONLY ", ok)
 	print("[IWAutoTest] SAVES export/delete/import ", ok)
 	DirAccess.remove_absolute(out)
 	DirAccess.remove_absolute("%s/slot_1.json" % GameBridge.SAVES_DIR)
@@ -4380,7 +4444,7 @@ func _test_live_voice() -> bool:
 	Prefs.values["auto_read_dm"] = true
 	Prefs.values["tts_engine"] = "neural"
 	GameBridge.instant_text = false
-	GameBridge.quick_start_crypt()
+	GameBridge.quick_start(true)
 	var t0 := Time.get_ticks_msec()
 	while (GameBridge.game_state.is_empty() or GameBridge.is_busy) and Time.get_ticks_msec() - t0 < 60000:
 		await get_tree().process_frame

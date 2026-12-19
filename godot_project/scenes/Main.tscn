@@ -116,22 +116,17 @@ text = "▶ CONTINUE LATEST ADVENTURE"
 [node name="ForgeBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-text = "✦ FORGE ADVENTURE & CUSTOM HERO"
+text = "✦ NEW ADVENTURE"
 
 [node name="QuickCryptBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-text = "◆ QUICK START: SUNKEN CRYPT"
+text = "◆ QUICK START"
 
 [node name="NavRow1" type="HBoxContainer" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
 alignment = 1
-
-[node name="HeroVaultBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Hero Vault"
 
 [node name="SavesLandingBtn" type="Button" parent="CanvasLayer/LandingOverlay/CenterCard/Margin/VBox/NavRow1"]
 layout_mode = 2
@@ -333,11 +328,6 @@ theme_override_constants/separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Short Rest"
-
-[node name="RosterCampBtn" type="Button" parent="CanvasLayer/GameHud/LeftRoster/Margin/RosterVBox/FooterRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Camp"
 
 [node name="DmPanel" type="PanelContainer" parent="CanvasLayer/GameHud"]
 layout_mode = 1

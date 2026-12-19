@@ -1761,7 +1761,7 @@ export interface GameState {
   visited: string[]
   /** Saved prior scene ID when traveling to camp (BG3 Camp Mechanic) */
   preCampSceneId?: string
-  /** Every hero is down: the fight is lost until the party wakes at camp or a save is loaded. */
+  /** Every hero is down: the fight is lost until a save is loaded. */
   defeated?: boolean
   /** Short rests left before the next long rest (2 after each long rest). */
   shortRestsLeft?: number

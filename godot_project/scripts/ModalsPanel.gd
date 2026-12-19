@@ -17,6 +17,8 @@ var current_bag_filter: String = "all"
 var bag_search_query: String = ""
 
 
+var close_btn: Button
+
 func _ready() -> void:
 	visible = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -55,7 +57,7 @@ func _ready() -> void:
 	UIStyle.apply_cinzel_heading(title_lbl, 21, UIStyle.GOLD_LIGHT)
 	header.add_child(title_lbl)
 
-	var close_btn := Button.new()
+	close_btn = Button.new()
 	close_btn.text = "✕"
 	close_btn.custom_minimum_size = Vector2(34, 30)
 	close_btn.pressed.connect(func() -> void:
@@ -90,11 +92,13 @@ func _ready() -> void:
 
 
 func close() -> void:
+	if GameBridge.game_state.get("defeated", false):
+		return
 	UIStyle.fade_out(self)
 
 
 func open_mode(mode: String) -> void:
-	current_mode = mode
+	current_mode = "saves" if GameBridge.game_state.get("defeated", false) else mode
 	toast_lbl.visible = false
 	UIStyle.fade_in(self, card)
 	AudioManager.play_sfx("SFX_UiClick")
@@ -111,6 +115,8 @@ func show_toast(msg: String, is_err: bool = false) -> void:
 
 
 func refresh() -> void:
+	close_btn.visible = not GameBridge.game_state.get("defeated", false)
+	(content_box.get_parent() as ScrollContainer).horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if current_mode == "saves" else ScrollContainer.SCROLL_MODE_AUTO
 	for c in tab_bar.get_children():
 		c.queue_free()
 	for c in content_box.get_children():
@@ -1435,7 +1441,8 @@ func _render_map_rows() -> void:
 
 
 func _render_saves() -> void:
-	title_lbl.text = "SAVED ADVENTURES"
+	var reload_only := bool(GameBridge.game_state.get("defeated", false))
+	title_lbl.text = "GAME OVER  ·  LOAD A SAVE" if reload_only else "SAVED ADVENTURES"
 	var tools := HBoxContainer.new()
 	tools.add_theme_constant_override("separation", 8)
 	content_box.add_child(tools)
@@ -1455,16 +1462,25 @@ func _render_saves() -> void:
 		)
 	)
 	tools.add_child(import_btn)
-	for slot_info in GameBridge.list_save_slots():
+	tools.visible = not reload_only
+	var slots := GameBridge.list_save_slots()
+	if reload_only and not slots.any(func(slot): return not slot.empty):
+		tools.visible = true
+		import_btn.text = "Import a save…"
+	for slot_info in slots:
 		var idx: int = int(slot_info.get("slot", 1))
 		var is_empty := bool(slot_info.get("empty", true))
+		if reload_only and is_empty:
+			continue
 		var scard := _make_card_box(UIStyle.GOLD_DIM if is_empty else UIStyle.GOLD_BORDER)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		scard.add_child(row)
+		content_box.add_child(scard)
 
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if is_empty:
 			lbl.text = "Slot %d — Empty Chronicle" % idx
 			lbl.add_theme_color_override("font_color", UIStyle.TEXT_MUTED)
@@ -1492,7 +1508,7 @@ func _render_saves() -> void:
 			show_toast("Saved chronicle to Slot %d." % idx)
 			refresh()
 		)
-		save_btn.visible = idx != 0 and not (idx in GameBridge.AUTOSAVE_HISTORY) and idx < GameBridge.OTHER_CAMPAIGN_BASE
+		save_btn.visible = not reload_only and idx != 0 and not (idx in GameBridge.AUTOSAVE_HISTORY) and idx < GameBridge.OTHER_CAMPAIGN_BASE
 		row.add_child(save_btn)
 
 		var load_btn := Button.new()
@@ -1507,6 +1523,8 @@ func _render_saves() -> void:
 				show_toast("Wait for the current action to finish or choose another save.", true)
 		)
 		row.add_child(load_btn)
+		if reload_only:
+			continue
 		if not is_empty:
 			var export_btn := Button.new()
 			export_btn.text = "Export"
@@ -1534,7 +1552,6 @@ func _render_saves() -> void:
 				refresh()
 			)
 			row.add_child(del_btn)
-		content_box.add_child(scard)
 
 
 ## A native open/save dialog for .json adventure files.

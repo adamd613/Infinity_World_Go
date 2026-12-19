@@ -289,10 +289,10 @@ func _replace_campaign(state: Dictionary) -> void:
 	campaign_changed.emit()
 
 
-func quick_start_crypt() -> void:
+func quick_start(test_fixture := false) -> void:
 	if not is_busy:
 		_replace_campaign({})
-		send_action("starter", {}, true)
+		send_action("starter" if test_fixture else "quick_start", {}, true)
 
 
 func start_custom_campaign(spec: Dictionary) -> void:
@@ -315,7 +315,6 @@ func start_custom_campaign(spec: Dictionary) -> void:
 		"traits": spec.get("traits", []),
 		"attributes": attrs,
 		"appearance": {
-			"armorTheme": "medieval",
 			"bodyType": spec.get("bodyType", "average"),
 			"cloth": spec.get("tint", "#ffffff"),
 			"accent": "#d3ac62", "skin": "#cb956c", "hair": "#402d22",
@@ -334,7 +333,7 @@ func start_custom_campaign(spec: Dictionary) -> void:
 	var premise := {
 		"id": "godot_custom",
 		"title": spec.get("title", ""),
-		"theme": str(spec.get("theme", "crypt")).to_lower(),
+		"theme": "premise_driven",
 		"text": spec.get("premise", "You stand before the breached seal of an ancient catacomb."),
 		"startingLevel": int(spec.get("level", 1)),
 	}
@@ -365,6 +364,8 @@ func start_custom_campaign(spec: Dictionary) -> void:
 
 
 func send_action(action_name: String, extra_params: Dictionary = {}, speak_narration: bool = true) -> void:
+	if game_state.get("defeated", false):
+		return
 	if is_busy or (not pending_check.is_empty() and action_name != "reroll_inspiration"):
 		status_changed.emit("Finish the current action first.")
 		return
@@ -404,6 +405,8 @@ func accept_check() -> void:
 
 
 func send_dm_chat(message: String, kind: String = "action") -> void:
+	if game_state.get("defeated", false):
+		return
 	if is_busy or not pending_check.is_empty():
 		status_changed.emit("Finish the current action first.")
 		return
@@ -617,6 +620,8 @@ func _slot_path(slot_idx: int) -> String:
 
 
 func _autosave() -> void:
+	if game_state.get("defeated", false):
+		return
 	if suppress_dm_followup:
 		return
 	_rotate_autosaves()
@@ -665,6 +670,8 @@ func _rotate_autosaves() -> void:
 
 
 func save_to_slot(slot_idx: int) -> bool:
+	if game_state.get("defeated", false):
+		return false
 	if game_state.is_empty():
 		return false
 	DirAccess.make_dir_recursive_absolute(SAVES_DIR)
@@ -781,7 +788,7 @@ func import_save(src: String) -> int:
 
 func _valid_save(payload: Dictionary) -> bool:
 	var state: Variant = payload.get("state")
-	return state is Dictionary and state.get("scene") is Dictionary and state.get("entities") is Dictionary and state.get("combat") is Dictionary and state.get("partyIds") is Array and payload.get("levelUpReadyIds", []) is Array
+	return state is Dictionary and not state.get("defeated", false) and state.get("scene") is Dictionary and state.get("entities") is Dictionary and state.get("combat") is Dictionary and state.get("partyIds") is Array and payload.get("levelUpReadyIds", []) is Array
 
 
 func list_save_slots() -> Array:
@@ -809,6 +816,17 @@ func list_save_slots() -> Array:
 		if not (i in AUTOSAVE_HISTORY) and i != QUICKSAVE_SLOT:
 			out.append({"slot": i, "empty": true})
 	return out
+
+
+func request_campaign_hero(title: String, premise: String, callback: Callable) -> void:
+	if is_busy:
+		return
+	_set_busy(true)
+	_post_json("/api/campaign-hero", {"title": title, "premise": premise}, func(ok: bool, _code: int, data: Dictionary) -> void:
+		_set_busy(false)
+		if callback.is_valid():
+			callback.call(ok, data)
+	)
 
 
 func request_generate_premise(current_prompt: String, style: String = "standard") -> void:
@@ -870,6 +888,12 @@ func _apply_engine_response(data: Dictionary, speak_narration: bool) -> void:
 	if data.has("state") and typeof(data["state"]) == TYPE_DICTIONARY:
 		game_state = data["state"]
 	_sync_active_entity(data)
+	if game_state.get("defeated", false):
+		narration.stop()
+		speech_coming = false
+		pending_check = ""
+		state_updated.emit(game_state, {})
+		return
 
 	if data.has("levelUpReadyIds") and typeof(data["levelUpReadyIds"]) == TYPE_ARRAY:
 		level_up_ready_ids = data["levelUpReadyIds"]
@@ -1015,7 +1039,7 @@ func selected_key() -> String:
 
 func _build_headers(path: String) -> PackedStringArray:
 	var h := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
-	if path in ["/api/dm", "/api/dm-stream", "/api/new-game", "/api/generate-premise", "/api/tts"]:
+	if path in ["/api/dm", "/api/dm-stream", "/api/new-game", "/api/campaign-hero", "/api/generate-premise", "/api/tts"]:
 		h.append("x-ai-provider: " + dm_provider)
 		if not selected_key().is_empty() and (path != "/api/tts" or dm_provider == "gemini"):
 			h.append("x-" + dm_provider + "-api-key: " + selected_key())
@@ -1137,7 +1161,7 @@ func _post_stream(path: String, payload: Dictionary, callback: Callable) -> void
 func _post_json(path: String, payload: Dictionary, callback: Callable) -> void:
 	var req := HTTPRequest.new()
 	req.max_redirects = 0
-	req.timeout = 95.0 if path in ["/api/new-game", "/api/dm", "/api/generate-premise"] else 30.0
+	req.timeout = 95.0 if path in ["/api/new-game", "/api/dm", "/api/campaign-hero", "/api/generate-premise"] else 30.0
 	add_child(req)
 	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		req.queue_free()

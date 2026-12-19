@@ -15,13 +15,14 @@ const BED_OF := {
 	"forest": "forest", "swamp": "forest", "island": "forest",
 	"ocean": "water",
 	"camp": "fire", "tavern": "fire", "volcano": "fire",
-	"castle": "void", "abyssal": "void", "astral": "void", "space": "void", "celestial": "void", "cyberpunk": "void",
+	"castle": "void", "abyssal": "void", "astral": "void", "space": "ship", "celestial": "void", "cyberpunk": "void",
 	"city": "town", "village": "town", "steampunk": "town",
 }
 const DETAILS_OF := {
 	"dungeon": ["drip", "drip", "creak", "rumble"],
 	"wind": ["gust", "gust", "bird"],
 	"forest": ["bird", "bird", "cricket", "rustle"],
+	"ship": ["clink", "creak"],
 	"water": ["gull", "wash"],
 	"fire": ["crackle", "crackle", "crackle", "creak"],
 	"void": ["shimmer", "rumble"],
@@ -194,6 +195,11 @@ func _build_bed(bed: String) -> void:
 				v = (lp2 - lp1) * 1.6 * swell + brown * 1.2
 			"forest":
 				v = (lp3 - lp2) * 0.5 * (0.7 + 0.3 * sin(TAU * 0.25 * t)) + brown * 1.4
+			"ship":
+				# Steady ventilation and a short pneumatic relay, without rhythmic surf.
+				v = (lp2 - lp1) * 0.22 + lp1 * 0.38
+				if t > 3.0 and t < 3.19:
+					v += (lp3 - lp2) * 0.32 * exp(-22.0 * (t - 3.0))
 			"water":
 				var wave := pow(0.5 + 0.5 * sin(TAU * 0.125 * t), 3.0)
 				v = (lp3 - lp1) * (0.25 + 1.1 * wave) + brown * 1.5

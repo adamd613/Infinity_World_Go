@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform bool clouds;
+uniform bool molten;
 uniform vec3 deep : source_color;
 uniform vec3 crest : source_color;
 varying vec2 coord;
@@ -17,5 +18,5 @@ void fragment(){
 	ALBEDO=mix(deep,crest,clouds?f:smoothstep(.38,1.,f));
 	NORMAL=normalize(NORMAL + vec3(a,b,0.)*(clouds?.02:.12));
 	ROUGHNESS=clouds?.94:.23;
-	EMISSION=ALBEDO*(clouds?.24:.07);
+	EMISSION=ALBEDO*(molten ? 2.1 : (clouds?.24:.07));
 }

@@ -189,6 +189,7 @@ async function playCampaign(pi: number) {
   }
 
   async function fight() {
+    const checkpoint = structuredClone(state)
     stats.fights++
     let guard = 0
     while (state.combat?.active && guard++ < 80) {
@@ -230,7 +231,7 @@ async function playCampaign(pi: number) {
     }
     else if (party(state).some((p: any) => p.hp > 0)) stats.victories++
     else {
-      await act({ action: 'recover_from_defeat' })
+      state = checkpoint
     }
   }
 

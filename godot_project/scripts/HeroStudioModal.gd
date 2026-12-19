@@ -23,18 +23,6 @@ const ORIGIN_KEYS := [
 	"pit_fighter",
 ]
 
-const PRESETS := [
-	{"title": "Sunken Crypt", "theme": "crypt", "text": "You descend into the Sunken Crypt of Ash where ancient bone guardians stir beneath cold stone sarcophagi."},
-	{"title": "Whispering Woods", "theme": "forest", "text": "Mist curls between ancient blackwood oaks while corrupt fey totems hum softly in the gloom."},
-	{"title": "Cinder Tavern", "theme": "tavern", "text": "Sparks drift from the hearth of the Weary Ember Inn as hushed mercenaries eye a sealed relic chest."},
-	{"title": "Sanguine Court", "theme": "castle", "text": "Crimson banners hang above wet marble flagstones inside the high inquisitor's dusk citadel."},
-	{"title": "Abyssal Rift", "theme": "volcano", "text": "Basalt spires crackle over lakes of molten obsidian where fiendish scouts muster before a fractured gate."},
-	{"title": "Drowned Coast", "theme": "ocean", "text": "Your ship limps past a reef of broken masts while something vast circles beneath the hull."},
-	{"title": "Frostfang Pass", "theme": "glacier", "text": "Wind screams through a glacier pass where a frozen war-host still stands in the ice."},
-	{"title": "Neon Undercity", "theme": "cyberpunk", "text": "Rain hisses on neon signs as a courier with a stolen memory-core sprints past your stall."},
-	{"title": "Sky Isles", "theme": "sky", "text": "Your airship drifts between floating islands chained to a storm that never ends."},
-	{"title": "Dune Sea", "theme": "desert", "text": "A caravan's bones jut from the dunes beside a buried door carved with a jackal's face."},
-]
 
 var vp: SubViewport
 var preview_pivot: Node3D
@@ -42,7 +30,7 @@ var drag_preview: bool = false
 var summary_lbl: Label
 var vault_opt: OptionButton
 
-var bio_edit := LineEdit.new()
+var bio_edit := TextEdit.new()
 var pronouns := LineEdit.new()
 var name_edit: LineEdit
 var class_opt: OptionButton
@@ -57,8 +45,8 @@ var attr_labels: Dictionary = {}
 var attrs: Dictionary = {"might": 14, "agility": 12, "resilience": 13, "intellect": 10, "awareness": 12, "presence": 12}
 
 ## Appearance chosen in the studio (see CharacterLook): body, colours, facial hair, proportions.
-var look := {"body": "", "skinTone": "", "hairColor": "", "cloth": "", "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
-var body_opt: OptionButton
+var look := {"frame": "neutral", "skinTone": "", "hairColor": "", "cloth": "", "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
+var frame_opt: OptionButton
 var facial_opt: OptionButton
 var skin_row: HFlowContainer
 var hair_row: HFlowContainer
@@ -68,12 +56,10 @@ var build_slider: HSlider
 var head_slider: HSlider
 var height_lbl: Label
 var preview_unit: UnitController
-var _body_touched := false
 
 var title_edit: LineEdit
-var theme_label: Label
-## The DM always reads the premise to choose the setting (as in the original game); presets only fill in text.
-var selected_theme: String = "premise_driven"
+var draft_generation := 0
+var drafted_for := ""
 var premise_edit: TextEdit
 var status_lbl: Label
 var premise_path := "user://premises.json"
@@ -117,12 +103,14 @@ func _ready() -> void:
 	var hdr := HBoxContainer.new()
 	outer_v.add_child(hdr)
 	var title := Label.new()
-	title.text = "FORGE HERO & ARCHITECT REALM"
+	title.text = "NEW ADVENTURE"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIStyle.apply_cinzel_heading(title, 22, UIStyle.GOLD_LIGHT)
 	hdr.add_child(title)
 	var xbtn := Button.new()
 	xbtn.text = "✕"
+	xbtn.tooltip_text = "Close"
+	xbtn.accessibility_name = "Close"
 	xbtn.pressed.connect(func() -> void: close_studio())
 	hdr.add_child(xbtn)
 
@@ -152,6 +140,7 @@ func _ready() -> void:
 
 	vp = SubViewport.new()
 	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
 	vp.size = Vector2i(320, 365)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(vp)
@@ -230,8 +219,6 @@ func _ready() -> void:
 	for cls: String in ["Vanguard", "Shadowblade", "Arcanist", "Warden", "Ranger", "Bard", "Warlock", "Monk"]:
 		class_opt.add_item(cls)
 	class_opt.item_selected.connect(func(_idx: int) -> void:
-		if not _body_touched:
-			look.body = ""
 		_refresh_traits()
 		_reload_preview_model()
 	)
@@ -284,6 +271,9 @@ func _ready() -> void:
 	pronouns.custom_minimum_size.x = 104
 	pronouns.placeholder_text = "Pronouns"
 	story.add_child(pronouns)
+	bio_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	bio_edit.custom_minimum_size.y = 62
+	pronouns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bio_edit.placeholder_text = "Backstory, ideals or a secret for the DM"
 	bio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.add_child(bio_edit)
@@ -325,59 +315,38 @@ func _ready() -> void:
 		box.add_child(pbtn)
 		attr_grid.add_child(box)
 
-	# Realm Presets + Spark Buttons
-	var preset_row := HFlowContainer.new()
-	preset_row.add_theme_constant_override("h_separation", 6)
-	preset_row.add_theme_constant_override("v_separation", 4)
-	right_v.add_child(preset_row)
-	for p: Dictionary in PRESETS:
-		var pb := Button.new()
-		pb.text = str(p["title"])
-		var p_title: String = str(p["title"])
-		var p_text: String = str(p["text"])
-		pb.pressed.connect(func() -> void:
-			title_edit.text = p_title
-			selected_theme = "premise_driven"
-			premise_edit.text = p_text
-		)
-		preset_row.add_child(pb)
-
+	right_v.add_child(_section_label("Campaign  ·  The DM chooses the setting"))
 	var spark_row := HBoxContainer.new()
 	spark_row.add_theme_constant_override("separation", 8)
 	right_v.add_child(spark_row)
 	title_edit = LineEdit.new()
 	title_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_edit.text = "The Sunken Crypt"
-	title_edit.placeholder_text = "Realm Title"
+	title_edit.placeholder_text = "Campaign title (optional)"
 	spark_row.add_child(title_edit)
-	theme_label = Label.new()
-	theme_label.text = "The DM picks the setting from your premise"
-	spark_row.add_child(theme_label)
-	var spark_btn := Button.new()
-	spark_btn.text = "✦ Spark Idea"
+	var spark_btn := MenuButton.new()
+	spark_btn.text = "✦ Spark Idea ▾"
 	UIStyle.style_button_gold(spark_btn)
-	spark_btn.pressed.connect(func() -> void:
-		status_lbl.text = "Summoning premise spark from AI DM..."
-		GameBridge.request_generate_premise(premise_edit.text, "standard")
+	var tones := spark_btn.get_popup()
+	tones.add_item("Adventure", 0)
+	tones.add_item("Comedy", 1)
+	tones.id_pressed.connect(func(id: int) -> void:
+		status_lbl.text = "Drafting a premise…"
+		GameBridge.request_generate_premise(premise_edit.text, "silly" if id == 1 else "standard")
 	)
 	spark_row.add_child(spark_btn)
-	var silly_btn := Button.new()
-	silly_btn.text = "✦ Silly"
-	silly_btn.pressed.connect(func() -> void:
-		status_lbl.text = "Summoning chaotic comedy spark..."
-		GameBridge.request_generate_premise(premise_edit.text, "silly")
-	)
-	spark_row.add_child(silly_btn)
 
 	premise_edit = TextEdit.new()
 	premise_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	premise_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	premise_edit.text = PRESETS[0]["text"]
+	premise_edit.placeholder_text = "What happened, and what’s at stake? Write a premise or use Spark Idea. Include any hero details you want the DM to keep."
+	premise_edit.custom_minimum_size.y = 88
 	right_v.add_child(premise_edit)
-	premise_edit.text_changed.connect(func() -> void:
-		selected_theme = "premise_driven"
-		theme_label.text = "The DM picks the setting from your premise"
-	)
+	var draft_btn := Button.new()
+	draft_btn.text = "✦ Draft Hero"
+	draft_btn.tooltip_text = "The DM replaces the current hero with an editable draft. Save your current hero first if you want to keep it."
+	UIStyle.style_button_gold(draft_btn)
+	draft_btn.pressed.connect(_request_hero)
+	right_v.add_child(draft_btn)
 
 	status_lbl = Label.new()
 	status_lbl.add_theme_color_override("font_color", Color(0.65, 0.85, 0.95))
@@ -388,10 +357,6 @@ func _ready() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	outer_v.add_child(foot)
-	var cancel_btn := Button.new()
-	cancel_btn.text = "Cancel"
-	cancel_btn.pressed.connect(func() -> void: close_studio())
-	foot.add_child(cancel_btn)
 	saved_premises = OptionButton.new()
 	saved_premises.fit_to_longest_item = false
 	saved_premises.custom_minimum_size.x = 225
@@ -423,9 +388,9 @@ func _ready() -> void:
 	foot.add_child(begin_btn)
 
 	GameBridge.busy_changed.connect(func(busy: bool) -> void:
+		draft_btn.disabled = busy
 		begin_btn.disabled = busy
 		spark_btn.disabled = busy
-		silly_btn.disabled = busy
 	)
 	GameBridge.status_changed.connect(func(message: String) -> void:
 		if visible:
@@ -433,12 +398,8 @@ func _ready() -> void:
 	)
 	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	GameBridge.premise_generated.connect(func(d: Dictionary) -> void:
-		if d.has("protagonistName"):
-			name_edit.text = str(d.protagonistName)
-			_update_summary()
 		if d.has("title"):
 			title_edit.text = str(d.get("title", ""))
-		selected_theme = "premise_driven"
 		if d.has("text"):
 			premise_edit.text = str(d.get("text", ""))
 		status_lbl.text = "AI Dungeon Master generated '%s'." % title_edit.text
@@ -457,6 +418,7 @@ func open_studio() -> void:
 
 
 func close_studio() -> void:
+	draft_generation += 1
 	UIStyle.fade_out(self)
 	studio_closed.emit()
 
@@ -489,7 +451,7 @@ func _build_3d_studio_stage() -> void:
 	vp.add_child(env)
 
 	var key := DirectionalLight3D.new()
-	key.light_energy = 2.0
+	key.light_energy = 1.45
 	key.look_at_from_position(Vector3(2.0, 3.2, 3.0), Vector3(0.0, 0.9, 0.0), Vector3.UP)
 	vp.add_child(key)
 
@@ -536,8 +498,6 @@ func _reload_preview_model() -> void:
 	if u.selection_ring:
 		u.selection_ring.visible = false
 	preview_unit = u
-	if body_opt and not u.body_id.is_empty():
-		body_opt.select(maxi(0, CharacterLook.BODY_ORDER.find(u.body_id)))
 	if height_lbl:
 		var m := float(u.look.get("height", 1.78))
 		var inches := roundi(m / 0.0254)
@@ -620,15 +580,72 @@ func _build_current_spec() -> Dictionary:
 		"appearance": appearance_spec(),
 		"look": look.duplicate(),
 		"title": title_edit.text.strip_edges(),
-		"theme": selected_theme,
 		"premise": premise_edit.text.strip_edges(),
 	}
+
+
+func _story_key() -> String:
+	return title_edit.text.strip_edges() + "\n" + premise_edit.text.strip_edges()
+
+
+func _request_hero() -> void:
+	if premise_edit.text.strip_edges().is_empty():
+		status_lbl.text = "Write a premise or use Spark Idea first."
+		return
+	var snapshot := _build_current_spec()
+	draft_generation += 1
+	var generation := draft_generation
+	status_lbl.text = "The DM is creating a hero for your campaign…"
+	GameBridge.request_campaign_hero(title_edit.text, premise_edit.text, func(ok: bool, data: Dictionary) -> void:
+		if not visible or generation != draft_generation:
+			return
+		if snapshot != _build_current_spec():
+			status_lbl.text = "Your story or hero changed. Request a new draft when ready."
+		elif not ok or not data.has("attributes"):
+			status_lbl.text = str(data.get("message", "Hero creation failed. Please retry."))
+		else:
+			_apply_hero_draft(data)
+	)
+
+
+func _apply_hero_draft(data: Dictionary) -> void:
+	name_edit.text = data.name
+	pronouns.text = data.pronouns
+	bio_edit.text = data.bio
+	origin_opt.select(ORIGIN_KEYS.find(data.origin))
+	for i in race_opt.item_count:
+		if race_opt.get_item_text(i).to_lower() == data.race:
+			race_opt.select(i)
+	look = {"frame": data.get("frame", "neutral"), "skinTone": "", "hairColor": "", "cloth": data.cloth, "facialHair": "none", "height": 1.0, "build": 0.0, "headSize": 1.0}
+	select_class_by_name(data.archetype)
+	_restore_traits([])
+	for key: String in attrs:
+		attrs[key] = int(data.attributes[key])
+	_refresh_attr_ui()
+	_sync_appearance_controls()
+	_update_summary()
+	drafted_for = _story_key()
+	status_lbl.text = "Review %s’s backstory and edit any details before you begin." % data.name
 
 
 func _on_begin_pressed() -> void:
 	AudioManager.play_sfx("SFX_UiClick")
 	if premise_edit.text.strip_edges().is_empty():
-		status_lbl.text = "Describe your adventure or choose a starting realm."
+		status_lbl.text = "Describe your adventure or ask the DM for a story idea."
+		return
+	if not drafted_for.is_empty() and drafted_for != _story_key():
+		var dialog := ConfirmationDialog.new()
+		dialog.title = "Campaign changed"
+		dialog.dialog_text = "This hero was drafted for an earlier story. Keep this hero or return to create another?"
+		dialog.ok_button_text = "Keep hero and begin"
+		dialog.cancel_button_text = "Return to studio"
+		dialog.confirmed.connect(func() -> void: GameBridge.start_custom_campaign(_build_current_spec()))
+		dialog.visibility_changed.connect(func() -> void:
+			if not dialog.visible:
+				dialog.queue_free()
+		)
+		add_child(dialog)
+		dialog.popup_centered()
 		return
 	GameBridge.start_custom_campaign(_build_current_spec())
 
@@ -657,15 +674,16 @@ func _on_load_vault_hero() -> void:
 	if idx < 0 or idx >= vault.size():
 		return
 	var h: Dictionary = vault[idx]
+	drafted_for = ""
 	name_edit.text = str(h.get("name", "Hero"))
 	bio_edit.text = str(h.get("bio", ""))
 	pronouns.text = str(h.get("pronouns", "they/them"))
 	level_spin.value = int(h.get("level", 1))
+	look.frame = "neutral"
 	if typeof(h.get("look")) == TYPE_DICTIONARY:
 		for k: String in look:
 			if (h.look as Dictionary).has(k):
 				look[k] = h.look[k]
-		_body_touched = not str(look.body).is_empty()
 	_sync_appearance_controls()
 	origin_opt.select(maxi(0, ORIGIN_KEYS.find(h.get("origin", ""))))
 	for i in range(race_opt.item_count):
@@ -762,7 +780,8 @@ func _class_key() -> String:
 func _preview_entity() -> Dictionary:
 	var prof := CharacterLook.race_profile(_race())
 	var app := {
-		"body": look.body if not str(look.body).is_empty() else CLASS_MODELS.get(_class_key(), "brannoc_ironvow"),
+		"frame": look.frame,
+		"body": CharacterLook.hero_rig(CLASS_MODELS.get(_class_key(), "brannoc_ironvow"), look.frame),
 		"race": _race(),
 		"height": float(prof.height) * float(look.height),
 		"build": float(look.build),
@@ -812,16 +831,15 @@ func _build_appearance_column(cols: HBoxContainer) -> void:
 	dice.pressed.connect(_randomize_look)
 	hdr.add_child(dice)
 
-	col.add_child(_section_label("Body"))
-	body_opt = OptionButton.new()
-	for id: String in CharacterLook.BODY_ORDER:
-		body_opt.add_item(str(CharacterLook.BODY_NAMES.get(id, id)))
-	body_opt.item_selected.connect(func(i: int) -> void:
-		look.body = CharacterLook.BODY_ORDER[i]
-		_body_touched = true
+	col.add_child(_section_label("Frame"))
+	frame_opt = OptionButton.new()
+	for frame: String in CharacterLook.FRAMES:
+		frame_opt.add_item(frame.capitalize())
+	frame_opt.item_selected.connect(func(i: int) -> void:
+		look.frame = CharacterLook.FRAMES[i]
 		_reload_preview_model()
 	)
-	col.add_child(body_opt)
+	col.add_child(frame_opt)
 
 	col.add_child(_section_label("Skin"))
 	skin_row = HFlowContainer.new()
@@ -961,6 +979,8 @@ func _randomize_look() -> void:
 
 
 func _sync_appearance_controls() -> void:
+	if frame_opt:
+		frame_opt.select(maxi(0, CharacterLook.FRAMES.find(look.frame)))
 	if facial_opt:
 		facial_opt.select(maxi(0, CharacterLook.FACIAL_HAIR.find(look.facialHair)))
 	for pair: Array in [[height_slider, "height"], [build_slider, "build"], [head_slider, "headSize"]]:
@@ -997,7 +1017,6 @@ func _load_premise(selection: int) -> void:
 		var entry: Dictionary = premises[selection - 1]
 		title_edit.text = entry.title
 		premise_edit.text = entry.text
-		selected_theme = "premise_driven"
 		status_lbl.text = "Loaded premise. Your hero is unchanged."
 
 

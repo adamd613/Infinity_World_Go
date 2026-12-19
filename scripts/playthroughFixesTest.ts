@@ -42,7 +42,7 @@ test('the move action lets the leader squeeze past a companion', () => {
   assert.equal(new Set(xs).size, xs.length, 'nobody shares a cell')
 })
 
-test('a party that is all down loses the fight and can wake at camp', () => {
+test('a party that is all down loses the fight and must reload', () => {
   const s: any = createStarterGameState()
   const foe = { id: 'foe', name: 'Ghoul', faction: 'enemy', disposition: 'hostile', hp: 18, maxHp: 18, x: 5, z: 5, conditions: [], abilities: ['basic_attack'], attributes: {} }
   s.entities.foe = foe
@@ -52,11 +52,11 @@ test('a party that is all down loses the fight and can wake at camp', () => {
   const out = executeGameAction({ action: 'end_turn', state: s, actorId: s.partyIds[0] } as any)
   assert.equal(out.state.combat.active, false, 'the fight is over')
   assert.equal(out.state.defeated, true, 'and it is a defeat')
-  const woke = executeGameAction({ action: 'recover_from_defeat', state: out.state } as any)
-  assert.equal(woke.state.defeated, false)
-  assert.equal(woke.state.scene.isCamp, true, 'the party wakes at camp')
-  assert.equal(woke.state.gold, 90, 'a tenth of the gold is gone')
-  for (const id of woke.state.partyIds) assert.ok(woke.state.entities[id].hp >= 1)
+  for (const action of ['recover_from_defeat', 'long_rest', 'enter_camp', 'move']) {
+    const blocked = executeGameAction({ action, state: out.state })
+    assert.deepEqual(blocked.state, out.state)
+  }
+
 })
 
 test('a fight neither side can reach breaks off', () => {

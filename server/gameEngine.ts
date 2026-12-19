@@ -2935,6 +2935,19 @@ export function spendNarrativeAction(state: GameState, actorId?: string): boolea
   return true
 }
 
+function partyFallen(state: GameState): boolean {
+  const heroes = party(state)
+  if (!state.defeated && (!heroes.length || heroes.some(hero => hero.hp > 0))) return false
+  state.defeated = true
+  state.combat.active = false
+  return true
+}
+
+function gameOver(state: GameState): GameEngineResponse {
+  return { ok: true, state, systemMessages: ['Game over. Load a save to continue.'],
+    combatLines: [], rolls: [], floatingTexts: [], actionAnims: [], sfxCues: [] }
+}
+
 export function applyDMResponseToState(
   rawState: GameState | undefined,
   dmResp: DMResponse,
@@ -2943,6 +2956,7 @@ export function applyDMResponseToState(
 ): GameEngineResponse {
   const state = clone(rawState && rawState.scene ? rawState : createStarterGameState())
   const events = extraEvents || makeEventSink()
+  if (partyFallen(state)) return gameOver(state)
   if (reqMeta.kind === 'action') rememberAction(state, reqMeta.message, reqMeta.actorId)
 
   if (dmResp.rolls && dmResp.rolls.length > 0) {
@@ -3133,6 +3147,7 @@ export function applyDMResponseToState(
     arrivalNote = buildZoneArrivalMessage(state, state.scene, { mode: 'travel' })
     state.log.push(makeLog('dm', arrivalNote, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
   }
+  if (partyFallen(state)) return gameOver(state)
   if (state.scene?.id !== rawState?.scene?.id && !state.combat.active) addBanter(state, events, 'scene_enter')
   ensurePersonalQuests(state)
   const levelUpReadyIds = party(state).filter((m) => canEntityLevelUp(m)).map((m) => m.id)
@@ -3220,6 +3235,7 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   const state = clone(payload.state && payload.state.scene ? payload.state : createStarterGameState())
   const events = makeEventSink()
   const action = (payload.action || '').toLowerCase().trim()
+  if (partyFallen(state)) return gameOver(state)
   // As in the original, a companion that somehow joined twice is folded back into one.
   removeDuplicateCompanyMembers(state)
   let narration = ''
@@ -3344,21 +3360,6 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
           dmFollowUpPrompt = talk.prompt
         }
       }
-    }
-  } else if (action === 'recover_from_defeat') {
-    if (state.defeated) {
-      // The party comes to at camp, battered and lighter of purse; the foes keep the field.
-      const lost = Math.floor((state.gold || 0) * 0.1)
-      state.gold = Math.max(0, (state.gold || 0) - lost)
-      for (const p of party(state)) {
-        p.hp = Math.max(1, Math.min(p.maxHp, p.hp))
-        p.deathSaves = undefined
-        p.conditions = (p.conditions || []).filter((c: any) => !['unconscious', 'prone', 'stable', 'dying'].includes(typeof c === 'string' ? c : c.id))
-      }
-      state.defeated = false
-      state.combat.active = false
-      state.log.push(makeLog('dm', `Darkness takes the party... and later, they wake by the campfire, bruised but alive${lost > 0 ? `, ${lost} gold poorer` : ''}. Someone dragged them clear.`, { speaker: 'Dungeon Master', ...sceneLogMeta(state) }))
-      return executeGameAction({ ...payload, action: 'enter_camp', state })
     }
   } else if (action === 'enter_camp') {
     if (state.combat.active) {
@@ -3980,11 +3981,9 @@ export function executeGameAction(payload: GameActionPayload): GameEngineRespons
   passivePerception(state, events)
   // However the last hero fell (a trap, a fall, their own blast, a parting blow as the last foe dies),
   // a party with nobody standing has lost, in or out of combat.
-  const partyNow = party(state)
-  if (partyNow.length && !partyNow.some((p) => p.hp > 0) && !state.defeated && action !== 'recover_from_defeat') {
-    state.defeated = true
-    state.combat.active = false
-    pushCombatLog(state, events, 'Defeat! The entire party has fallen.')
+  if (partyFallen(state)) {
+    needsDmFollowUp = false
+    if (!events.combatLines.some(line => line.startsWith('Defeat!'))) pushCombatLog(state, events, 'Defeat! The entire party has fallen.')
   }
   tagLogsWithCurrentScene(state)
   updateZoneSummary(state, state.scene)

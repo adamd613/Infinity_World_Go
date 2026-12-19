@@ -1,3 +1,4 @@
+import { campaignHero, heroPrompt, quickStart } from './ai/campaignHero.js'
 import { claudeJSON } from './ai/claude.js'
 import { BREAKABLE_PROPS } from '../shared/puzzles.js'
 import { SIGHT_BLOCKERS } from '../shared/grid.js'
@@ -21,7 +22,7 @@ import { generateWorldBible, worldBibleOpeningHint } from './ai/worldBible.js'
 import { applyWorldBible } from '../shared/worldBible.js'
 import { ABILITIES, createPartyMember, passiveNotes } from '../shared/rules.js'
 import { TRAITS } from '../shared/traits.js'
-import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES } from '../shared/sceneBuilder.js'
+import { generateScene, defaultSpec, sanitizeSpec, detectThemeFromPrompt, isPeacefulTheme, resolveValidTheme, THEMES, SKY_PRESETS, WEATHER_TYPES, LANDMARK_VISTAS } from '../shared/sceneBuilder.js'
 import { enterScene, createStarterGameState, generateThematicTitle } from '../shared/state.js'
 import { spendNarrativeAction, applyDMResponseToState, executeGameAction, runTacticalQuery } from './gameEngine.js'
 import { annotateGear } from '../shared/equipment.js'
@@ -319,7 +320,9 @@ app.post(['/api/generate-premise', '/generate-premise'], async (req, res) => {
 app.post(['/api/action', '/api/ue/action'], (req, res) => {
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const result = executeGameAction(rawBody)
+    const result = executeGameAction(rawBody.action === 'quick_start'
+      ? {action: 'starter', state: quickStart()}
+      : rawBody)
     res.json(result)
   } catch (err: any) {
     console.warn('Infinity World request failed or was interrupted.')
@@ -808,7 +811,7 @@ async function generateOpeningSceneWithAI(
   }
 
   const themeSettingDesc = isPremiseDrivenTheme
-    ? `Premise Driven — YOU MUST choose the single best-fitting starting zone theme from [${THEMES.join(', ')}] based on the Premise Hook (heuristic baseline suggestion: "${theme}"). Do not default to ruins unless the premise truly calls for ruins.`
+    ? `Premise Driven — YOU MUST choose the single best-fitting starting zone theme from [${THEMES.join(', ')}] based on the Premise Hook (choose the immediate surroundings, even if the eventual destination differs). Do not default to ruins unless the premise truly calls for ruins.`
     : `${theme} (Player Explicit Choice)`
 
   const prompt = `You are the AI Game Master (Dungeon Master) for Infinity World.
@@ -819,6 +822,8 @@ Narrative Tone: ${toneDesc}
 Setting Theme: ${themeSettingDesc}
 ${isPremiseDrivenTheme ? 'Peaceful Exploration Hub: Determine from the Premise Hook whether the opening scene is a peaceful social/exploration hub or an active peril encounter.' : `Peaceful Exploration Hub: ${isPeaceful ? 'YES' : 'NO'}`}
 Hero: ${charName} (Race: ${charRace}, Class: ${charClass}, Traits: ${charTraits || 'None'})
+Hero Origin: ${character?.origin || "unspecified"} · Pronouns: ${character?.pronouns || "they/them"}
+Honor the hero’s identity and connect the hook to their personal stakes.
 Hero Backstory: ${charBio}${canonHint}
 
 ${ANTI_CLICHE_PROMPT_DIRECTIVES}
@@ -826,6 +831,7 @@ ${ANTI_CLICHE_PROMPT_DIRECTIVES}
 CRITICAL RULES FOR MAP ARCHITECTURE:
 1. THEME FIDELITY & INTENTIONAL MAP ARCHITECTURE (NO RANDOM CLUTTER):
    - The props, layout, mapShape, terrainFeatures, structures, secrets, enemies, npcs, exits, and atmosphere MUST match your chosen starting zone theme${isPremiseDrivenTheme ? ' (based authentically on the Premise Hook)' : ` ("${theme}")`}.
+   - The example props below illustrate syntax only. Choose at least four distinct, setting-specific prop types that belong in this opening. Leave intentionalProps false unless an exact layout matters for the story.
    - Choose expressive, story-driven layouts: "boulevard", "alleyway", "crescent", "bridge_crossing", "compound", "rotunda", "l_shape", "t_junction", "island_bastion", "winding_canyon", "split_level", "homestead", "dungeon_outpost", "village_square", "oasis_sanctum", "cathedral", "chasm", "courtyard", "chamber_complex", "cave", "crossroads", "open", "hall", "room".
    - Set "mapShape" ("standard", "wide_boulevard", "deep_corridor", "l_bend", "t_junction", "crescent", "hourglass", "diagonal_pass") and "terrainFeatures" (array including "road | highway | alley | river | canal | bridge | plaza | elevated_terrace | sunken_pit | chasm_cut | hazard_zone | cliff_ledge | island_platform | ritual_dais | ambush_balcony | secret_alcove | sniper_nest | collapsed_breach | camp_perimeter", orientation, position, width: 2..5) to sculpt real streets, canals, cliffs, sniper nests, breaches, camps, sanctuaries, and hidden alcoves!
    - NEVER use walled indoor layouts ("chamber_complex", "room", "hall") inside natural outdoor themes ("island", "forest", "plains", "desert", "swamp", "mountain", "village") — that traps raw sand or grass inside stone walls! Instead, for buildings in outdoor biomes (coastal villas, backrooms, cottages, safehouses), use an outdoor layout ("homestead", "oasis_sanctum", "dungeon_outpost", "open") paired with a multi-room walkable "structures" entry (plus exterior nature props), OR use a pure interior theme ("temple", "tavern", "dungeon") if the whole scene is indoors.
@@ -862,12 +868,15 @@ Return JSON strictly matching this schema:
   "scene": {
     "name": "Location Name (e.g. The Hearth & Tankard / Whispering Pines Clearing / Brassworks Boulevard / Sump-Vault Canal)",
     "description": "Sensory atmosphere and description of this place",
-    "theme": "${isPremiseDrivenTheme ? `Best fitting theme from: ${THEMES.join(', ')} (suggested baseline: ${theme})` : theme}",
+    "theme": "${isPremiseDrivenTheme ? `Best fitting theme from: ${THEMES.join(', ')}` : theme}",
     "layout": ${isPremiseDrivenTheme ? '"Choose best matching layout"' : layoutGuide},
     "mapShape": "standard | wide_boulevard | deep_corridor | l_bend | t_junction | crescent | hourglass | diagonal_pass",
     "size": "medium | large",
     "mood": "${isPremiseDrivenTheme ? 'warm | bright | dim | eerie | misty' : moodGuide}",
-    "intentionalProps": true,
+    "intentionalProps": false,
+    "skyPreset": "Choose one of ${SKY_PRESETS.join(' | ')}",
+    "weather": "Choose one of ${WEATHER_TYPES.join(' | ')}",
+    "landmarkVista": "Choose one of ${LANDMARK_VISTAS.join(' | ')}",
     "terrainFeatures": [{ "kind": "road | highway | alley | river | canal | bridge | plaza | elevated_terrace | sunken_pit | chasm_cut | hazard_zone | cliff_ledge | island_platform | ritual_dais | ambush_balcony | secret_alcove | sniper_nest | collapsed_breach | camp_perimeter", "orientation": "ns | ew | diagonal", "position": "center | north | south | east | west | flanks", "width": 2 }],
     "structures": [{ "kind": "cottage | tavern_inn | barn | stone_dungeon | ruined_keep | temple_sanctum | smithy_shop | guard_barracks | tech_bunker | wizard_tower | watchtower_post | market_bazaar", "name": "Walkable building or vault name", "placement": "north | northwest | northeast | west | east" }],
     "props": ${propsGuide},
@@ -928,11 +937,36 @@ Return JSON strictly matching this schema:
   return null
 }
 
+// Draft a hero separately so the player can review and edit it before starting.
+app.post('/api/campaign-hero', async (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+  const premise = typeof req.body?.premise === 'string' ? req.body.premise.trim() : ''
+  if (!premise || premise.length > 12000 || title.length > 200) {
+    res.status(400).json({message:'Enter a premise of up to 12,000 characters and a title of up to 200.'})
+    return
+  }
+  const provider = req.get('x-ai-provider') || getDefaultProvider()
+  const key = provider === 'claude' ? req.get('x-claude-api-key') || process.env.ANTHROPIC_API_KEY
+    : provider === 'openai' ? req.get('x-openai-api-key') || process.env.OPENAI_API_KEY
+    : provider === 'gemini' ? req.get('x-gemini-api-key') || process.env.GEMINI_API_KEY : undefined
+  if (!key) {
+    res.status(400).json({message:'Add a key for your selected DM in Settings to generate a hero.'})
+    return
+  }
+  try {
+    res.json(await campaignHero(heroPrompt(title, premise), provider, key))
+  } catch {
+    res.status(502).json({message:'Your DM could not draft a playable hero. Your existing hero is unchanged. Please retry.'})
+  }
+})
+
 // Create new game with custom character
 app.post(['/api/new-game', '/new-game'], async (req, res) => {
   try {
     const rawBody = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) || {}
-    const { character, premisePreset } = rawBody
+    const { character } = rawBody
+    // Ignore old clients' biome selections, including saved Hero Vault entries.
+    const premisePreset = { ...rawBody.premisePreset, theme: 'premise_driven' }
     const userGeminiKey = (req.headers['x-gemini-api-key'] as string) || rawBody.geminiApiKey || process.env.GEMINI_API_KEY
     const userOpenAIKey = (req.headers['x-openai-api-key'] as string) || rawBody.openaiApiKey || process.env.OPENAI_API_KEY
 
@@ -961,15 +995,9 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
     const aiResult = await generateOpeningSceneWithAI(premisePreset, character, keys, worldBibleOpeningHint(bible))
 
     if (aiResult?.scene) {
-      const isCustomPremiseDriven = !premisePreset?.theme || premisePreset.theme === 'premise_driven' || premisePreset.theme === 'auto'
-      const aiSceneTheme = typeof aiResult.scene.theme === 'string'
-        ? (aiResult.scene.theme.toLowerCase().trim() as Theme)
-        : undefined
-      const resolvedTheme: Theme = isCustomPremiseDriven
-        ? (aiSceneTheme && THEMES.includes(aiSceneTheme)
-            ? aiSceneTheme
-            : detectThemeFromPrompt(premisePreset?.text || '', premisePreset?.title || '', 'ruins'))
-        : (premisePreset.theme as Theme)
+      const aiSceneTheme = String(aiResult.scene.theme || '').toLowerCase().trim() as Theme
+      const resolvedTheme = THEMES.includes(aiSceneTheme) ? aiSceneTheme
+        : detectThemeFromPrompt(premisePreset.text || '', premisePreset.title || '', 'ruins')
 
       const assignedTitle = (premisePreset?.title && premisePreset.title.trim())
         || bible?.title
@@ -1007,7 +1035,7 @@ app.post(['/api/new-game', '/new-game'], async (req, res) => {
       return
     }
     // Dynamic initial state with active AI requirement
-    const initialGameState = createStarterGameState(rawBody)
+    const initialGameState = createStarterGameState({ character, premisePreset })
     ensureFacings(initialGameState)
       res.json(initialGameState)
   } catch (err: any) {
